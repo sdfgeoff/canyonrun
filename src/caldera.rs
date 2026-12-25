@@ -125,6 +125,47 @@ impl Gfx {
                     .extend([-side, 0., 0., 1., 1., 1., -8., 0., u, t, rand(i + 27)]);
             }
         }
+        // Particle seeds are anchored to the vent. The vertex shader
+        // advances each in world space, shared across all cameras.
+        for j in 0..58 {
+            let key = i * 97 + j * 71;
+            let source = at(1., 0.) + vec3(rand(key + 1) * 8. - 4., 1., rand(key + 3) * 12. - 6.);
+            let ash = j < 6;
+            let radius = if ash {
+                6. + rand(key + 2) * 9.
+            } else {
+                0.07 + rand(key + 2) * 0.21
+            };
+            for (u, v) in [
+                (-1., -1.),
+                (1., -1.),
+                (1., 1.),
+                (-1., -1.),
+                (1., 1.),
+                (-1., 1.),
+            ] {
+                let p = source + vec3(u * radius, v * radius, u * radius * side * 0.81);
+                let out = if ash {
+                    &mut self.translucent
+                } else {
+                    &mut self.plume
+                };
+                out.extend(p.to_array());
+                out.extend([
+                    0.,
+                    1.,
+                    0.,
+                    1.,
+                    1.,
+                    1.,
+                    if ash { -10. } else { -11. },
+                    0.,
+                    u,
+                    v,
+                    rand(key + 5),
+                ]);
+            }
+        }
         for t in [0.33, 0.85, 1.] {
             let p = at(t, 0.) - Vec3::X * side * 2. + Vec3::Y * 2.;
             self.lamps.push((p, vec3(16., 2., 0.06), 24.));

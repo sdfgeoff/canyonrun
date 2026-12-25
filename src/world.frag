@@ -15,7 +15,7 @@ uniform bool reflection;
 uniform vec3 sun;
 uniform int biome;
 const vec3 sunlight[4] = vec3[4](vec3(6.8, 5.16, 3.58), vec3(4.1, 4.6, 5.35),
-                                 vec3(6.1, 5.82, 4.52), vec3(2.15, 1.76, 1.64));
+                                 vec3(6.1, 5.82, 4.52), vec3(2.48, 2.07, 2.32));
 const vec3 air[4] = vec3[4](vec3(.54, .355, .26), vec3(.52, .69, .94),
                             vec3(.53, .72, .78), vec3(.125, .088, .181));
 const vec3 dome[4] = vec3[4](vec3(.18, .29, .49), vec3(.23, .42, .66),
@@ -128,7 +128,8 @@ vec3 eruption(vec3 ray, vec3 sky) {
               .13 * noise(q * 17.);
   float cloud = abs(p.x - .58 * p.y) - (.026 + 0.74 * max(0., p.y));
   float plume = 1. - smoothstep(-.025, .012, cloud + .115 * (ash - .9));
-  vec3 smoke = vec3(.039, .029, .058) * (.25 + ash);
+  vec3 smoke = vec3(.047, .039, .069) * (.33 + ash);
+  smoke += vec3(.26, .051, .018) * exp(-max(0., p.y) * 18.) * ash;
   sky = mix(sky, smoke, plume * smoothstep(-.013, .029, p.y));
   float slope = .48 * abs(p.x) * (.92 + noise(vec2(p.x * 9., 17.)) * .25);
   float ridge =
@@ -147,8 +148,10 @@ vec3 eruption(vec3 ray, vec3 sky) {
     float x = p.x * (mod(k, 2.) * 2. - 1.);
     float arc = x * (.57 + hash(vec2(k, 3.)) * 1.3) -
                 x * x * (9. + hash(vec2(k, 5.)) * 47.);
-    float spark =
-        exp(-abs(arc - p.y) * 790.) * (1. - smoothstep(.016, .085, x));
+    float spray = noise(vec2(117. * x - time * 1.2, k * 3.));
+    float spark = exp(-abs(arc - p.y + .004 * (spray - .5)) * 920.) *
+                  (1. - smoothstep(.016, .085, x)) *
+                  smoothstep(.23, .89, spray);
     if (x > 0. && p.y > -.006)
       sky += spark * vec3(3.2, .53, .058);
   }
@@ -220,7 +223,7 @@ vec3 lava(vec2 coord, float shore) {
       (1. - smoothstep(.0, .063, joint(p * 2.8))) * smoothstep(.25, .85, heat);
   float glow = exp(-dist * 8.) + .35 * exp(-shore * .42);
   vec3 crust = vec3(.009, .005, .014) * (.52 + noise(p * 7.) + fine);
-  return crust + vec3(.37, .013, .002) * (glow + veins) +
+  return crust + vec3(.64, .061, .004) * (glow + veins) +
          vec3(5.8, .65, .04) * crack * heat +
          vec3(2., 1.13, .24) * (1. - smoothstep(.0, .043, dist)) * heat;
 }
@@ -229,6 +232,20 @@ void main() {
   if (dot(n, v) < 0.)
     n = -n;
   float metal = max(M.x, 0.), rough = mix(.78, .22, sqrt(metal));
+  if (M.x < -9.5) {
+    float alpha = (1. - smoothstep(.04, 1., dot(Q.xy, Q.xy))) *
+                  smoothstep(.0, .12, Q.z) * (1. - smoothstep(.43, 1., Q.z));
+    if (M.x < -10.5) {
+      color = vec4(2.5, 1.1, .15, alpha);
+    } else {
+      vec2 p = Q.xy * 2.8 - P.y * .08;
+      float n = noise(p) + .56 * noise(p * 2.37) + .23 * noise(p * 6.);
+      color = vec4(mix(vec3(.84, .36, .22), vec3(.26, .22, .35), Q.z * 1.2),
+                   alpha * .29 * smoothstep(.42, 1.16, n) *
+                       exp(-length(P - eye) * .005));
+    }
+    return;
+  }
   if (M.x < -8.5) {
     color =
         vec4(1., .26, .033,
@@ -336,7 +353,11 @@ void main() {
   float fresnel = 0.;
   if (M.x < -.5 && M.y > 0.) {
     float d = length(P - eye);
-    vec3 hot = lava(P.xz, min(Q.x, Q.y));
+    float shore = min(Q.x, Q.y);
+    vec3 hot = lava(P.xz, shore);
+    float bank = smoothstep(.0, 3.6, shore + noise(P.xz * .61) * 2. - .6);
+    hot = mix(vec3(.093, .017, .011), hot, bank);
+    hot += vec3(.058, .013, .012) * (1. - exp(-d * .007));
     color =
         vec4(tonemap(mix(hot, air[3], 1. - exp(-pow(d * .0021, 1.42)))), 1.);
     return;
@@ -511,6 +532,9 @@ void main() {
       rgb *= .27 + noise(plate * 11.) * .39;
       rgb += vec3(.68, .058, .002) * exp(-c * 27.) * noise(plate * .72);
     }
+    float baseGlow = exp(-max(P.y, 0.) * .138);
+    rgb += vec3(.083, .011, .006) * baseGlow *
+           (.42 + heat + .32 * noise(P.xz * .052 + time * .06));
     rgb += vec3(.06, .006, .003) * exp(-max(0., P.y) * .31) * noise(P.xz * .31);
   }
   if (M.x >= 0.) {
@@ -575,5 +599,10 @@ void main() {
   }
   rgb = mix(rgb, mist, haze) + sunlight[biome] * scatter * .14;
   // Opaque scene alpha stores eligibility for the camera shutter pass.
+  if (biome == 3 && M.x < 0.) {
+    float dust = exp(-abs(P.y - 10.) * .078) * (1. - exp(-dist * .007));
+    rgb += vec3(.078, .026, .026) * dust *
+           (.6 + .68 * noise(P.xz * .059 + time * .034));
+  }
   color = vec4(tonemap(rgb), M.x < 0. || M.x > .78 ? 1. : 0.);
 }
