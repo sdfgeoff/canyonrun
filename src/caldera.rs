@@ -99,3 +99,49 @@ impl Gfx {
         }
     }
 }
+
+impl Gfx {
+    pub fn overflow(&mut self, i: i32, side: f32) {
+        let s = i as f32 * 12.;
+        let h = 28. + rand(i) * 26.;
+        self.basalt(
+            point(3, s, side * (width(3, s) + 5.), 0.),
+            5.4,
+            h - 0.65,
+            Vec3::ZERO,
+            i * 503,
+        );
+        let at = |t: f32, u: f32| {
+            let z = s + u * (3.6 + t * 1.47);
+            let x = width(3, z) + 6. - (t * 14.).min(1.) * 9. - t * t * 6.;
+            point(3, z, x * side, h * (1. - t * t))
+        };
+        for j in 0..12 {
+            let a = j as f32 / 12.;
+            let b = (j + 1) as f32 / 12.;
+            for (u, t) in [(-1., a), (1., a), (1., b), (-1., a), (1., b), (-1., b)] {
+                self.translucent.extend(at(t, u).to_array());
+                self.translucent
+                    .extend([-side, 0., 0., 1., 1., 1., -8., 0., u, t, rand(i + 27)]);
+            }
+        }
+        for t in [0.33, 0.85, 1.] {
+            let p = at(t, 0.) - Vec3::X * side * 2. + Vec3::Y * 2.;
+            self.lamps.push((p, vec3(16., 2., 0.06), 24.));
+            let w = if t == 1. { 17. } else { 11. };
+            for (u, v) in [
+                (-1., -1.),
+                (1., -1.),
+                (1., 1.),
+                (-1., -1.),
+                (1., 1.),
+                (-1., 1.),
+            ] {
+                self.plume
+                    .extend((p + vec3(u * w * 0.64, v * w, u * w * side)).to_array());
+                self.plume
+                    .extend([0., 1., 0., 1., 1., 1., -9., 0., u, v, 0.]);
+            }
+        }
+    }
+}

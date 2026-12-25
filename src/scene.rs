@@ -73,6 +73,9 @@ impl Gfx {
                 }
                 if k == 3 {
                     self.colonnade(i, side);
+                    if i.rem_euclid(17) == if side < 0. { 13 } else { 6 } {
+                        self.overflow(i, side);
+                    }
                 } else {
                     self.cliff(k, i, side);
                 }
