@@ -62,10 +62,21 @@ void main() {
   if (dot(n, v) < 0.)
     n = -n;
   float metal = max(M.x, 0.), rough = mix(.78, .22, sqrt(metal));
+  if (M.x < -4.5) {
+    // Soft light scattered around the nozzle and the first exhaust lobe.
+    float r2 = dot(Q.xy, Q.xy);
+    color = vec4(C + vec3(.95, .84, .72) * exp(-24. * r2),
+                 Q.z * exp(-5.5 * r2));
+    return;
+  }
   if (M.x < -3.5) {
+    // Fade the additive shell at grazing angles. A narrow white core sits
+    // inside a longer, softer layer of light in the launcher's colour.
     float heat = 1. - clamp(Q.x, 0., 1.);
-    float core = smoothstep(.56, .98, heat) * smoothstep(.0, .45, dot(n, v));
-    color = vec4(C + vec3(1., .94, .8) * core, heat * .68);
+    float facing = clamp(dot(n, v), 0., 1.);
+    float opacity = smoothstep(.08, .98, facing);
+    float core = opacity * opacity * smoothstep(.32, .94, heat);
+    color = vec4(C + vec3(1., .94, .83) * core, heat * opacity * .64);
     return;
   }
   if (M.x < -2.5) {

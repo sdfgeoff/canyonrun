@@ -113,6 +113,6 @@ magenta, independent of ship choice. The missile vertex stream uses the
 three colour fields for UV and the material's flare flag. The engine draws
 the flagged geometry additively while the motor burns.
 
-The export has 800 solid triangles and 120 flare triangles. The wake adds
-up to 30 camera-facing quads, for 980 triangles total per burning missile.
+The export has 800 solid triangles and 120 flare triangles. Two soft glow quads add four triangles. The wake adds
+up to 30 camera-facing quads, for 984 triangles total per burning missile.
 Use `--capture` to check all four liveries in `captures/missiles.png`.

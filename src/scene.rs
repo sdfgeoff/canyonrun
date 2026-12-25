@@ -319,17 +319,12 @@ impl Gfx {
     }
     pub fn missile_preview(&mut self) {
         let mid = vec3(0., 27., -56.);
+        let eye = mid + vec3(-5., 0.25, 2.6);
         for i in 0..4 {
             let pos = mid + vec3(0., (1.5 - i as f32) * 0.81, 0.);
-            self.missile(pos, Vec3::NEG_Z, missile_color(i), true);
+            self.missile(eye, pos, Vec3::NEG_Z, missile_color(i), true);
         }
-        self.world(
-            mid + vec3(-5., 0.25, 2.6),
-            mid + Vec3::Z * 0.55,
-            sky(0),
-            0.,
-            0.66,
-        );
+        self.world(eye, mid + Vec3::Z * 0.55, sky(0), 0., 0.66);
     }
     pub fn race(&mut self, r: &Race, id: usize) -> Mat4 {
         let a = &r.pilots[id];
@@ -434,7 +429,7 @@ impl Gfx {
             let color = missile_color(b.owner);
             let burning = r.tick * STEP - b.born < MOTOR;
             let dir = b.v.normalize_or_zero();
-            self.missile(b.p, dir, color, burning);
+            self.missile(eye, b.p, dir, color, burning);
             if burning {
                 self.lamps.push((b.p - dir * 1.65, color * 5., 7.));
             }
@@ -479,5 +474,5 @@ fn missile_budget_including_wake() {
     let bytes = include_bytes!("../assets/missile.mesh");
     assert_eq!(bytes.len() % (11 * 4 * 3), 0);
     let model = bytes.len() / (11 * 4 * 3);
-    assert!(model + 2 * WAKE_TICKS as usize <= 1000);
+    assert!(model + 4 + 2 * WAKE_TICKS as usize <= 1000);
 }

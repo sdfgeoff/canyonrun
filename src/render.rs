@@ -289,7 +289,7 @@ impl Gfx {
             self.mesh.extend_from_slice(&v[..3]);
         }
     }
-    pub fn missile(&mut self, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {
+    pub fn missile(&mut self, eye: Vec3, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {
         let q = Quat::from_rotation_arc(Vec3::NEG_Z, dir);
         for v in self.models[6].chunks_exact(11) {
             let flare = v[8] > 0.5;
@@ -305,6 +305,27 @@ impl Gfx {
             out.extend((q * Vec3::from_slice(&v[3..])).to_array());
             out.extend(tint.to_array());
             out.extend([if flare { -4. } else { 2. + v[9] }, 0., v[6], v[7], 0.]);
+        }
+        if burning {
+            for (distance, radius, strength) in [(1.35, 0.43, 0.74), (1.72, 0.58, 0.31)] {
+                let center = pos - dir * distance;
+                let view = (eye - center).normalize_or(Vec3::Z);
+                let (x, y) = view.any_orthonormal_pair();
+                for (u, v) in [
+                    (-1., -1.),
+                    (1., -1.),
+                    (1., 1.),
+                    (-1., -1.),
+                    (1., 1.),
+                    (-1., 1.),
+                ] {
+                    self.plume
+                        .extend((center + (x * u + y * v) * radius).to_array());
+                    self.plume.extend(view.to_array());
+                    self.plume.extend(tint.to_array());
+                    self.plume.extend([-5., 0., u, v, strength]);
+                }
+            }
         }
     }
     pub fn face(&mut self, pts: [Vec3; 4], c: Vec3, m: f32, e: f32) {
