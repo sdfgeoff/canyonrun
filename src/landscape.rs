@@ -241,6 +241,16 @@ impl Gfx {
                 let size = 6. + rand(seed + 61) * 9.;
                 let rock = if k == 0 { rgb(0xad5730) } else { stone(k) };
                 self.boulder(crest, size, rock * (0.51 + 0.33 * cluster), seed + 64);
+                if (k == 0 || k == 2) && cluster > 0.66 {
+                    // Scatter groups out into the current, with low flat tops.
+                    for n in 0..4 {
+                        let key = seed + 71 * n;
+                        let r = 1.15 + rand(key + 3) * 2.14;
+                        let p = a[index]
+                            + vec3(-side * rand(key + 4) * 6., -0.38 * r, rand(key + 2) * 6.);
+                        self.boulder(p, r, rock * 0.54, key);
+                    }
+                }
                 for n in 0..count {
                     let key = seed + n * 37 + 6;
                     let u = if n == 0 {

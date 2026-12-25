@@ -75,7 +75,7 @@ impl Lighting {
             .collect();
         let noise = texture(g, RGBA8, 256, 256, Some(&values));
         let size = crate::foliage::SIZE;
-        let foliage = texture(g, RGBA8, size * 2, size, Some(&crate::foliage::atlas()));
+        let foliage = texture(g, RGBA8, size * 3, size, Some(&crate::foliage::atlas()));
         g.generate_mipmap(TEXTURE_2D);
         g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
         let depth = texture(g, DEPTH_COMPONENT24, RES, RES, None);

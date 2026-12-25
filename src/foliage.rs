@@ -1,4 +1,4 @@
-// Bake two cutout masks once, shared by all courses, views and shadow maps.
+// Bake three cutout masks once, shared by all courses, views and shadow maps.
 // Leaf colour encodes local exposure inside the crown.
 use crate::{
     render::Gfx,
@@ -9,19 +9,19 @@ use glam::*;
 
 pub const SIZE: i32 = 512;
 pub fn atlas() -> Vec<u8> {
-    let mut pixels = vec![0; (SIZE * SIZE * 8) as usize];
+    let mut pixels = vec![0; (SIZE * SIZE * 12) as usize];
     let mut leaf = |p: Vec2, w: f32, h: f32, angle: f32, light: f32| {
         let axis = Vec2::from_angle(angle);
         let r = w.max(h).ceil() as i32;
         for y in (p.y as i32 - r).max(0)..=(p.y as i32 + r).min(SIZE - 1) {
-            for x in (p.x as i32 - r).max(0)..=(p.x as i32 + r).min(2 * SIZE - 1) {
+            for x in (p.x as i32 - r).max(0)..=(p.x as i32 + r).min(3 * SIZE - 1) {
                 let delta = vec2(x as f32, y as f32) - p;
                 let u = delta.dot(axis) / w;
                 let v = delta.perp_dot(axis) / h;
                 if u * u + v.abs() > 1. {
                     continue;
                 }
-                let start = ((y * 2 * SIZE + x) * 4) as usize;
+                let start = ((y * 3 * SIZE + x) * 4) as usize;
                 let shade = light * (if v > 0. { 1. } else { 0.71 }) * (1. - u.abs() * 0.24);
                 pixels[start..start + 4].copy_from_slice(&[
                     (shade * 246.) as u8,
@@ -76,6 +76,24 @@ pub fn atlas() -> Vec<u8> {
             }
         }
     }
+    // Third cell: narrow, staggered leaflets feather the palm outline.
+    for j in 0..48 {
+        let x = 1034. + j as f32 * 10.;
+        for side in [-1., 1.] {
+            let key = j * 183 + side as i32;
+            let length = 158. + rand(key) * 78.;
+            let sweep = 19. + rand(key + 1) * 32.;
+            let end = vec2(sweep, side * length);
+            leaf(
+                vec2(x, 256.) + end * 0.49,
+                end.length() * 0.518,
+                7. + rand(key + 3) * 6.,
+                end.to_angle(),
+                0.47 + rand(key + 4) * 0.84,
+            );
+        }
+    }
+    leaf(vec2(1280., 256.), 256., 17., 0., 1.);
     pixels
 }
 impl Gfx {
@@ -100,7 +118,7 @@ impl Gfx {
                 c.z,
                 -0.42,
                 0.,
-                if vine { 0.75 } else { 0.25 } + u * 0.246,
+                if vine { 0.5 } else { 1. / 6. } + u * 0.164,
                 0.5 + v * 0.494,
                 0.,
             ]);
@@ -145,6 +163,7 @@ impl Gfx {
             return;
         }
         let dry = k == 0;
+        self.understory(k, i, side);
         let seed = i * 1243 + side as i32 * 371;
         let s = i as f32 * 12.;
         let bank = crate::landscape::banks(k, 2 * i)[(side > 0.) as usize];
@@ -198,6 +217,12 @@ impl Gfx {
         }
     }
     pub fn overgrown(&mut self, center: Vec3, r: f32, top: f32, base: f32) {
+        for side in [-1., 1.] {
+            for j in 0..4 {
+                let foot = center + vec3((r + 2. + j as f32 * 2.3) * side, top + 11., 0.);
+                self.palm(foot, 5. + rand(83 + j) * 9., j * 31 + 7, side);
+            }
+        }
         for i in -45..=45 {
             let key = i * 37;
             let u = i as f32 / 45.;
@@ -218,6 +243,83 @@ impl Gfx {
             if rand(key + 11) < 0.19 {
                 self.vines(cap, 1.3, 8. + rand(key + 8) * 22., key + 37);
             }
+        }
+    }
+}
+
+impl Gfx {
+    fn palm(&mut self, root: Vec3, h: f32, seed: i32, side: f32) {
+        let tilt = vec3(-side * 0.26, 0., (rand(seed) - 0.5) * 0.4);
+        let middle = root + (Vec3::Y * 0.53 + tilt * 0.31) * h;
+        let crown = root + (Vec3::Y + tilt) * h;
+        for (a, b) in [(root, middle), (middle, crown)] {
+            self.line(a, b, h * 0.024, rgb(0x34241b), 0.);
+        }
+        for j in 0..15 {
+            let key = seed + j * 313;
+            let angle = j as f32 * 2.4 + rand(key) * 0.45;
+            let dir = vec3(angle.sin(), 0., angle.cos());
+            let cross = dir.cross(Vec3::Y);
+            let reach = h * (0.29 + rand(key + 1) * 0.37);
+            let c = rgb(0x12500d).lerp(rgb(0x92b41c), rand(key + 8));
+            let lift = 0.48 + rand(key + 94) * 0.94;
+            let tip = |t: f32, u: f32| {
+                let p = crown + (dir * t + Vec3::Y * (lift * t - t * t * 1.2)) * reach;
+                let w = (std::f32::consts::PI * t).sin() * 0.24 + 0.036;
+                p + (cross * u - Vec3::Y * u.abs() * 0.67) * w * reach
+            };
+            for n in 0..4 {
+                let a = n as f32 * 0.25;
+                let b = a + 0.25;
+                for u in [-1., 1.] {
+                    let shade = c * (0.56 + 0.16 * u + 0.24 * a);
+                    for (t, v) in [(a, 0.), (a, u), (b, u), (a, 0.), (b, u), (b, 0.)] {
+                        let normal =
+                            (Vec3::Y + dir * (2.4 * t - lift) + cross * u * 0.6).normalize();
+                        self.mesh.extend(tip(t, v).to_array());
+                        self.mesh.extend(normal.to_array());
+                        self.mesh.extend([
+                            shade.x,
+                            shade.y,
+                            shade.z,
+                            -0.42,
+                            0.,
+                            (2.02 + t * 0.96) / 3.,
+                            0.5 + v * 0.48,
+                            0.,
+                        ]);
+                    }
+                }
+            }
+        }
+    }
+    pub fn understory(&mut self, k: usize, i: i32, side: f32) {
+        let key = i * 337 + side as i32 * 461;
+        let p = crate::landscape::banks(k, 2 * i)[(side > 0.) as usize];
+        let wall = point(k, i as f32 * 12., side * width(k, i as f32 * 12.), 0.);
+        let base = p.lerp(wall, 0.21 + rand(key) * 0.51);
+        if k == 2 && rand(key + 6) > 0.5 && i.rem_euclid(8) > 1 {
+            self.palm(base, 7. + rand(key + 1) * 9., key, side);
+            if rand(key + 3) > 0.47 {
+                self.palm(base + Vec3::Z * 4., 6. + rand(key + 7) * 5., key + 32, side);
+            }
+        }
+        let dry = k == 0;
+        if dry && rand(key) < 0.32 {
+            return;
+        }
+        for n in 0..8 {
+            let seed = key + n * 271;
+            let anchor = base + vec3(rand(seed + 3) * 6. - 3., 0.6, rand(seed + 6) * 7. - 3.5);
+            let h = 0.29 + 1.46 * rand(seed + 14);
+            let c = if dry { rgb(0x89691f) } else { rgb(0x4a8f0e) };
+            self.spray(
+                anchor + Vec3::Y * h * 0.61,
+                vec3(0.96, 0., rand(seed)) * h,
+                Vec3::Y * h,
+                c,
+                true,
+            );
         }
     }
 }

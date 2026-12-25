@@ -356,9 +356,15 @@ void main() {
     fresnel = .06 + .49 * pow(1. - abs(v.y), 3.);
     base = C * (.38 + r * .36) * (1. + 1.2 * exp(-shore * .36));
     float riffle = noise(P.xz * vec2(1.7, .46) + time * vec2(.1, 1.2));
-    foam = (1. - smoothstep(.0, 1.56, shore - riffle * 1.42)) *
-           smoothstep(.76, 1.62, r + riffle * .52);
-    foam += .57 * smoothstep(1.39, 1.78, r + .23 * riffle);
+    vec2 flowbank = P.xz * vec2(.34, .27);
+    float shoal = noise(flowbank) + .63 * noise(flowbank * 2.7 + time * .3) +
+                  .39 * riffle;
+    float edge = 1. - smoothstep(.0, 3.86, shore - shoal * 3.6 + 2.1);
+    foam = edge * smoothstep(.72, 1.45, r + riffle * .62);
+    foam += .67 * smoothstep(1.36, 1.79, r + .31 * riffle);
+    foam += smoothstep(1.38, 1.61, shoal) * smoothstep(.51, 1.3, r) * .58;
+    base *= .81 + .49 * shoal;
+    fresnel *= 1. - .59 * edge;
     rough = .16;
   } else if (M.x < -.4) {
     vec4 foliage = texture(leaves, Q.xy, -.5);
@@ -415,6 +421,12 @@ void main() {
           noise(P.xz * .22) + .45 * noise(P.xz * 1.1) + .21 * pebbles;
       float sand = 1. - smoothstep(.18, 1.26, P.y + patches * .73 - .58);
       vec3 rubble = albedo * (.19 + grain.r) * C;
+      if (biome == 0 || biome == 2) {
+        float pock = noise(P.xz * 4.) + .63 * noise(P.xz * 9.);
+        float rockbed = smoothstep(.64, 1.48, patches * .75 + pock * .49);
+        rubble *= .26 + 1.91 * pock;
+        sand *= 1. - rockbed * .88;
+      }
       base = mix(rubble, C * (.56 + pebbles * .84 + h * .27), sand) *
              (.45 + .55 * smoothstep(0., .24, P.y));
     } else if (C.r > C.g * 1.8)
