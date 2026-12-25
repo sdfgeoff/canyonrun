@@ -317,6 +317,13 @@ impl Gfx {
                 .extend([0., 1., 0., 1., 0.54, 0.09, -3., 0., u, alpha, 0.]);
         }
     }
+    pub fn nozzle_preview(&mut self, angle: f32) {
+        let pos = vec3(0., 27., -56.);
+        let throat = pos + Vec3::Z * 1.25;
+        let eye = throat + vec3(-angle.sin(), 0., angle.cos()) * 2.6;
+        self.missile(eye, pos, Vec3::NEG_Z, missile_color(0), true);
+        self.world(eye, throat, sky(0), 0., 0.54);
+    }
     pub fn missile_preview(&mut self) {
         let mid = vec3(0., 27., -56.);
         let eye = mid + vec3(-5., 0.25, 2.6);

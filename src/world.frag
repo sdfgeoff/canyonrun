@@ -70,13 +70,20 @@ void main() {
     return;
   }
   if (M.x < -3.5) {
-    // Fade the additive shell at grazing angles. A narrow white core sits
-    // inside a longer, softer layer of light in the launcher's colour.
-    float heat = 1. - clamp(Q.x, 0., 1.);
-    float facing = clamp(dot(n, v), 0., 1.);
-    float opacity = smoothstep(.08, .98, facing);
-    float core = opacity * opacity * smoothstep(.32, .94, heat);
-    color = vec4(C + vec3(1., .94, .83) * core, heat * opacity * .64);
+    // Fade only across the projected width of the plume. Unlike the
+    // surface normal, this axis ignores changes in the taper of the shell.
+    vec3 across = cross(Q, v);
+    float side = dot(across, across);
+    across *= inversesqrt(max(side, .025));
+    float edge = abs(dot(N, across));
+    float heat = 1. - clamp(M.y, 0., 1.);
+    float root = 1. - smoothstep(0., .14, M.y);
+    float opacity = 1. - smoothstep(.12 + .44 * root, 1., edge);
+    opacity = mix(.86, opacity, smoothstep(-.025, .06, M.y));
+    float core = opacity * smoothstep(.32, .94, heat);
+    // Reduce overlap when looking straight into the exhaust.
+    float strength = mix(.055, .67, smoothstep(.01, .24, side));
+    color = vec4(C + vec3(1., .94, .83) * core, heat * opacity * strength);
     return;
   }
   if (M.x < -2.5) {

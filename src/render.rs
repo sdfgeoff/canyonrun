@@ -301,13 +301,22 @@ impl Gfx {
             } else {
                 &mut self.mesh
             };
-            out.extend((pos + q * Vec3::from_slice(v)).to_array());
-            out.extend((q * Vec3::from_slice(&v[3..])).to_array());
-            out.extend(tint.to_array());
-            out.extend([if flare { -4. } else { 2. + v[9] }, 0., v[6], v[7], 0.]);
+            let local = Vec3::from_slice(v);
+            out.extend((pos + q * local).to_array());
+            if flare {
+                // The shell carries the radial direction, axial UV and motor axis.
+                let radial = vec3(local.x, local.y, 0.).normalize_or_zero();
+                out.extend((q * radial).to_array());
+                out.extend(tint.to_array());
+                out.extend([-4., v[6], dir.x, dir.y, dir.z]);
+            } else {
+                out.extend((q * Vec3::from_slice(&v[3..])).to_array());
+                out.extend(tint.to_array());
+                out.extend([2. + v[9], 0., v[6], v[7], 0.]);
+            }
         }
         if burning {
-            for (distance, radius, strength) in [(1.35, 0.43, 0.74), (1.72, 0.58, 0.31)] {
+            for (distance, radius, strength) in [(1.22, 0.32, 0.86), (1.60, 0.55, 0.26)] {
                 let center = pos - dir * distance;
                 let view = (eye - center).normalize_or(Vec3::Z);
                 let (x, y) = view.any_orthonormal_pair();

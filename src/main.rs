@@ -190,6 +190,12 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
     g.begin([0, 0, w, h], scene::rgb(0x182433));
     g.missile_preview();
     save(g, "missiles");
+    for (i, angle) in [90f32, 30., 0.].into_iter().enumerate() {
+        let x = w * i as i32 / 3;
+        g.begin([x, 0, w * (i as i32 + 1) / 3 - x, h], scene::rgb(0x182433));
+        g.nozzle_preview(angle.to_radians());
+    }
+    save(g, "nozzle");
     let snap = |game: &Game, g: &mut Gfx, name: &str| {
         game.draw(g, w, h);
         save(g, name);
