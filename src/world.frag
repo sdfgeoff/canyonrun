@@ -330,6 +330,7 @@ void main() {
     rough = .29 + .23 * panels;
   }
   float vis = lightVisibility(P);
+  float riverLight = 0.;
   vec3 reflected = vec3(0.);
   float foam = 0.;
   float fresnel = 0.;
@@ -354,7 +355,10 @@ void main() {
                              .001, .999))
             .rgb;
     fresnel = .06 + .49 * pow(1. - abs(v.y), 3.);
-    base = C * (.38 + r * .36) * (1. + 1.2 * exp(-shore * .36));
+    float depthFactor = 1. - smoothstep(1., 15., shore + noise(P.xz * .3) * 5.);
+    base = C * (.29 + r * .35) * (1. + .73 * depthFactor);
+    base *= mix(vec3(.59, .63, .82), vec3(1.3, 1., .92), depthFactor);
+    riverLight = (.27 + .73 * depthFactor) * (.54 + .46 * vis);
     float riffle = noise(P.xz * vec2(1.7, .46) + time * vec2(.1, 1.2));
     vec2 flowbank = P.xz * vec2(.34, .27);
     float shoal = noise(flowbank) + .63 * noise(flowbank * 2.7 + time * .3) +
@@ -453,15 +457,38 @@ void main() {
       base =
           mix(base, vec3(.044, .127, .017) * (.16 + h + grain.r) * .64, moss);
     }
-    rough = biome == 1 ? .31 : .89;
+    if (biome == 2) {
+      float wet = 1. - smoothstep(1., 19., P.y + grain.r * 4.);
+      base *= vec3(.57, .64, .69) * (.66 + .63 * grain.r) * (1. - .4 * wet);
+      rough = mix(.68, .27, wet);
+    } else if (biome == 0) {
+      base *= vec3(1.07, .81, .72);
+      rough = .82;
+    } else
+      rough = biome == 1 ? .31 : .84;
   }
   vec3 skyLight =
       mix(vec3(.075, .048, .03), dome[biome], clamp(.48 + .52 * n.y, 0., 1.));
-  float occlusion = mix(.51, 1., smoothstep(1., 48., P.y));
+  // A narrow band of diffuse sky reaches the bottom of the ravine.
+  // Lit faces supply warm bounced light, the water a cooler upward fill.
+  float occlusion = mix(.43, 1., smoothstep(1., 57., P.y));
+  if (biome == 0 || biome == 2) {
+    vec3 bounce = biome == 0 ? vec3(.161, .064, .028) : vec3(.037, .089, .046);
+    float facing = (1. - smoothstep(-.81, .32, dot(n, sun)));
+    skyLight *= vec3(.54, .76, 1.05);
+    skyLight += bounce * facing * (.54 + .46 * vis);
+  }
   if (M.x >= 0.)
     occlusion = 1.;
   vec3 rgb = base * skyLight * occlusion +
              shade(n, v, sun, base, metal, rough) * sunlight[biome] * vis;
+  if (biome != 3 && M.x >= -.5) {
+    float reflectedSun =
+        exp(-max(P.y, 0.) * .075) * clamp(.42 - .55 * n.y, .0, 1.);
+    float wave = noise(P.xz * .51 + vec2(P.y * .42, time * .58));
+    float caustic = pow(max(0., 1. - abs(wave - .5) * 3.4), 6.);
+    rgb += (base + .027) * vec3(.068, .36, .41) * reflectedSun * (.6 + caustic);
+  }
   if (M.x < -.4 && M.x > -.5)
     rgb += base * (.064 + .21 * vis) * vec3(.81, 1., .49);
   if (biome == 1 && M.x < 0. && M.x > -.5) {
@@ -524,14 +551,16 @@ void main() {
     float ripple = smoothstep(.26, .61, reflectionRay.y);
     rgb += vis * (sunlight[biome] * glitter * 1.56 + air[biome] * ripple * .19);
     rgb *= .77 + .14 * noise(P.xz * .28);
+    rgb +=
+        riverLight * vec3(.012, .101, .092) * (.58 + .87 * noise(P.xz * .27));
   }
   float dist = length(eye - P);
   float valley = exp(-max(0., .5 * (eye.y + P.y)) * .026);
-  float density = biome == 2 ? .0022 : (biome == 3 ? .002 : .00142);
+  float density = biome == 2 ? .00171 : (biome == 3 ? .002 : .00142);
   float haze = 1. - exp(-pow(dist * density, 1.48) * (.77 + .94 * valley));
   float sunlit = airLight(-v, dist);
   float lightPath = 1. - exp(-min(dist, 208.) * .004);
-  float scatter = lightPath * (.02 + .16 * valley) * sunlit * sunlit;
+  float scatter = lightPath * (.012 + .113 * valley) * sunlit * sunlit;
   vec3 mist = mix(dome[biome] * .48, air[biome], smoothstep(.0, .94, haze));
   // High crags emerge through a lower, brighter layer of suspended dust.
   if (M.x < 0. && dist > 250.) {
@@ -539,6 +568,10 @@ void main() {
     float relief = noise(P.xz * .13) + .46 * noise(P.xz * .47);
     mist *= 1. - rise * (.21 + .19 * relief);
     mist += vec3(.114, .089, .065) * rise * max(0., dot(n, sun));
+  }
+  if (biome == 0) {
+    mist = mix(mist, vec3(.118, .16, .255), .39 * (1. - haze));
+    mist += vec3(.105, .051, .014) * smoothstep(.25, .91, haze);
   }
   rgb = mix(rgb, mist, haze) + sunlight[biome] * scatter * .14;
   // Opaque scene alpha stores eligibility for the camera shutter pass.
