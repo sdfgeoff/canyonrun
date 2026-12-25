@@ -503,6 +503,16 @@ void main() {
     return;
   }
   rgb = mix(rgb, reflected, fresnel);
+  if (M.x < -.5) {
+    vec2 riffles = P.xz * vec2(2.3, 8.2) - time * vec2(.6, 3.8);
+    vec2 slope = vec2(noise(riffles), noise(riffles * 1.63 + 37.)) - .5;
+    vec3 micro = normalize(n + vec3(slope.x * .72, 0., slope.y * .62));
+    vec3 reflectionRay = reflect(-v, micro);
+    float glitter = pow(max(0., dot(reflectionRay, sun)), 91.);
+    float ripple = smoothstep(.26, .61, reflectionRay.y);
+    rgb += vis * (sunlight[biome] * glitter * 1.56 + air[biome] * ripple * .19);
+    rgb *= .77 + .14 * noise(P.xz * .28);
+  }
   float dist = length(eye - P);
   float valley = exp(-max(0., .5 * (eye.y + P.y)) * .026);
   float density = biome == 2 ? .0022 : (biome == 3 ? .002 : .00142);
@@ -512,12 +522,13 @@ void main() {
   float scatter = lightPath * (.02 + .16 * valley) * sunlit * sunlit;
   vec3 mist = mix(dome[biome] * .48, air[biome], smoothstep(.0, .94, haze));
   // High crags emerge through a lower, brighter layer of suspended dust.
-  if(M.x<0. && dist>250.){
-    float rise=smoothstep(22.,115.,P.y)*smoothstep(250.,740.,dist);
-    float relief=noise(P.xz*.13)+.46*noise(P.xz*.47);
-    mist*=1.-rise*(.21+.19*relief);
-    mist+=vec3(.114,.089,.065)*rise*max(0.,dot(n,sun));
+  if (M.x < 0. && dist > 250.) {
+    float rise = smoothstep(22., 115., P.y) * smoothstep(250., 740., dist);
+    float relief = noise(P.xz * .13) + .46 * noise(P.xz * .47);
+    mist *= 1. - rise * (.21 + .19 * relief);
+    mist += vec3(.114, .089, .065) * rise * max(0., dot(n, sun));
   }
   rgb = mix(rgb, mist, haze) + sunlight[biome] * scatter * .14;
-  color = vec4(tonemap(rgb), 1.);
+  // Opaque scene alpha stores eligibility for the camera shutter pass.
+  color = vec4(tonemap(rgb), M.x < 0. || M.x > .78 ? 1. : 0.);
 }

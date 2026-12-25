@@ -2,6 +2,7 @@ use glam::*;
 use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
 pub struct Gfx {
+    pub chase_velocity: Vec3,
     post: crate::post::Post,
     pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
@@ -110,6 +111,7 @@ impl Gfx {
         Self {
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
+            chase_velocity: Vec3::ZERO,
             effects: crate::effects::Effects::new(&gl, &models),
             light: crate::lighting::Lighting::new(&gl),
             gl,
@@ -132,6 +134,7 @@ impl Gfx {
     pub fn begin(&mut self, rect: Rect, sky: Vec3) {
         self.rect = rect;
         self.light.biome = 0;
+        self.chase_velocity = Vec3::ZERO;
         self.cache.clear_view();
         let [x, y, w, h] = rect;
         let scale = (w as f32 / 950.).min(h as f32 / 540.);
@@ -232,7 +235,8 @@ impl Gfx {
                 self.plume.clear();
             }
             self.draw_clouds(eye, look, p * v);
-            self.post.finish(&self.gl, view, self.rect);
+            let motion = p * v * self.chase_velocity.extend(0.);
+            self.post.finish(&self.gl, view, self.rect, motion.xyw());
         }
         self.mesh.clear();
         self.lamps.clear();
