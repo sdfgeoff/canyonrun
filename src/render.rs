@@ -5,7 +5,7 @@ pub struct Gfx {
     pub effects: crate::effects::Effects,
     pub gl: Context,
     world: glow::Program,
-    light: crate::lighting::Lighting,
+    pub(crate) light: crate::lighting::Lighting,
     ui: glow::Program,
     vao: glow::VertexArray,
     buf: glow::Buffer,
@@ -125,6 +125,7 @@ impl Gfx {
     }
     pub fn begin(&mut self, rect: Rect, sky: Vec3) {
         self.rect = rect;
+        self.light.biome = 0;
         let [x, y, w, h] = rect;
         let scale = (w as f32 / 950.).min(h as f32 / 540.);
         self.size = vec2(w as f32, h as f32) / scale;

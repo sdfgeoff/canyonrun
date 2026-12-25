@@ -12,7 +12,14 @@ uniform sampler2D rock, river, skin, missilePaint;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform bool reflection;
-const vec3 sun = normalize(vec3(-.58, .82, -.37));
+uniform vec3 sun;
+uniform int biome;
+const vec3 sunlight[4] = vec3[4](vec3(6.8, 5.16, 3.58), vec3(4.1, 4.6, 5.35),
+                                 vec3(6.1, 5.82, 4.52), vec3(1.8, 1.26, 2.44));
+const vec3 air[4] = vec3[4](vec3(.54, .355, .26), vec3(.52, .69, .94),
+                            vec3(.53, .72, .78), vec3(.17, .104, .232));
+const vec3 dome[4] = vec3[4](vec3(.18, .29, .49), vec3(.23, .42, .66),
+                             vec3(.22, .37, .46), vec3(.13, .12, .3));
 float lightVisibility(vec3 p) {
   vec3 uv = (shadowVP * vec4(p, 1.)).xyz * .5 + .5;
   float fade = smoothstep(.42, .493, max(abs(uv.x - .5), abs(uv.y - .5)));
@@ -57,6 +64,59 @@ vec3 shade(vec3 n, vec3 v, vec3 l, vec3 base, float metal, float rough) {
           f * a2 / (4. * d * d * mix(nv, 1., k) * mix(nl, 1., k) + .00001)) /
          3.14159;
 }
+// Estimate the lit column of air along the viewing ray in the same
+// shadow map as the cliffs. Interleave samples in screen space.
+float airLight(vec3 ray, float dist) {
+  vec3 a = (shadowVP * vec4(eye, 1.)).xyz * .5 + .5;
+  vec3 delta = (shadowVP * vec4(ray * min(208., dist), 0.)).xyz * (.5 / 12.);
+  float jitter =
+      fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
+  float sum = 0.;
+  for (int i = 0; i < 12; i++) {
+    vec3 q = a + delta * (float(i) + jitter);
+    sum += texture(depthMap, q);
+  }
+  return sum / 12.;
+}
+vec3 tonemap(vec3 c) {
+  return pow(
+      clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.),
+      vec3(.4545));
+}
+vec3 atmosphere(vec3 ray) {
+  vec2 plane = ray.xz * 1.75 / max(.08, ray.y);
+  float clouds = noise(plane) + .5 * noise(plane * 2.5) +
+                 .29 * noise(plane * 6.) + .13 * noise(plane * 15.) +
+                 .06 * noise(plane * 41.);
+  vec3 zenith = vec3(.025, .32, .59);
+  if (biome == 1)
+    zenith = vec3(.12, .32, .66);
+  if (biome == 2)
+    zenith = vec3(.083, .36, .86);
+  if (biome == 3)
+    zenith = vec3(.042, .026, .11);
+  vec3 sky = mix(air[biome] * 2.2, zenith, smoothstep(.02, .39, ray.y));
+  float corona = pow(max(dot(ray, sun), 0.), 9.);
+  vec3 cloud =
+      mix(air[biome], vec3(2.4, 2.1, 1.86), smoothstep(.88, 1.18, clouds));
+  if (biome == 3)
+    cloud = mix(vec3(.054, .037, .13), vec3(.42, .21, .37),
+                smoothstep(.58, 1.32, clouds));
+  sky = mix(sky, cloud, smoothstep(biome == 3 ? .42 : .86, 1.24, clouds));
+  sky += sunlight[biome] * corona * .23;
+  vec2 d = normalize(ray.xz);
+  for (int l = 0; l < 3; l++) {
+    vec2 q = d * 7. + float(l) * 39.;
+    float ridge = .052 + .128 * noise(q) + .059 * noise(q * 3.) +
+                  .019 * noise(q * 13.) + .006 * noise(q * 48.);
+    ridge -= float(l) * .043;
+    float relief = noise(q * 19. + ray.y * 1.5) * .12;
+    vec3 layer = mix(air[biome], dome[biome], float(l) * .29) *
+                 (.97 + relief - float(l) * .14);
+    sky = mix(sky, layer, 1. - smoothstep(ridge - .002, ridge + .002, ray.y));
+  }
+  return sky;
+}
 void main() {
   vec3 v = normalize(eye - P), n = normalize(N), base = C;
   if (dot(n, v) < 0.)
@@ -65,8 +125,8 @@ void main() {
   if (M.x < -4.5) {
     // Soft light scattered around the nozzle and the first exhaust lobe.
     float r2 = dot(Q.xy, Q.xy);
-    color = vec4(C + vec3(.95, .84, .72) * exp(-24. * r2),
-                 Q.z * exp(-5.5 * r2));
+    color =
+        vec4(C + vec3(.95, .84, .72) * exp(-24. * r2), Q.z * exp(-5.5 * r2));
     return;
   }
   if (M.x < -3.5) {
@@ -93,24 +153,8 @@ void main() {
     return;
   }
   if (M.x < -1.5) {
-    vec3 ray = -v;
-    vec2 plane = ray.xz * 2. / max(.08, ray.y);
-    float clouds = noise(plane) + .47 * noise(plane * 2.5) + .21 * noise(plane * 6.) + .1 * noise(plane * 15.);
-    vec3 sky = mix(vec3(1., .91, .78), fog * vec3(.36, .83, 1.),
-                   smoothstep(.02, .45, ray.y));
-    sky = mix(sky, vec3(1., .98, .95), smoothstep(.91, 1.33, clouds) * .88);
-    // The far basin continues past the last visible mesh. Sample a unit
-    // circle so distant silhouettes stay fixed under camera translation.
-    vec2 d=normalize(ray.xz);
-    for(int l=0;l<3;l++){
-        vec2 q=d*9.+float(l)*39.;
-        float ridge=.06+.15*noise(q)+.059*noise(q*3.)+.019*noise(q*13.)+.009*noise(q*48.);
-        ridge-=float(l)*.058;
-        float relief=noise(q*61.+ray.y*3.)*.05;
-        vec3 layer=mix(vec3(.85,.78,.73),vec3(.57,.52,.54),float(l)*.4)+relief;
-        sky=mix(sky,layer,1.-smoothstep(ridge-.002,ridge+.002,ray.y));
-    }
-    color = vec4(sky, 1.);
+    vec3 sky = atmosphere(-v);
+    color = vec4(reflection ? sky : tonemap(sky), 1.);
     return;
   }
   if (reflection && (P.y < .05 || M.x < -.5))
@@ -136,7 +180,7 @@ void main() {
   float fresnel = 0.;
   if (M.x < -.5) {
     vec2 uv = (gl_FragCoord.xy - rect.xy) / rect.zw;
-    float shore=min(Q.x,Q.y);
+    float shore = min(Q.x, Q.y);
     vec2 flow = P.xz * vec2(.75, 2.6) - time * vec2(.12, 1.25);
     float r =
         noise(flow) + .45 * noise(flow * 2.4 + time) + .23 * noise(flow * 4.6);
@@ -148,12 +192,13 @@ void main() {
                              .001, .999))
             .rgb;
     fresnel = .06 + .49 * pow(1. - abs(v.y), 3.);
-    base = C * (.38 + r * .36) * (1.+1.2*exp(-shore*.36));
-    float riffle = noise(P.xz*vec2(1.7,.46)+time*vec2(.1,1.2));
-    foam = (1.-smoothstep(.0,1.56,shore-riffle*1.42))*smoothstep(.76,1.62,r+riffle*.52);
-    foam += .57*smoothstep(1.39,1.78,r+.23*riffle);
+    base = C * (.38 + r * .36) * (1. + 1.2 * exp(-shore * .36));
+    float riffle = noise(P.xz * vec2(1.7, .46) + time * vec2(.1, 1.2));
+    foam = (1. - smoothstep(.0, 1.56, shore - riffle * 1.42)) *
+           smoothstep(.76, 1.62, r + riffle * .52);
+    foam += .57 * smoothstep(1.39, 1.78, r + .23 * riffle);
     if (M.y > 0.) {
-      foam=0.;
+      foam = 0.;
       float crust =
           smoothstep(.65, .86, noise(P.xz * .42 + time * .05) + r * .26);
       base *= mix(1., .018, crust);
@@ -170,11 +215,13 @@ void main() {
     n = normalize(n - sign(det) * .14 * (dFdx(h) * a + dFdy(h) * b) /
                           max(abs(det), .00001));
     if (M.x < -.2) {
-      float pebbles = noise(P.xz * 14.)*.5+noise(P.xz*3.)*.43;
-      float patches=noise(P.xz*.22)+.45*noise(P.xz*1.1)+.21*pebbles;
-      float sand=1.-smoothstep(.18,1.26,P.y+patches*.73-.58);
-      vec3 rubble=albedo*(.19+grain.r)*C;
-      base=mix(rubble,C*(.56+pebbles*.84+h*.27),sand)*(.45+.55*smoothstep(0.,.24,P.y));
+      float pebbles = noise(P.xz * 14.) * .5 + noise(P.xz * 3.) * .43;
+      float patches =
+          noise(P.xz * .22) + .45 * noise(P.xz * 1.1) + .21 * pebbles;
+      float sand = 1. - smoothstep(.18, 1.26, P.y + patches * .73 - .58);
+      vec3 rubble = albedo * (.19 + grain.r) * C;
+      base = mix(rubble, C * (.56 + pebbles * .84 + h * .27), sand) *
+             (.45 + .55 * smoothstep(0., .24, P.y));
     } else if (C.r > C.g * 1.8)
       base = albedo * (.64 + grain.r) * C.r;
     else
@@ -183,9 +230,15 @@ void main() {
     rough = .89;
   }
   vec3 skyLight =
-      mix(vec3(.075, .063, .065), vec3(.23, .31, .48), .5 + .5 * n.y);
-  vec3 rgb = base * skyLight +
-             shade(n, v, sun, base, metal, rough) * vec3(5., 4.25, 3.35) * vis;
+      mix(vec3(.075, .048, .03), dome[biome], clamp(.48 + .52 * n.y, 0., 1.));
+  float occlusion = mix(.51, 1., smoothstep(1., 48., P.y));
+  if (M.x >= 0.)
+    occlusion = 1.;
+  vec3 rgb = base * skyLight * occlusion +
+             shade(n, v, sun, base, metal, rough) * sunlight[biome] * vis;
+  if (biome == 3 && M.x >= -.5)
+    rgb += base * vec3(1., .12, .018) * exp(-max(0., P.y) * .084) *
+           (.7 - .5 * n.y);
   if (M.x >= 0.) {
     vec3 refl = reflect(-v, n);
     rgb += metal *
@@ -209,17 +262,20 @@ void main() {
     }
   }
   rgb += base * max(0., M.y);
-  rgb=mix(rgb,vec3(.61,.87,.91)*(.46+.7*vis),clamp(foam,0.,1.));
+  rgb = mix(rgb, vec3(.61, .87, .91) * (.46 + .7 * vis), clamp(foam, 0., 1.));
   if (reflection) {
     color = vec4(rgb, 1.);
     return;
   }
   rgb = mix(rgb, reflected, fresnel);
-  float haze = 1. - exp(-pow(length(eye - P) / 735., 1.55)*mix(1.21,.64,smoothstep(0.,140.,P.y)));
-  rgb = mix(rgb, mix(vec3(.23,.28,.38),vec3(.6,.43,.31),haze), haze);
-  color = vec4(
-      pow(clamp((rgb * (2.51 * rgb + .03)) / (rgb * (2.43 * rgb + .59) + .14),
-                0., 1.),
-          vec3(.4545)),
-      1.);
+  float dist = length(eye - P);
+  float valley = exp(-max(0., .5 * (eye.y + P.y)) * .026);
+  float density = biome == 2 ? .0022 : (biome == 3 ? .002 : .00142);
+  float haze = 1. - exp(-pow(dist * density, 1.48) * (.77 + .94 * valley));
+  float sunlit = airLight(-v, dist);
+  float lightPath = 1. - exp(-min(dist, 208.) * .004);
+  float scatter = lightPath * (.02 + .16 * valley) * sunlit * sunlit;
+  vec3 mist = mix(dome[biome] * .48, air[biome], smoothstep(.0, .94, haze));
+  rgb = mix(rgb, mist, haze) + sunlight[biome] * scatter * .14;
+  color = vec4(tonemap(rgb), 1.);
 }

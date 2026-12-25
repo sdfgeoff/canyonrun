@@ -29,6 +29,7 @@ impl Gfx {
         self.terrain(k, s, false);
     }
     fn terrain(&mut self, k: usize, s: f32, reverse: bool) {
+        self.light.biome = k;
         let stone = crate::landscape::stone(k);
         let origin = point(k, s, 0., 0.);
         let corners = [

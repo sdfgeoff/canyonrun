@@ -7,6 +7,7 @@ const RW: i32 = 512;
 const RH: i32 = 288;
 
 pub struct Lighting {
+    pub biome: usize,
     rock: Texture,
     skin: Texture,
     missile: Texture,
@@ -99,6 +100,7 @@ impl Lighting {
             "#version 330 core\nin vec2 M;void main(){if(M.y>0.||M.x<-.5)discard;}",
         );
         Self {
+            biome: 0,
             rock,
             skin,
             missile,
@@ -119,7 +121,13 @@ impl Lighting {
         count: i32,
     ) {
         let center = eye + (look - eye).normalize() * 84.;
-        let dir = vec3(-0.58, 0.82, -0.37).normalize();
+        let dir = [
+            vec3(-0.72, 0.77, -0.54),
+            vec3(0.54, 0.69, -0.68),
+            vec3(-0.38, 0.82, -0.62),
+            vec3(0.45, 0.46, -0.71),
+        ][self.biome]
+            .normalize();
         // Snap projected centre to texels to reduce crawling under motion.
         let light = Mat4::look_at_rh(dir * 360., Vec3::ZERO, Vec3::Y);
         let texel = 324. / RES as f32;
@@ -143,6 +151,8 @@ impl Lighting {
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
+        g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
+        g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [
             (1, "rock", Some(self.rock)),
             (4, "skin", Some(self.skin)),
