@@ -318,7 +318,11 @@ impl Gfx {
                     self.exhaust_light(last, q, b.burn, r.time);
                 }
                 let mut prev_side = q * Vec3::X;
-                let wing = vec3(side * 3.6, 0., [2.45, 1.68, 2.45, -1.8][b.ship]);
+                let wing = if b.ship == 3 {
+                    vec3(side * 3.47, 0.20, -0.98)
+                } else {
+                    vec3(side * 3.6, 0., [2.45, 1.68, 2.45][b.ship])
+                };
                 let mut tip = b.p + q * wing;
                 for (j, &(pos, rot, burn, hard)) in b.trail.iter().enumerate() {
                     let next = pos + rot * engine;
