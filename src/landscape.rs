@@ -284,7 +284,7 @@ impl Gfx {
 impl Gfx {
     // Fractured ice tongues retreat outwards at the snow line. A shared back
     // wall closes the deep slots between adjacent tilted faces.
-    pub fn glacier(&mut self, i: i32, side: f32) {
+    pub fn glacier(&mut self, i: i32, side: f32, near: bool) {
         let s = i as f32 * 12.;
         let key = i * 31 + side as i32 * 753;
         let high = (0.72 + rand(i.div_euclid(5) + side as i32 * 11) * 0.52) * rim(1, s);
@@ -338,6 +338,9 @@ impl Gfx {
                     0.,
                 );
             }
+        }
+        if !near {
+            return;
         }
         for j in 0..4 {
             let seed = key + j * 133;

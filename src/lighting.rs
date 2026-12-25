@@ -10,6 +10,7 @@ pub struct Lighting {
     pub biome: usize,
     rock: Texture,
     foliage: Texture,
+    noise: Texture,
     skin: Texture,
     missile: Texture,
     depth: Texture,
@@ -67,6 +68,12 @@ impl Lighting {
         let rock = load(include_bytes!("../assets/sandstone.png"));
         let missile = load(include_bytes!("../assets/missile.png"));
         let skin = load(include_bytes!("../assets/skin.png"));
+        // Tileable RG random field. Bilinear filtering evaluates value noise
+        // with one fetch and two channels give procedural cells their centres.
+        let values: Vec<u8> = (0..256 * 256 * 4)
+            .map(|i| (crate::scene::rand(i + 153) * 255.) as u8)
+            .collect();
+        let noise = texture(g, RGBA8, 256, 256, Some(&values));
         let size = crate::foliage::SIZE;
         let foliage = texture(g, RGBA8, size * 2, size, Some(&crate::foliage::atlas()));
         g.generate_mipmap(TEXTURE_2D);
@@ -108,6 +115,7 @@ impl Lighting {
             biome: 0,
             rock,
             foliage,
+            noise,
             skin,
             missile,
             depth,
@@ -172,6 +180,7 @@ impl Lighting {
         g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [
+            (7, "randomField", Some(self.noise)),
             (1, "rock", Some(self.rock)),
             (4, "skin", Some(self.skin)),
             (5, "missilePaint", Some(self.missile)),

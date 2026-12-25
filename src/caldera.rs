@@ -48,10 +48,10 @@ impl Gfx {
             );
         }
     }
-    pub fn colonnade(&mut self, i: i32, side: f32) {
+    pub fn colonnade(&mut self, i: i32, side: f32, near: bool) {
         let seed = i * 127 + side as i32 * 311;
         let station = i as f32 * 12.;
-        for row in 0..3 {
+        for row in (if near { 0 } else { 1 })..3 {
             let n = [4, 2, 1][row];
             let group = i.div_euclid(4) * 53 + side as i32 * 31;
             let ramp = rand(group) * 0.29 + 0.84;

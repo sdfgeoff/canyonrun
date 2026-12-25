@@ -87,12 +87,12 @@ impl Gfx {
                 continue;
             }
             if k == 3 {
-                self.colonnade(i, side);
+                self.colonnade(i, side, step == 0);
                 if i.rem_euclid(17) == if side < 0. { 13 } else { 6 } {
                     self.overflow(i, side);
                 }
             } else if k == 1 {
-                self.glacier(i, side);
+                self.glacier(i, side, step == 0);
             } else {
                 self.cliff(k, i, side);
             }

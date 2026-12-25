@@ -8,7 +8,7 @@ uniform uvec4 bins[120];
 uniform vec4 lights[32];
 uniform vec3 power[32];
 uniform float time;
-uniform sampler2D leaves, rock, river, skin, missilePaint;
+uniform sampler2D randomField, leaves, rock, river, skin, missilePaint;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform bool reflection;
@@ -46,8 +46,7 @@ float hash(vec2 p) {
 float noise(vec2 p) {
   vec2 i = floor(p), u = fract(p);
   u = u * u * (3. - 2. * u);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x),
-             mix(hash(i + vec2(0, 1)), hash(i + 1.), u.x), u.y);
+  return textureLod(randomField, (i + u + .5) / 256., 0.).r;
 }
 vec3 shade(vec3 n, vec3 v, vec3 l, vec3 base, float metal, float rough) {
   vec3 h = normalize(l + v);
@@ -164,7 +163,8 @@ float joint(vec2 uv) {
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
       vec2 b = vec2(i, j);
-      vec2 off = b + .15 + .7 * vec2(hash(p + b), hash(p + b + 31.)) - f;
+      vec2 off = b + .15 +
+                 .7 * textureLod(randomField, (p + b + .5) / 256., 0.).rg - f;
       float d = dot(off, off);
       dist = vec2(min(dist.x, d), min(dist.y, max(dist.x, d)));
     }
