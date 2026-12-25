@@ -132,9 +132,11 @@ void main() {
   }
   float vis = lightVisibility(P);
   vec3 reflected = vec3(0.);
+  float foam = 0.;
   float fresnel = 0.;
   if (M.x < -.5) {
     vec2 uv = (gl_FragCoord.xy - rect.xy) / rect.zw;
+    float shore=min(Q.x,Q.y);
     vec2 flow = P.xz * vec2(.75, 2.6) - time * vec2(.12, 1.25);
     float r =
         noise(flow) + .45 * noise(flow * 2.4 + time) + .23 * noise(flow * 4.6);
@@ -145,9 +147,13 @@ void main() {
                                       clamp(70. / length(eye - P), .07, 1.),
                              .001, .999))
             .rgb;
-    fresnel = .09 + .60 * pow(1. - abs(v.y), 3.);
-    base = C * (.41 + r * .42);
+    fresnel = .06 + .49 * pow(1. - abs(v.y), 3.);
+    base = C * (.38 + r * .36) * (1.+1.2*exp(-shore*.36));
+    float riffle = noise(P.xz*vec2(1.7,.46)+time*vec2(.1,1.2));
+    foam = (1.-smoothstep(.0,1.56,shore-riffle*1.42))*smoothstep(.76,1.62,r+riffle*.52);
+    foam += .57*smoothstep(1.39,1.78,r+.23*riffle);
     if (M.y > 0.) {
+      foam=0.;
       float crust =
           smoothstep(.65, .86, noise(P.xz * .42 + time * .05) + r * .26);
       base *= mix(1., .018, crust);
@@ -163,11 +169,17 @@ void main() {
     float det = dot(dx, a);
     n = normalize(n - sign(det) * .14 * (dFdx(h) * a + dFdy(h) * b) /
                           max(abs(det), .00001));
-    if (C.r > C.g * 1.8)
+    if (M.x < -.2) {
+      float pebbles = noise(P.xz * 14.)*.5+noise(P.xz*3.)*.43;
+      float patches=noise(P.xz*.22)+.45*noise(P.xz*1.1)+.21*pebbles;
+      float sand=1.-smoothstep(.18,1.26,P.y+patches*.73-.58);
+      vec3 rubble=albedo*(.19+grain.r)*C;
+      base=mix(rubble,C*(.56+pebbles*.84+h*.27),sand)*(.45+.55*smoothstep(0.,.24,P.y));
+    } else if (C.r > C.g * 1.8)
       base = albedo * (.64 + grain.r) * C.r;
     else
       base *= .22 + 2.15 * h;
-    base *= .58 + .42 * smoothstep(0., 8., P.y);
+    base *= .55 + .45 * smoothstep(0., 8., P.y);
     rough = .89;
   }
   vec3 skyLight =
@@ -197,6 +209,7 @@ void main() {
     }
   }
   rgb += base * max(0., M.y);
+  rgb=mix(rgb,vec3(.61,.87,.91)*(.46+.7*vis),clamp(foam,0.,1.));
   if (reflection) {
     color = vec4(rgb, 1.);
     return;

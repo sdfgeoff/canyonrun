@@ -25,31 +25,11 @@ pub(crate) fn rand(i: i32) -> f32 {
     (x ^ (x >> 16)) as f32 / u32::MAX as f32
 }
 impl Gfx {
-    fn outcrop(&mut self, p: Vec3, r: f32, h: f32, c: Vec3, key: i32) {
-        let ring = |j: i32| {
-            let u = (j % 6) as f32 * std::f32::consts::TAU / 6.;
-            let w = r * (0.72 + rand(key + j % 6) * 0.53);
-            p + vec3(w * u.cos(), 0., w * u.sin())
-        };
-        let peak = p + Vec3::Y * h;
-        for j in 0..6 {
-            let a = ring(j);
-            let b = ring(j + 1);
-            self.face([a, b, b.lerp(peak, 0.8), a.lerp(peak, 0.8)], c, 0., 0.);
-            self.face(
-                [a.lerp(peak, 0.8), b.lerp(peak, 0.8), peak, peak],
-                c,
-                0.,
-                0.,
-            );
-        }
-    }
     pub fn canyon(&mut self, k: usize, s: f32) {
         self.terrain(k, s, false);
     }
     fn terrain(&mut self, k: usize, s: f32, reverse: bool) {
         let stone = crate::landscape::stone(k);
-        let water = rgb([0x012324, 0x021532, 0x001c12, 0xfe1600][k]);
         let origin = point(k, s, 0., 0.);
         let corners = [
             vec3(-1160., 0., -1160.),
@@ -75,58 +55,14 @@ impl Gfx {
             let i = j + if reverse { -step } else { step };
             let dist = i as f32 * 12.;
             let pt = |x, y, z| point(k, dist + z, x, y);
-            self.face(
-                [
-                    pt(-100., 0., 0.),
-                    pt(100., 0., 0.),
-                    pt(100., 0., 12.),
-                    pt(-100., 0., 12.),
-                ],
-                water,
-                -1.,
-                if k == 3 { 2.4 } else { 0. },
-            );
+            self.channel(k, i, step);
             for side in [-1., 1.] {
-                let seed = i + side as i32 * 3124;
                 if step > 51 {
                     let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
                     self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
                     continue;
                 }
                 self.cliff(k, i, side);
-                let edge = |l, z| crate::landscape::edge(k, i + z, side, l);
-                // Sloping gravel shelves narrow the water visually without hiding the wall.
-                let bank = |z: i32| {
-                    let t = dist + z as f32 * 12.;
-                    point(
-                        k,
-                        t,
-                        side * (width(k, t) - 5. - rand(seed + z) * 13.),
-                        -0.25,
-                    )
-                };
-                self.face(
-                    [bank(0), bank(1), edge(1, 1), edge(1, 0)],
-                    stone * 1.48,
-                    -0.1,
-                    0.,
-                );
-                for b in 0..(4 - (step.max(0) / 5)).max(0) {
-                    let key = seed * 47 + b * 7;
-                    let p = bank(0).lerp(bank(1), rand(key))
-                        + Vec3::X * side * (1. + rand(key + 1) * 7.);
-                    let r = 0.45 + rand(key + 2) * 1.5;
-                    self.outcrop(p, r, r * 0.92, stone * 0.63, key);
-                    if k == 0 || k == 2 {
-                        self.outcrop(
-                            p + Vec3::Y * r * 0.82 + Vec3::X * side,
-                            r * 0.76,
-                            r * if k == 2 { 1.85 } else { 0.49 },
-                            rgb(if k == 2 { 0x315614 } else { 0x493f12 }),
-                            key + 3,
-                        );
-                    }
-                }
                 if i % 40 == 18 {
                     let root = pt(side * (width(k, dist) + 23.), rim(k, dist) - 1., 6.);
                     for step in 0..9 {
