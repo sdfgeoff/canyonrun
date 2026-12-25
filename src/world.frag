@@ -568,6 +568,10 @@ void main() {
     if (aircraft) {
       float h = smoothstep(-.08 - rough*.52, .12 + rough*.52, refl.y);
       vec3 env = mix(vec3(.12,.085,.069), fog*1.5, h);
+      if (glass) {
+        env = mix(vec3(.14,.11,.09),vec3(.52,.81,1.1),smoothstep(-.15,.15,refl.y));
+        env += vec3(1.5,1.65,1.85)*exp(-abs(refl.y-.21)*12.);
+      }
       float fres = pow(1.-clamp(dot(n,v),0.,1.),5.);
       vec3 f0 = mix(vec3(.04), base, metal);
       vec3 fr = mix(f0, max(f0, vec3(1.-rough)), fres);
@@ -641,5 +645,5 @@ void main() {
     rgb += vec3(.078, .026, .026) * dust *
            (.6 + .68 * noise(P.xz * .059 + time * .034));
   }
-  color = vec4(tonemap(rgb), glass ? .35+.59*pow(1.-abs(dot(n,v)),3.) : 1.);
+  color = vec4(tonemap(rgb), glass ? .42+.54*pow(1.-abs(dot(n,v)),3.) : 1.);
 }
