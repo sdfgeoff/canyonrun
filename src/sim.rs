@@ -13,6 +13,10 @@ pub fn center(k: usize, s: f32) -> f32 {
 pub fn tangent(k: usize, s: f32) -> f32 {
     (center(k, s + 2.) - center(k, s - 2.)) / 4.
 }
+// Continuous lower rim shared by the terrain, flight envelope and HUD.
+pub fn rim(k: usize, s: f32) -> f32 {
+    60. + 9. * (s / 153. + k as f32).sin() + 4. * (s / 85.).sin()
+}
 pub fn width(k: usize, s: f32) -> f32 {
     46. + 6. * (s / 70. + k as f32).cos()
 }
@@ -123,7 +127,7 @@ pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
     let i = (s / 240.).round() as i32;
     let q = pillar(k, i);
     p.y < r
-        || p.y > 56. - r
+        || p.y > rim(k, s) - r
         || (p.x - center(k, s)).abs() > width(k, s) - r
         || (i > 0 && s < LENGTH[k] - 40. && (p - q).xz().length() < 6. + r && p.y < 32. + r)
 }
@@ -267,7 +271,11 @@ impl Race {
                 * (a.speed / 75.).clamp(0., 1.);
             let gravity = -9.81 * Vec3::Y;
             // Vertical thrust trim keeps neutral flight level even while banking.
-            let trim = 9.81 - lift.y + u.y.clamp(-1., 1.) * 87. - a.velocity.y * 1.95;
+            // Ease out of climbs before the upper bound. A falling rim can also
+            // push us down, but never changes heading or steers around a bend.
+            let clearance = rim(k, s) - a.p.y - 5.;
+            let climb = (u.y.clamp(-1., 1.) * 34.).min(clearance * 2.8);
+            let trim = 9.81 - lift.y + 2.9 * (climb - a.velocity.y);
             let accel = forward * thrust - a.velocity * drag + lift + gravity + Vec3::Y * trim;
             a.velocity += accel * DT;
             if a.velocity.dot(forward) < 14. {
@@ -275,6 +283,11 @@ impl Race {
             }
             a.speed = a.velocity.length();
             a.p += a.velocity * DT;
+            let max_alt = rim(k, -a.p.z) - 5.;
+            if a.p.y > max_alt {
+                a.p.y = max_alt;
+                a.velocity.y = a.velocity.y.min(0.);
+            }
             // Keep the launch area bounded if the pilot turns around.
             if a.p.z > 35. {
                 a.p.z = 34.;
@@ -297,7 +310,7 @@ impl Race {
                 let c = center(k, z);
                 let w = width(k, z) - 6.;
                 a.p.x = a.p.x.clamp(c - w, c + w);
-                a.p.y = a.p.y.clamp(5., 51.);
+                a.p.y = a.p.y.clamp(5., max_alt);
                 let q = pillar(k, (z / 240.).round() as i32);
                 if z > 100. && (a.p - q).xz().length() < 12. && a.p.y < 37. {
                     a.p.x = q.x + if a.p.x < q.x { -13. } else { 13. };
@@ -305,8 +318,6 @@ impl Race {
                 let side = (a.p.x - c).signum();
                 let normal = if a.p.y <= 5. {
                     Vec3::Y
-                } else if a.p.y >= 51. {
-                    -Vec3::Y
                 } else if (a.p - q).xz().length() < 16. {
                     Vec3::X * (a.p.x - q.x).signum()
                 } else {
@@ -429,6 +440,34 @@ mod tests {
                 }
             }
             assert!(r.pilots.iter().all(|p| p.end > 0.))
+        }
+    }
+    #[test]
+    fn vertical_envelope() {
+        for k in 0..4 {
+            let mut r = Race::new(k, 2, [0; 4]);
+            r.time = 1.;
+            for _ in 0..300 {
+                r.step(
+                    [Input {
+                        y: 1.,
+                        ..Default::default()
+                    }; 4],
+                );
+                let a = &r.pilots[0];
+                assert!(a.p.y <= rim(k, -a.p.z) - 4.99);
+            }
+            let high = r.pilots[0].p.y;
+            assert!(high > 40.);
+            for _ in 0..100 {
+                r.step(
+                    [Input {
+                        y: -1.,
+                        ..Default::default()
+                    }; 4],
+                );
+            }
+            assert!(r.pilots[0].p.y < high - 8.);
         }
     }
     #[test]

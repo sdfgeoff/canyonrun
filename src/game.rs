@@ -306,6 +306,45 @@ impl Game {
                         },
                         GOLD,
                     );
+                    let limit = rim(k, -a.p.z);
+                    let alt = a.p.y;
+                    let gauge_y = sh * 0.5 - 70.;
+                    g.panel(sw - 88., gauge_y - 25., 68., 190., INK);
+                    g.text(
+                        sw - 80.,
+                        gauge_y - 14.,
+                        12.,
+                        &format!("{:.0} m", limit),
+                        DIM,
+                    );
+                    for n in 0..=10 {
+                        g.panel(
+                            sw - 50.,
+                            gauge_y + 17. + n as f32 * 10.,
+                            if n % 5 == 0 { 18. } else { 9. },
+                            2.,
+                            DIM,
+                        );
+                    }
+                    let marker = gauge_y + 117. - 100. * alt / limit;
+                    g.panel(
+                        sw - 78.,
+                        marker,
+                        48.,
+                        4.,
+                        if alt < 8. || limit - alt < 9. {
+                            GOLD
+                        } else {
+                            ICE
+                        },
+                    );
+                    g.text(
+                        sw - 80.,
+                        gauge_y + 134.,
+                        14.,
+                        &format!("{:.0} m", alt),
+                        WHITE,
+                    );
                     if r.time < 0. {
                         g.center(sh * 0.32, 60., &format!("{:.0}", (-r.time).ceil()), WHITE)
                     } else if a.end > 0. {
@@ -316,8 +355,10 @@ impl Game {
                         g.center(91., 18., "HIT   /   RECOVERING", GOLD)
                     } else if a.velocity.z > 0. {
                         g.center(91., 18., "WRONG WAY", GOLD)
-                    } else if a.p.y > 46. {
-                        g.center(91., 18., "CEILING   /   DIVE", GOLD)
+                    } else if limit - alt < 10. {
+                        g.center(91., 18., "CANYON RIM", GOLD)
+                    } else if alt < 8. {
+                        g.center(91., 18., "PULL UP", GOLD)
                     }
                 }
                 g.panel(0., 0., sw, 2., INK);

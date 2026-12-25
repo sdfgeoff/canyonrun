@@ -48,7 +48,7 @@ impl Gfx {
                     let h = if l == 0 {
                         -1.
                     } else {
-                        l as f32 * (5.6 + rand(m.div_euclid(4)) * 4.) + rand(m * 23 + l) * 3.
+                        rim(k, t) * l as f32 / 10. + rand(m * 23 + l) * 3.
                     };
                     point(k, t, x * side, h)
                 };
@@ -78,12 +78,12 @@ impl Gfx {
                 );
                 if i % 40 == 12 {
                     // A high stone bridge above the legal flight ceiling.
-                    let edge = |z: f32| point(k, dist + z, side * 65., 57.);
+                    let edge = |z: f32| point(k, dist + z, side * 65., rim(k, dist) + 3.);
                     let top = vec3(0., 14., 0.);
-                    let mid = pt(0., 57., 0.);
+                    let mid = pt(0., rim(k, dist) + 3., 0.);
                     self.face([edge(0.), mid, mid + top, edge(0.) + top], stone, -0.1, 0.);
                     self.face(
-                        [edge(0.), mid, pt(0., 57., 14.), edge(14.)],
+                        [edge(0.), mid, pt(0., rim(k, dist) + 3., 14.), edge(14.)],
                         stone * 0.45,
                         -0.1,
                         0.,
@@ -150,11 +150,14 @@ impl Gfx {
         self.canyon(k, if a.velocity.z > 0. { s - 635. } else { s });
         let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
         let aspect = self.size.x / self.size.y;
-        let mut eye = a.p - forward * (14. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * 5.;
+        let pitch = (a.velocity.y / a.speed.max(52.)).clamp(-0.45, 0.45);
+        let mut eye =
+            a.p - forward * (13. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * (4.7 - 7.8 * pitch);
+        eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
         let c = center(k, -eye.z);
         let w = width(k, -eye.z) - 2.;
         eye.x = eye.x.clamp(c - w, c + w);
-        let look = a.p + forward * 15. + Vec3::Y * 1.8;
+        let look = a.p + forward * 15. + Vec3::Y * (1.8 + 8. * pitch);
         for d in &r.drops {
             if d.delay <= 0. && d.p.distance(eye) < 450. {
                 self.model(4 + d.ammo as usize, d.p, Quat::IDENTITY, 3.4);
