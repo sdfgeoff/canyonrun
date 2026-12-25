@@ -1,6 +1,13 @@
 use glam::*;
 use std::collections::VecDeque;
 pub const DT: f32 = 1. / 120.;
+// Integer 48 kHz clock shared by weapon cadence, first-step travel and sample playback.
+pub const CLOCK: u64 = 48_000;
+pub const STEP: u64 = CLOCK / 120;
+const PERIOD: u64 = CLOCK * 60 / 3000;
+pub const MOTOR: u64 = 4 * CLOCK;
+const BULLET_SPEED: f32 = 1000.;
+
 pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
 pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
 pub const LENGTH: [f32; 4] = [3600., 4100., 4400., 4800.];
@@ -48,7 +55,7 @@ pub struct Pilot {
     pub flash: f32,
     pub end: f32,
     pub ship: usize,
-    fire: f32,
+    fire: u64,
     lock: f32,
     guard: f32,
     pub trail: VecDeque<(Vec3, Quat, bool, bool)>,
@@ -70,7 +77,7 @@ impl Pilot {
             flash: 0.,
             end: 0.,
             ship,
-            fire: 0.,
+            fire: 0,
             lock: 0.,
             guard: 0.,
             trail: VecDeque::new(),
@@ -97,7 +104,8 @@ pub struct Shot {
     pub v: Vec3,
     pub target: Option<usize>,
     pub owner: usize,
-    pub age: f32,
+    pub born: u64,
+    pub start: Vec3,
     pub missile: bool,
 }
 pub struct Pickup {
@@ -108,6 +116,8 @@ pub struct Pickup {
 pub struct Race {
     pub pilots: Vec<Pilot>,
     pub shots: Vec<Shot>,
+    pub gun_events: Vec<u64>,
+    pub impacts: Vec<(Vec3, Vec3)>,
     pub drops: Vec<Pickup>,
     pub k: usize,
     pub humans: usize,
@@ -131,7 +141,86 @@ pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
         || (p.x - center(k, s)).abs() > width(k, s) - r
         || (i > 0 && s < LENGTH[k] - 40. && (p - q).xz().length() < 6. + r && p.y < 32. + r)
 }
+impl Shot {
+    fn guide(&mut self, target: &Pilot, dt: f32) {
+        if target.flare > 3.8 || target.end > 0. {
+            self.target = None;
+            self.v.y += 80.;
+            return;
+        }
+        // Arcade lead pursuit. Steer towards a short prediction, with limited turn authority.
+        let delta = target.p - self.p;
+        let lead = (delta.length() / 205.).min(0.55);
+        let desired = (delta + target.velocity * lead).normalize_or_zero() * 205.;
+        self.v =
+            (self.v + (desired - self.v).clamp_length_max(650. * dt)).normalize_or_zero() * 205.;
+    }
+}
+
+// Earliest contact in relative space, including movement by the other ship.
+fn contact(offset: Vec3, travel: Vec3) -> Option<f32> {
+    let c = offset.length_squared() - 3.7 * 3.7;
+    if c <= 0. {
+        return Some(0.);
+    }
+    let b = offset.dot(travel);
+    let disc = b * b - travel.length_squared() * c;
+    if b >= 0. || disc < 0. {
+        return None;
+    }
+    let t = c / (-b + disc.sqrt());
+    (t <= 1.).then_some(t)
+}
+fn terrain_hit(k: usize, p: Vec3, travel: Vec3) -> Option<f32> {
+    let steps = (travel.length() / 1.5).ceil().max(1.) as i32;
+    // Bracket the first crossing of the procedural canyon, then refine its depth.
+    for i in 0..=steps {
+        let mut hi = i as f32 / steps as f32;
+        if solid(k, p + travel * hi, 0.) {
+            let mut lo = ((i - 1).max(0)) as f32 / steps as f32;
+            for _ in 0..8 {
+                let m = (lo + hi) * 0.5;
+                if solid(k, p + travel * m, 0.) {
+                    hi = m
+                } else {
+                    lo = m
+                }
+            }
+            return Some(hi);
+        }
+    }
+    None
+}
 impl Race {
+    fn acquire(&self, i: usize, missile: bool) -> Option<usize> {
+        let a = &self.pilots[i];
+        let aim = a.rot() * Vec3::NEG_Z;
+        self.pilots
+            .iter()
+            .enumerate()
+            .filter(|(j, b)| {
+                let delta = b.p - a.p;
+                *j != i
+                    && b.end == 0.
+                    && (!missile || b.flare <= 3.8)
+                    && delta.length_squared() < 210. * 210.
+                    && delta.normalize_or_zero().dot(aim) > if missile { 0.68 } else { 0.965 }
+                    && terrain_hit(self.k, a.p, delta).is_none()
+            })
+            .min_by(|(_, b), (_, c)| {
+                b.p.distance_squared(a.p)
+                    .total_cmp(&c.p.distance_squared(a.p))
+            })
+            .map(|(j, _)| j)
+    }
+    pub fn missile_lock(&self, i: usize) -> Option<usize> {
+        let a = &self.pilots[i];
+        if a.rockets == 0 || a.lock > 0. || a.end > 0. || self.time < 0. {
+            return None;
+        }
+        self.acquire(i, true)
+    }
+
     pub fn new(k: usize, humans: usize, ships: [usize; 4]) -> Self {
         let n = if humans == 1 { 4 } else { humans };
         let mut drops = vec![];
@@ -163,6 +252,8 @@ impl Race {
                 })
                 .collect(),
             shots: vec![],
+            gun_events: vec![],
+            impacts: vec![],
             drops,
             k,
             humans,
@@ -200,18 +291,28 @@ impl Race {
     pub fn done(&self) -> bool {
         self.pilots[..self.humans].iter().all(|a| a.end > 0.)
     }
+    pub fn begin_frame(&mut self) {
+        self.gun_events.clear();
+        self.impacts.clear();
+        for b in &mut self.shots {
+            b.start = b.p;
+        }
+    }
     pub fn step(&mut self, inputs: [Input; 4]) {
         self.time += DT;
         if self.time < 0. {
             return;
         }
+        let now = self.tick * STEP;
         self.tick += 1;
         let k = self.k;
         for d in &mut self.drops {
             d.delay -= DT
         }
         let old: Vec<_> = self.pilots.iter().map(|a| a.p).collect();
-        let finished: Vec<_> = self.pilots.iter().map(|a| a.end > 0.).collect();
+        // Snapshot before moving anyone so launch sees exactly the HUD's candidate.
+        let locks: Vec<_> = (0..old.len()).map(|i| self.missile_lock(i)).collect();
+        let mut launches = Vec::new();
         for (i, a) in self.pilots.iter_mut().enumerate() {
             if a.end > 0. {
                 continue;
@@ -231,11 +332,24 @@ impl Race {
                 u.boost = t % 8. < 1.1;
                 u.chaff = t % 7. < 0.12;
             }
+            if u.missile && a.lock == 0. && a.rockets > 0 {
+                a.lock = 0.7;
+                a.rockets -= 1;
+                launches.push((i, now, true, a.rot() * Vec3::NEG_Z));
+            }
+            if u.gun && a.ammo > 0 {
+                let born = a.fire.max(now);
+                if born < now + STEP {
+                    a.fire = born + PERIOD;
+                    a.ammo -= 1;
+                    self.gun_events.push(born);
+                    launches.push((i, born, false, a.rot() * Vec3::NEG_Z));
+                }
+            }
             for b in [
                 &mut a.guard,
                 &mut a.flash,
                 &mut a.lock,
-                &mut a.fire,
                 &mut a.slow,
                 &mut a.flare,
             ] {
@@ -343,37 +457,6 @@ impl Race {
                     }
                 }
             }
-            let missile = u.missile && a.lock == 0. && a.rockets > 0;
-            if missile || (u.gun && a.fire == 0. && a.ammo > 0) {
-                let aim = rot * Vec3::NEG_Z;
-                let target = (0..old.len())
-                    .filter(|&j| {
-                        j != i
-                            && !finished[j]
-                            && (old[j] - a.p).normalize_or_zero().dot(aim)
-                                > if missile { 0.68 } else { 0.965 }
-                            && a.p.distance(old[j]) < 210.
-                    })
-                    .min_by_key(|&j| (old[j].distance(a.p) * 100.) as u32);
-                let dir = target
-                    .map(|j| (old[j] - a.p).normalize_or_zero())
-                    .unwrap_or(aim);
-                if missile {
-                    a.lock = 0.7;
-                    a.rockets -= 1
-                } else {
-                    a.fire = 0.095;
-                    a.ammo -= 1
-                }
-                self.shots.push(Shot {
-                    owner: i,
-                    p: a.p + aim * 3.,
-                    target: if missile { target } else { None },
-                    v: dir * if missile { 205. } else { 360. },
-                    missile,
-                    age: 0.,
-                })
-            }
             if -a.p.z >= LENGTH[k] {
                 a.end = self.time - (-a.p.z - LENGTH[k]) / (-a.velocity.z).max(1.);
             }
@@ -400,34 +483,140 @@ impl Race {
                 }
             }
         }
+        for (owner, born, missile, aim) in launches {
+            let t = (born - now) as f32 / STEP as f32;
+            let origin = old[owner].lerp(self.pilots[owner].p, t);
+            let target = if missile {
+                locks[owner]
+            } else {
+                self.acquire(owner, false)
+            };
+            let dir = target
+                .map(|j| (old[j].lerp(self.pilots[j].p, t) - origin).normalize_or_zero())
+                .unwrap_or(aim);
+            self.shots.push(Shot {
+                owner,
+                born,
+                start: origin + aim * 3.,
+                missile,
+                p: origin + aim * 3.,
+                target: if missile { target } else { None },
+                v: dir * if missile { 205. } else { BULLET_SPEED },
+            });
+        }
         self.shots.retain_mut(|b| {
-            if let Some(j) = b.target {
-                let a = &self.pilots[j];
-                if a.flare > 3.8 {
-                    b.target = None;
-                    b.v.y += 80.;
-                } else {
-                    b.v = (a.p - b.p).normalize_or_zero() * 205.;
-                }
+            let age = (now + STEP) - b.born;
+            let dt = age.min(STEP) as f32 / CLOCK as f32;
+            if b.missile && age > MOTOR {
+                b.target = None;
+                b.v *= 1. - 0.25 * dt;
+                b.v.y -= 9.81 * dt;
+            } else if let Some(j) = b.target {
+                b.guide(&self.pilots[j], dt);
             }
-            b.p += b.v * DT;
-            b.age += DT;
-            if b.age > 2. || solid(k, b.p, 0.) {
+            let travel = b.v * dt;
+            let hit = self
+                .pilots
+                .iter()
+                .enumerate()
+                .filter(|(i, a)| *i != b.owner && a.end == 0.)
+                .filter_map(|(i, a)| {
+                    let start = a.p.lerp(old[i], dt / DT);
+                    contact(b.p - start, travel - (a.p - start)).map(|t| (t, i))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let ray = travel * hit.map_or(1., |h| h.0);
+            let wall = terrain_hit(k, b.p, ray);
+            if !b.missile && (wall.is_some() || hit.is_some() || age >= 2 * CLOCK) {
+                self.impacts.push((b.start, b.p + ray * wall.unwrap_or(1.)));
+            }
+            if wall.is_some() {
                 return false;
             }
-            for (i, a) in self.pilots.iter_mut().enumerate() {
-                if i != b.owner && a.end == 0. && b.p.distance(a.p) < 3.7 {
-                    a.hit(if b.missile { 46. } else { 9. });
-                    return false;
-                }
+            if let Some((_, i)) = hit {
+                // Keep sustained damage near the old 10 Hz cannon.
+                self.pilots[i].hit(if b.missile { 46. } else { 2. });
+                return false;
             }
-            true
+            b.p += travel;
+            if age >= MOTOR {
+                b.target = None;
+            }
+            age < if b.missile {
+                MOTOR + 2 * CLOCK
+            } else {
+                2 * CLOCK
+            }
         });
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cannon_clock_and_first_frame() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        let mut u = [Input::default(); 4];
+        u[0].gun = true;
+        for _ in 0..3 {
+            r.step(u);
+        }
+        assert_eq!(r.gun_events, [0, 960]);
+        let b = &r.shots[1];
+        assert!((b.start.distance(b.p) - 5.).abs() < 0.001);
+        assert!((b.v.length() - 1000.).abs() < 0.001);
+        for _ in 3..120 {
+            r.step(u);
+        }
+        assert_eq!(r.gun_events.len(), 50);
+        assert!(r.gun_events.windows(2).all(|p| p[1] - p[0] == 960));
+    }
+    #[test]
+    fn swept_hit_preserves_final_tracer() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        let p = r.pilots[0].p;
+        r.pilots[1].p = p + Vec3::NEG_Z * 7.;
+        let mut u = [Input::default(); 4];
+        u[0].gun = true;
+        r.step(u);
+        assert!(r.shots.is_empty());
+        assert!(r.pilots[1].hull < 100.);
+        assert_eq!(r.impacts.len(), 1);
+        assert!(r.impacts[0].1.distance(p) < 4.);
+        r.begin_frame();
+        assert!(r.impacts.is_empty());
+        let q = pillar(0, 1) + Vec3::Y * 15.;
+        let t = terrain_hit(0, q + Vec3::Z * 10., Vec3::NEG_Z * 20.).unwrap();
+        assert!((t - 0.2).abs() < 0.001);
+    }
+    #[test]
+    fn lock_matches_launch_and_expires() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 55.;
+        let lock = r.missile_lock(0);
+        assert_eq!(lock, Some(1));
+        let mut u = [Input::default(); 4];
+        u[0].missile = true;
+        r.step(u);
+        assert_eq!(r.shots[0].target, lock);
+        assert_eq!(r.missile_lock(0), None);
+        // Jump past canyon bends to isolate the motor timer in clear air.
+        r.tick = 479;
+        r.step([Input::default(); 4]);
+        assert_eq!(r.shots[0].target, None);
+        assert!((r.shots[0].v.length() - 205.).abs() < 0.01);
+        r.step([Input::default(); 4]);
+        assert!(r.shots[0].v.length() < 205. && r.shots[0].v.y < 0.);
+        r.pilots[0].lock = 0.;
+        r.pilots[1].flare = 4.;
+        assert_eq!(r.missile_lock(0), None);
+        r.pilots[1].flare = 0.;
+        r.pilots[0].rockets = 0;
+        assert_eq!(r.missile_lock(0), None);
+    }
     #[test]
     fn finish() {
         for k in 0..4 {

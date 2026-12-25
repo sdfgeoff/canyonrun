@@ -29,7 +29,7 @@ pub struct Game {
     pub race: Race,
     pub quit: bool,
     choice: usize,
-    acc: f32,
+    pub acc: f32,
 }
 fn viewport(i: usize, n: usize, w: i32, h: i32) -> Rect {
     let split = n > 1 && !(n == 3 && i == 2);
@@ -171,6 +171,11 @@ impl Game {
         self.clock += dt;
         if self.page == Fly {
             self.acc += dt.min(0.2);
+            if self.acc >= DT {
+                self.race.begin_frame();
+            } else {
+                self.race.gun_events.clear();
+            }
             while self.acc >= DT {
                 self.race.step(inputs);
                 self.acc -= DT;

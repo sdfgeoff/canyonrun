@@ -1,3 +1,4 @@
+mod audio;
 mod game;
 mod hud;
 mod lighting;
@@ -197,6 +198,18 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         game.race.step([Input::default(); 4]);
     }
     snap(&game, g, "solo");
+    // Controlled pass with a rival in the missile cone and the cannon firing.
+    let saved = std::mem::replace(&mut game.race, sim::Race::new(0, 2, game.ships));
+    game.race.time = 1.;
+    game.race.pilots[1].p = game.race.pilots[0].p + glam::vec3(12., 5., -48.);
+    let mut attack = [Input::default(); 4];
+    attack[0].gun = true;
+    attack[1].boost = true;
+    for _ in 0..13 {
+        game.update(1. / 60., attack);
+    }
+    snap(&game, g, "combat");
+    game.race = saved;
     for _ in 0..118 {
         game.race.step(
             [Input {
@@ -291,6 +304,13 @@ fn main() {
         return capture(&mut g, sz.width as i32, sz.height as i32);
     }
     let mut game = Game::new();
+    let audio = if smoke {
+        None
+    } else {
+        audio::Audio::open()
+            .map_err(|e| eprintln!("Audio unavailable: {e}"))
+            .ok()
+    };
     let mut pads = Pads {
         gil: Gilrs::new()
             .map_err(|e| eprintln!("Gamepads unavailable: {e}"))
@@ -385,6 +405,11 @@ fn main() {
                     return;
                 }
                 game.update(if smoke { 1. / 60. } else { dt }, inputs);
+                if game.page == Page::Fly {
+                    if let Some(audio) = &audio {
+                        audio.submit(&game.race, now, game.acc);
+                    }
+                }
                 let s = win.inner_size();
                 if s.width > 4 && s.height > 4 {
                     game.draw(&mut g, s.width as i32, s.height as i32);

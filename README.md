@@ -2,7 +2,7 @@
 
 A local, single-screen combat racer in Rust. Run from this checkout with a
 desktop OpenGL 3.3 driver and a current stable Rust toolchain. On Linux install
-the usual winit development libraries and libudev development files for gilrs.
+the usual winit, libudev and ALSA development libraries.
 
 ```sh
 cargo run --locked
@@ -44,8 +44,16 @@ leaves 5 m for banked wings and follows falling terrain. You can clear
 the 32 m pillars by climbing or bank around them. The river is a crash hazard.
 Recover places you slightly back above the course with a speed penalty.
 
-Aim at a rival ahead and fire. Guns have narrow aim assistance and missiles
-track in a wider cone. Chaff defeats a lock for 1.2 seconds on a five-second
+The lower left gauge turns amber while burning. Each cartridge at lower
+right holds ten rounds. Amber means partly used. Each finned symbol is one
+missile. The cannon fires 1,000 m/s rounds at 3,000 rpm with narrow aim
+assistance. A full 80 rounds lasts 1.6 seconds. Each hit costs two hull.
+
+An amber square marks the nearest unobstructed missile target in the wider
+cone within 210 m. Without a lock the missile flies straight. Guided missiles
+steer towards a predicted intercept. After four seconds the motor cuts out
+and missiles coast for up to two more seconds under gravity and drag.
+Chaff defeats a lock for 1.2 seconds on a five-second
 cooldown. Hits and collisions drain hull and slow the ship. Depleting hull
 causes a longer slowdown and a hull reset. Fly through the green cross for
 repairs or the amber cartridges to refill both weapons. First across the
@@ -65,7 +73,7 @@ when all humans finish.
    view. A depth map handles sun shadows. A lower-resolution mirrored pass
    provides water reflections. Generated sandstone and aircraft skin maps
    in assets/ supply surface detail. First-pass limitations include simple
-   AI, no audio and no controller remapping. Menus use keyboard or gamepad.
+   AI, cannon-only audio and no controller remapping. Menus use keyboard or gamepad.
 3. Each model in art/ has its own editable Blender master. Keep geometry in
    mesh objects with material slots, X right, Y forward and Z up. Save the
    .blend, then regenerate the corresponding asset, for example
@@ -80,3 +88,16 @@ when all humans finish.
    timed race frames in a hidden window after five warm-up frames, without
    presenting. The results screenshot uses example finish times.
 5. The UI uses DejaVu Sans Bold. See assets/font-license.txt.
+
+## Firing and audio
+
+Shots use integer ticks on a 48 kHz clock, with 400 ticks per physics step
+and 960 between rounds. Sweep the travelled segment against moving ships
+and sample the procedural canyon at intervals of at most 1.5 m, refining
+the first terrain crossing. Tracers cover the distance since the last draw
+through the last impact, with opacity reduced for longer stretches.
+
+CPAL plays the Sound-generated art/audio/cannon.wav (48 kHz stereo PCM16).
+The matching .dat is the source latent. A 35 ms scheduling buffer absorbs
+render jitter. Late voices start partway into the sample. The game continues
+silently if no supported output opens. Capture and smoke modes are silent.

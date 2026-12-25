@@ -13,6 +13,7 @@ bytemuck="1"
 fontdue="0.9"
 png="0.17"
 gilrs="0.11"
+cpal = "0.18.2"
 
 [profile.dev]
 opt-level=1

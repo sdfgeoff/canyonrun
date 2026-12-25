@@ -284,6 +284,31 @@ impl Gfx {
             }
         }
     }
+    fn tracer(&mut self, eye: Vec3, start: Vec3, end: Vec3) {
+        let ray = end - start;
+        let length = ray.length();
+        if length < 0.001 {
+            return;
+        }
+        let view = (eye - start).normalize_or_zero();
+        let across = ray.cross(view).normalize_or(Vec3::X);
+        let radius = (eye.distance(start) * 0.004).clamp(0.22, 1.2);
+        let alpha = (8. / length).min(1.);
+        // Extend the ends a little so a round viewed straight down its axis still has area.
+        let cap = view.cross(across) * radius * 0.5;
+        for (p, u) in [
+            (start - cap, -1.),
+            (end + cap, -1.),
+            (end + cap, 1.),
+            (start - cap, -1.),
+            (end + cap, 1.),
+            (start - cap, 1.),
+        ] {
+            self.plume.extend((p + across * radius * u).to_array());
+            self.plume
+                .extend([0., 1., 0., 1., 0.54, 0.09, -3., 0., u, alpha, 0.]);
+        }
+    }
     pub fn race(&mut self, r: &Race, id: usize) -> Mat4 {
         let a = &r.pilots[id];
         let s = -a.p.z;
@@ -376,20 +401,24 @@ impl Gfx {
                 }
             }
         }
+        for &(start, end) in &r.impacts {
+            self.tracer(eye, start, end)
+        }
         for b in &r.shots {
-            let color = if b.missile {
-                vec3(1., 0.12, 0.025)
-            } else {
-                vec3(1., 0.55, 0.05)
-            };
+            if !b.missile {
+                self.tracer(eye, b.start, b.p);
+                continue;
+            }
+            let color = vec3(1., 0.12, 0.025);
             self.line(
                 b.p,
-                b.p - b.v * 0.024,
-                if b.missile { 0.32 } else { 0.14 },
-                color,
-                4.,
+                b.p - b.v.normalize_or_zero() * 1.6,
+                0.19,
+                Vec3::splat(0.35),
+                0.,
             );
-            if b.missile {
+            if r.tick * STEP - b.born < MOTOR {
+                self.line(b.p, b.p - b.v * 0.024, 0.25, color, 4.);
                 self.lamps.push((b.p, color * 14., 14.));
             }
         }

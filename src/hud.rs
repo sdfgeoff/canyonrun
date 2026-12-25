@@ -43,6 +43,88 @@ impl Gfx {
         }
     }
 
+    fn stores(&mut self, a: &Pilot) {
+        let y = self.size.y - 34.;
+        let right = self.size.x - 46.;
+        for i in 0..8 {
+            let x = right - 101. - i as f32 * 15.;
+            let n = (a.ammo - 10 * i).clamp(0, 10);
+            let c = if n == 0 {
+                DARK
+            } else if n < 10 {
+                WARN
+            } else {
+                GREEN
+            };
+            // Cartridge case, pointed nose and rim.
+            for (pad, col) in [(1.7, DARK), (0., c)] {
+                self.panel(
+                    x - 4. - pad,
+                    y - 4. - pad,
+                    8. + 2. * pad,
+                    12. + 2. * pad,
+                    col,
+                );
+                self.panel(
+                    x - 4.5 - pad,
+                    y + 10. - pad,
+                    9. + 2. * pad,
+                    2.5 + 2. * pad,
+                    col,
+                );
+                for j in 0..4 {
+                    let r = 1. + j as f32 * 0.8 + pad;
+                    self.panel(
+                        x - r,
+                        y - 13. + j as f32 * 2. - pad,
+                        2. * r,
+                        2. + 2. * pad,
+                        col,
+                    );
+                }
+            }
+        }
+        for i in 0..4 {
+            let p = vec2(right - i as f32 * 23., y);
+            let c = if i < a.rockets { GREEN } else { DARK };
+            for (pad, col) in [(3., DARK), (0., c)] {
+                self.segment(p - Vec2::Y * 15., p + Vec2::Y * 14., 5. + pad, col);
+                for d in [-1., 1.] {
+                    for (y, w) in [(-7., 6.), (5., 8.)] {
+                        self.segment(p + vec2(0., y), p + vec2(d * w, y + 8.), 3. + pad, col);
+                    }
+                }
+            }
+        }
+        // Afterburner reserve, empty segments remain visible against bright terrain.
+        for i in 0..10 {
+            let x = 38. + i as f32 * 17.;
+            let fill = (a.fuel * 0.1 - i as f32).clamp(0., 1.);
+            self.panel(x - 2., y - 10., 17., 20., DARK);
+            self.panel(
+                x,
+                y - 8.,
+                13. * fill,
+                16.,
+                if a.burn { WARN } else { GREEN },
+            );
+        }
+    }
+
+    fn lock_square(&mut self, camera: Mat4, target: Vec3) {
+        let v = camera * target.extend(1.);
+        if v.w <= 0. {
+            return;
+        }
+        let p = self.size * 0.5 * (Vec2::ONE + vec2(v.x, -v.y) / v.w);
+        let r = (self.size.y * 3.5 / v.w).clamp(17., 65.);
+        let p = p.clamp(Vec2::splat(r + 4.), self.size - Vec2::splat(r + 4.));
+        for d in [-r, r] {
+            self.stroke(p + vec2(-r, d), p + vec2(r, d), WARN);
+            self.stroke(p + vec2(d, -r), p + vec2(d, r), WARN);
+        }
+    }
+
     pub fn flight_hud(&mut self, r: &Race, i: usize, camera: Mat4) {
         let a = &r.pilots[i];
         let Vec2 { x: w, y: h } = self.size;
@@ -69,6 +151,9 @@ impl Gfx {
             GREEN,
         );
         if r.time >= 0. {
+            if let Some(j) = r.missile_lock(i) {
+                self.lock_square(camera, r.pilots[j].p);
+            }
             self.flight_path(a, camera);
         }
 
@@ -81,12 +166,7 @@ impl Gfx {
                 self.stroke(p, p + vec2(side * 10., 0.), GREEN);
             }
         }
-        self.label(
-            vec2(119., h - 34.),
-            19.,
-            &format!("BOOST  {:.0}", a.fuel),
-            if a.burn { WARN } else { GREEN },
-        );
+        self.stores(a);
         if a.hull < 100. {
             self.label(
                 vec2(119., h - 64.),
@@ -95,12 +175,6 @@ impl Gfx {
                 if a.hull < 30. { WARN } else { GREEN },
             );
         }
-        self.label(
-            vec2(w - 146., h - 34.),
-            19.,
-            &format!("GUN {:02}   MSL {}", a.ammo, a.rockets),
-            GREEN,
-        );
         if a.flare > 0. {
             self.label(
                 vec2(w - 146., h - 64.),
