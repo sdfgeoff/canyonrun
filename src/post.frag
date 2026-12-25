@@ -6,12 +6,36 @@ out vec4 color;
 float rangeAt(vec2 p) {
   return .2 / (1. - texture(depth, p).r * (1. - .2 / 1500.));
 }
+// Trace the tangent of a high-contrast edge. Skip flat interiors and
+// keep the reconstruction within its local range of luminance.
+float luma(vec3 c) { return dot(c, vec3(.27, .65, .08)); }
+vec3 smoothEdge(vec3 center, vec2 px) {
+  vec2 halfStep = px * .59;
+  float a = luma(texture(frame, uv - halfStep).rgb);
+  float b = luma(texture(frame, uv + vec2(halfStep.x, -halfStep.y)).rgb);
+  float c = luma(texture(frame, uv + vec2(-halfStep.x, halfStep.y)).rgb);
+  float d = luma(texture(frame, uv + halfStep).rgb);
+  float low = min(min(a, b), min(c, d));
+  float high = max(max(a, b), max(c, d));
+  float contrast = high - low;
+  if (contrast < max(.068, high * .134))
+    return center;
+  vec2 dir = vec2(c + d - a - b, a + c - b - d);
+  dir = px *
+        clamp(dir / (.073 + min(abs(dir.x), abs(dir.y))), vec2(-4.), vec2(4.));
+  vec3 mid = .5 * (texture(frame, uv + dir * .18).rgb +
+                   texture(frame, uv - dir * .18).rgb);
+  vec3 wide = mid * .5 + .25 * (texture(frame, uv + dir * .47).rgb +
+                                texture(frame, uv - dir * .47).rgb);
+  float y = luma(wide);
+  return mix(center, (y < low || y > high) ? mid : wide, .84);
+}
 void main() {
   vec2 pixels = vec2(textureSize(frame, 0));
   vec4 src = texture(frame, uv);
   vec3 c = src.rgb;
   float z = rangeAt(uv);
-  // Project camera translation into the local viewport for a 1/115 s
+  // Project camera translation into the local viewport for a 1/145 s
   // exposure. Reject aircraft and the opposite side of depth breaks.
   vec2 streak = ((uv - .5) * motion.z - motion.xy * .5) / (145. * max(z, 1.));
   float speed = length(streak * pixels);
@@ -31,6 +55,8 @@ void main() {
     }
     c = mix(c, sum / total, smoothstep(1., 4., speed));
   }
+  if (src.a < .9 || speed < 3. || z >= 142.)
+    c = smoothEdge(c, 1. / pixels);
   // Pair opposite samples to reject slopes and distant silhouettes.
   if (z < 210.) {
     float sum = 0.;
