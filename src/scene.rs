@@ -130,7 +130,7 @@ impl Gfx {
         let s = -a.p.z;
         let k = r.k;
         self.canyon(k, s);
-        let forward = vec3(tangent(k, s + 10.), 0., -1.).normalize();
+        let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
         let aspect = self.size.x / self.size.y;
         let eye = a.p - forward * (14. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * 5.;
         let look = a.p + forward * 15. + Vec3::Y * 1.8;

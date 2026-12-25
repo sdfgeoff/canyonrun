@@ -82,7 +82,7 @@ impl Pilot {
         if self.hull <= 0. {
             self.hull = 100.;
             self.slow = 2.;
-            self.speed = 12.;
+            self.velocity *= 0.2;
         }
     }
 }
@@ -197,11 +197,14 @@ impl Race {
                 continue;
             }
             let s = -a.p.z;
-            let off = a.p.x - center(k, s);
+
             let mut u = inputs[i];
             if i >= self.humans {
                 let t = self.time + i as f32 * 3.;
-                u.x = ((t * 0.79).sin() * 21. - off) * 0.046;
+                let target = center(k, s + 66.) + 14. * (t * 0.74).sin();
+                let desired = (target - a.p.x).atan2(66.);
+                let heading = a.velocity.x.atan2(-a.velocity.z);
+                u.x = (desired - heading) * 3.4 + a.roll * 0.52;
                 u.y = (14. + 6. * t.sin() - a.p.y) * 0.08;
                 u.gun = t % 3.2 < 0.34;
                 u.missile = t % 9. < 0.1;
@@ -231,20 +234,30 @@ impl Race {
                     12.
                 } * DT)
                 .clamp(0., 100.);
-            let goal = if a.slow > 0. {
-                35.
+            // Arcade force model in metres and seconds. No course input.
+            let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
+            let right = forward.cross(Vec3::Y);
+            a.roll += (-1.2 * u.x.clamp(-1., 1.) - a.roll) * DT * 7.;
+            let drag = 0.0075 * a.velocity.length();
+            let thrust = if a.slow > 0. {
+                -46.
             } else if a.burn {
-                142.
+                150.
             } else {
-                92.
+                63.5
             };
-            a.speed += (goal - a.speed) * DT * 3.;
-            let slope = tangent(k, s + 20.);
-            let vx = (slope * a.speed * 0.88 + u.x.clamp(-1., 1.) * 43.) - off * 0.19;
-            a.velocity.x += (vx - a.velocity.x) * DT * 6.;
-            a.velocity.y += (u.y.clamp(-1., 1.) * 31. - a.velocity.y) * DT * 6.;
-            a.velocity.z = -a.speed;
-            a.roll += (-0.92 * u.x.clamp(-1., 1.) - slope * 0.58 - a.roll) * DT * 5.;
+            let lift = (Vec3::Y * a.roll.cos() - right * a.roll.sin())
+                * (9.81 + 106. * a.roll.abs())
+                * (a.speed / 75.).clamp(0., 1.);
+            let gravity = -9.81 * Vec3::Y;
+            // Vertical thrust trim keeps neutral flight level even while banking.
+            let trim = 9.81 - lift.y + u.y.clamp(-1., 1.) * 87. - a.velocity.y * 1.95;
+            let accel = forward * thrust - a.velocity * drag + lift + gravity + Vec3::Y * trim;
+            a.velocity += accel * DT;
+            if a.velocity.dot(forward) < 14. {
+                a.velocity += forward * (14. - a.velocity.dot(forward));
+            }
+            a.speed = a.velocity.length();
             a.p += a.velocity * DT;
             let rot = a.rot();
             // Substeps bound displacement even at maximum boost. Probe both wings.
@@ -267,8 +280,20 @@ impl Race {
                 if z > 100. && (a.p - q).xz().length() < 12. && a.p.y < 37. {
                     a.p.x = q.x + if a.p.x < q.x { -13. } else { 13. };
                 }
-                a.velocity.x = slope * a.speed;
-                a.velocity.y = 0.;
+                let side = (a.p.x - c).signum();
+                let normal = if a.p.y <= 5. {
+                    Vec3::Y
+                } else if a.p.y >= 51. {
+                    -Vec3::Y
+                } else if (a.p - q).xz().length() < 16. {
+                    Vec3::X * (a.p.x - q.x).signum()
+                } else {
+                    vec3(-side, 0., -side * tangent(k, z)).normalize()
+                };
+                a.velocity -= normal * 1.45 * a.velocity.dot(normal).min(0.);
+                a.velocity = a.velocity.normalize_or(Vec3::NEG_Z) * 22.;
+                a.speed = 22.;
+                a.trail.clear();
             }
             if self.tick % 2 == 0 {
                 a.trail.push_front((a.p, rot, a.burn, a.roll.abs() > 0.65));
@@ -351,14 +376,29 @@ mod tests {
     fn finish() {
         for k in 0..4 {
             let mut r = Race::new(k, 4, [0, 1, 2, 3]);
+            r.humans = 0;
             for _ in 0..18000 {
                 r.step([Input::default(); 4]);
-                if r.done() {
+                if r.pilots.iter().all(|p| p.end > 0.) {
                     break;
                 }
             }
-            assert!(r.done())
+            assert!(r.pilots.iter().all(|p| p.end > 0.))
         }
+    }
+    #[test]
+    fn no_rails() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 1.;
+        let x = r.pilots[0].p.x;
+        for _ in 0..900 {
+            r.step([Input::default(); 4]);
+            if r.pilots[0].flash > 0. {
+                break;
+            }
+            assert_eq!(x, r.pilots[0].p.x)
+        }
+        assert!(r.pilots[0].hull < 100.);
     }
     #[test]
     fn countermeasures() {
