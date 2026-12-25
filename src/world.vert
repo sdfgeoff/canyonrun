@@ -8,6 +8,7 @@ out vec3 Q;
 uniform mat4 vp, airframe;
 uniform bool useFrame;
 uniform vec3 flight;
+uniform mat4 controls[6];
 uniform float time, station;
 out vec3 P, N, C;
 out vec2 M;
@@ -46,6 +47,12 @@ void main() {
     M = vec2(4.,0.);
   }
   if (useFrame) {
+    if (material.y >= 11. && material.y <= 16.) {
+      mat4 hinge = flight.z < 0. ? mat4(1.) : controls[int(material.y)-11];
+      P = (hinge * vec4(P,1.)).xyz;
+      N = mat3(hinge) * N;
+      M.y = 0.;
+    }
     P = (airframe*vec4(P,1.)).xyz;
     N = mat3(airframe)*N;
     if (M.x == 4.) {
@@ -53,7 +60,7 @@ void main() {
       else C.z *= flight.z > 1. ? -1.6 : max(flight.z,0.);
     }
     if (flight.z < 0.) {
-      M = vec2(4.,flight.z);
+      M = vec2(M.x > 3.5 ? 4. : M.x,flight.z);
       C.z = 0.;
     }
   }

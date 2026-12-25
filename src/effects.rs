@@ -158,23 +158,10 @@ impl Gfx {
             if panel.mask & missing != 0 {
                 continue;
             }
-            if a.ship == 0 {
-                self.frame
-                    .piece(part, Mat4::from_rotation_translation(q, a.p), -1.);
-                continue;
-            }
-            for &i in &panel.tris {
-                for v in self.models[a.ship][i..i + 33].chunks_exact(11) {
-                    self.mesh.extend((a.p + q * Vec3::from_slice(v)).to_array());
-                    self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
-                    self.mesh.extend_from_slice(&v[6..]);
-                    self.mesh.extend_from_slice(&v[..3]);
-                }
-            }
+            self.frames[a.ship].piece(part, Mat4::from_rotation_translation(q, a.p), -1.);
         }
     }
     fn breakup(&mut self, b: crate::wreck::Separation, age: f32, seed: i32) {
-        let model = &self.models[b.ship];
         for (i, panel) in self.effects.panels[b.ship].iter().enumerate() {
             if panel.mask & b.mask == 0 {
                 continue;
@@ -207,27 +194,11 @@ impl Gfx {
             let torque = outward.cross(v.normalize_or_zero()) * (7. + rand(k + 1) * 12.);
             let spin = Quat::from_scaled_axis(b.omega * drift + torque * (age - drift)) * b.rot;
             let heat = (1. - age * 1.6).max(0.) * rand(k + 8);
-            if b.ship == 0 {
-                self.frame.piece(
-                    i,
-                    Mat4::from_rotation_translation(spin, pos - spin * panel.pivot),
-                    heat,
-                );
-            } else {
-                for &start in &panel.tris {
-                    for v in model[start..start + 33].chunks_exact(11) {
-                        let p = Vec3::from_slice(v);
-                        self.mesh
-                            .extend((pos + spin * (p - panel.pivot)).to_array());
-                        self.mesh
-                            .extend((spin * Vec3::from_slice(&v[3..])).to_array());
-                        let charred =
-                            Vec3::from_slice(&v[6..]) * 0.48 + vec3(1., 0.15, 0.006) * heat;
-                        self.mesh.extend(charred.to_array());
-                        self.mesh.extend([v[9], heat * 2., p.x, p.y, p.z]);
-                    }
-                }
-            }
+            self.frames[b.ship].piece(
+                i,
+                Mat4::from_rotation_translation(spin, pos - spin * panel.pivot),
+                heat,
+            );
             if i % 3 == 0 && age < 1. {
                 self.effects.clouds.push(Cloud {
                     p: pos,

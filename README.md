@@ -139,8 +139,14 @@ when all humans finish.
 1. Toggle the LAYOUT collection in each master to see the space reserved
    for systems and access. These volumes stay hidden during export.
 2. Rotate each surface around its local X axis, except for Comet's
-   rudders, which use local Z. Save at neutral. These three aircraft
-   currently export fixed poses for the game.
+   rudders, which use local Z. Save at neutral. Export writes each pivot and unit axis in
+   game coordinates to the corresponding `.hinges` file. Commit it with
+   the mesh. Each pair is stored left then right, in the order elevons,
+   rudders, then root flaps where fitted. The vertex shader uses auxiliary
+   values 11 through 16 to select these rotations. Rudders use differential
+   input and Volt's root flaps follow pitch. These are visual responses.
+   Each airframe can pack its own base, ORM and normal PNGs in Blender.
+   Use the aircraft name followed by a space and the lowercase channel.
 3. Run the following from the repository root to check for intersections
    at one-degree increments, including pairs of independently moving parts.
 

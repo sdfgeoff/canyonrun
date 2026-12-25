@@ -12,9 +12,29 @@ if source.stem == 'arrow':
         x, y, z = bpy.data.objects[name].matrix_world.translation
         mounts.append(f"    vec3({round(x, 6)}, {round(z, 6)}, {round(-y, 6)}), // {name}")
     dest.with_suffix(".mounts.rs").write_text("[\n" + "\n".join(mounts) + "\n]\n")
+hinges = {}
+if source.stem in ('swift','comet','volt'):
+    # Pair controls by side, keeping a consistent axis direction on mirrored parts.
+    records = []
+    for role in ('Elevon', 'Rudder', 'Root flap'):
+        if role == 'Root flap' and source.stem != 'volt':
+            continue
+        for side in ('L', 'R'):
+            name = role + ' ' + side
+            mat = bpy.data.objects[name].matrix_world
+            x,y,z = mat.translation
+            rudder = role == 'Rudder'
+            axis = mat.to_3x3().col[2 if rudder and source.stem == 'comet' else 0].normalized()
+            if (axis.z if rudder else axis.x) < 0:
+                axis.negate()
+            hinges[name] = 11 + len(records)
+            records.append(struct.pack('<6f', x,z,-y, axis.x,axis.z,-axis.y))
+    dest.with_suffix('.hinges').write_bytes(b''.join(records))
+
+if source.stem == 'arrow' or hinges and any(m.get('arrow_pbr') for m in bpy.data.materials):
     for channel in ('base', 'orm', 'normal'):
-        image = bpy.data.images['Arrow ' + channel]
-        dest.with_name('arrow_' + channel + '.png').write_bytes(image.packed_file.data)
+        image = bpy.data.images[source.stem.title() + ' ' + channel]
+        dest.with_name(source.stem + '_' + channel + '.png').write_bytes(image.packed_file.data)
 if missile:
     # UV colour atlas is packed into the editable master.
     dest.with_suffix('.png').write_bytes(bpy.data.images['Missile paint'].packed_file.data)
@@ -27,6 +47,7 @@ with dest.open('wb') as out:
         mesh.calc_loop_triangles()
         mat = ob.matrix_world
         norm = mat.to_3x3().inverted_safe().transposed()
+        hinge = hinges.get(obj.name)
         for tri in mesh.loop_triangles:
             material = mesh.materials[tri.material_index]
             for i, loop in zip(tri.vertices, tri.loops):
@@ -44,6 +65,8 @@ with dest.open('wb') as out:
                         # last component keeps it distinct from emissive parts.
                         pivot = mat.translation
                         data = (u, 1-v, pivot.z, 4.15+obj['control']*.05, pivot.y)
+                if hinge:
+                    data = (*data[:4], hinge)
                 if missile:
                     u, v = mesh.uv_layers.active.data[loop].uv
                     data = (u, 1-v, float(material.get('flare', False)), material.metallic, 0.)

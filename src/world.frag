@@ -9,7 +9,7 @@ uniform vec4 lights[32];
 uniform vec3 power[32];
 uniform float time;
 uniform sampler2D randomField, leaves, rock, river, skin, missilePaint;
-uniform sampler2D arrowBase, arrowOrm, arrowNormal;
+uniform sampler2D aircraftBase, aircraftOrm, aircraftNormal;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform float shadowScale;
@@ -339,8 +339,8 @@ void main() {
   bool glass = M.x > 4.5;
   if (aircraft) {
     vec2 uv = C.xy;
-    base = texture(arrowBase, uv).rgb;
-    vec3 orm = texture(arrowOrm, uv).rgb;
+    base = texture(aircraftBase, uv).rgb;
+    vec3 orm = texture(aircraftOrm, uv).rgb;
     surfaceAO = orm.r;
     rough = clamp(orm.g, .105, 1.);
     metal = orm.b;
@@ -348,7 +348,7 @@ void main() {
     vec3 dx = dFdx(P), dy = dFdy(P);
     vec2 a = dFdx(uv), b = dFdy(uv);
     float det = a.x*b.y-a.y*b.x;
-    vec3 bump = texture(arrowNormal, uv).xyz * 2. - 1.;
+    vec3 bump = texture(aircraftNormal, uv).xyz * 2. - 1.;
     if (abs(det) > 1.e-12) {
       vec3 t = (dx*b.y - dy*a.y)*sign(det);
       vec3 bitan = (dy*a.x - dx*b.x)*sign(det);

@@ -13,7 +13,7 @@ pub struct Lighting {
     foliage: Texture,
     noise: Texture,
     skin: Texture,
-    arrow: [Texture; 3],
+    aircraft: [Option<[Texture; 3]>; 4],
     missile: Texture,
     depth: Texture,
     water: Texture,
@@ -45,7 +45,7 @@ unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -
     t
 }
 impl Lighting {
-    pub unsafe fn new(g: &Context) -> Self {
+    pub unsafe fn new(g: &Context, models: &[Vec<f32>]) -> Self {
         let decode = |data: &[u8], format| {
             let mut img = png::Decoder::new(data).read_info().unwrap();
             let mut bytes = vec![0; img.output_buffer_size()];
@@ -68,11 +68,24 @@ impl Lighting {
             rock
         };
         let load = |bytes: &[u8]| decode(bytes, SRGB8_ALPHA8);
-        let arrow = [
-            load(include_bytes!("../assets/arrow_base.png")),
-            decode(include_bytes!("../assets/arrow_orm.png"), RGBA8),
-            decode(include_bytes!("../assets/arrow_normal.png"), RGBA8),
-        ];
+        let aircraft = std::array::from_fn(|i| {
+            if !models[i].chunks_exact(11).any(|v| v[9] >= 4.) {
+                return None;
+            }
+            let name = crate::render::AIRFRAMES[i];
+            let read = |channel| {
+                std::fs::read(format!(
+                    "{}/assets/{name}_{channel}.png",
+                    env!("CARGO_MANIFEST_DIR")
+                ))
+                .unwrap()
+            };
+            Some([
+                load(&read("base")),
+                decode(&read("orm"), RGBA8),
+                decode(&read("normal"), RGBA8),
+            ])
+        });
         let rock = load(include_bytes!("../assets/sandstone.png"));
         let missile = load(include_bytes!("../assets/missile.png"));
         let skin = load(include_bytes!("../assets/skin.png"));
@@ -126,7 +139,7 @@ impl Lighting {
             foliage,
             noise,
             skin,
-            arrow,
+            aircraft,
             missile,
             depth,
             water,
@@ -189,7 +202,7 @@ impl Lighting {
                 .as_ref(),
             self.station,
         );
-        batch.draw(g, self.depth_program, true);
+        batch.draw(g, self.depth_program, None);
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
@@ -199,9 +212,9 @@ impl Lighting {
         g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [
-            (8, "arrowBase", Some(self.arrow[0])),
-            (9, "arrowOrm", Some(self.arrow[1])),
-            (10, "arrowNormal", Some(self.arrow[2])),
+            (8, "aircraftBase", None),
+            (9, "aircraftOrm", None),
+            (10, "aircraftNormal", None),
             (7, "randomField", Some(self.noise)),
             (1, "rock", Some(self.rock)),
             (4, "skin", Some(self.skin)),
@@ -232,7 +245,7 @@ impl Lighting {
             &(vp * Mat4::from_scale(mirror)).to_cols_array(),
         );
         g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
-        batch.draw(g, world, false);
+        batch.draw(g, world, Some(self));
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
@@ -245,7 +258,7 @@ impl Lighting {
 
 // Alpha-blended water sheets and mist must also appear in the river reflection.
 pub struct Batch<'a> {
-    pub arrow: &'a crate::render::Airframe,
+    pub frames: &'a [crate::render::Airframe; 4],
     pub vao: VertexArray,
     pub cache: &'a crate::terrain_cache::Cache,
     pub alpha: std::ops::Range<i32>,
@@ -253,12 +266,20 @@ pub struct Batch<'a> {
     pub time: f32,
 }
 impl Batch<'_> {
-    pub unsafe fn draw(&self, g: &Context, program: Program, shadow: bool) {
+    pub unsafe fn draw(&self, g: &Context, program: Program, lighting: Option<&Lighting>) {
+        let shadow = lighting.is_none();
+        let fighters = |glass| {
+            for (i, frame) in self.frames.iter().enumerate() {
+                frame.draw(g, program, glass, lighting.and_then(|l| l.aircraft[i]));
+            }
+            // Restore the unit used by the reflection target before returning.
+            g.active_texture(if shadow { TEXTURE6 } else { TEXTURE3 });
+        };
         self.cache.draw(g, shadow);
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;
         g.draw_arrays(TRIANGLES, 0, transparent.start);
-        self.arrow.draw(g, program, false);
+        fighters(false);
         if !shadow {
             g.bind_vertex_array(Some(self.vao));
             g.enable(BLEND);
@@ -269,7 +290,7 @@ impl Batch<'_> {
                 transparent.start,
                 transparent.end - transparent.start,
             );
-            self.arrow.draw(g, program, true);
+            fighters(true);
             g.depth_mask(true);
             g.disable(BLEND);
         }

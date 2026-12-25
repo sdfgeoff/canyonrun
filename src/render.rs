@@ -1,9 +1,10 @@
 use glam::*;
 use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
+pub const AIRFRAMES: [&str; 4] = ["arrow", "volt", "comet", "swift"];
 pub struct Gfx {
     post: crate::post::Post,
-    pub(crate) frame: Airframe,
+    pub(crate) frames: [Airframe; 4],
     pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
     pub gl: Context,
@@ -110,11 +111,13 @@ impl Gfx {
         .into();
         let effects = crate::effects::Effects::new(&gl, &models);
         Self {
-            frame: Airframe::new(&gl, &models[0], &effects.panels[0]),
+            frames: std::array::from_fn(|i| {
+                Airframe::new(&gl, &models[i], &effects.panels[i], AIRFRAMES[i])
+            }),
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
             effects,
-            light: crate::lighting::Lighting::new(&gl),
+            light: crate::lighting::Lighting::new(&gl, &models),
             gl,
             world,
             ui,
@@ -136,7 +139,9 @@ impl Gfx {
         self.rect = rect;
         self.light.biome = 0;
         self.cache.clear_view();
-        self.frame.instances.clear();
+        for frame in &mut self.frames {
+            frame.instances.clear();
+        }
         let [x, y, w, h] = rect;
         let scale = (w as f32 / 950.).min(h as f32 / 540.);
         self.size = vec2(w as f32, h as f32) / scale;
@@ -217,7 +222,7 @@ impl Gfx {
             self.mesh.append(&mut self.translucent);
             let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
             let batch = crate::lighting::Batch {
-                arrow: &self.frame,
+                frames: &self.frames,
                 vao: self.vao,
                 cache: &self.cache,
                 alpha: solids..total,
@@ -227,7 +232,8 @@ impl Gfx {
             self.light.passes(g, self.world, eye, look, p * v, &batch);
             let view = self.post.begin(g, w, h);
             g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
-            batch.draw(g, self.world, false);
+            batch.draw(g, self.world, Some(&self.light));
+            g.active_texture(glow::TEXTURE0);
             if !self.plume.is_empty() {
                 let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
                 g.enable(glow::BLEND);
@@ -311,8 +317,8 @@ impl Gfx {
         self.powered_model(id, pos, q, scale, Vec3::ZERO);
     }
     pub fn powered_model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32, pose: Vec3) {
-        if id == 0 {
-            self.frame.instances.push((
+        if let Some(frame) = self.frames.get_mut(id) {
+            frame.instances.push((
                 Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
                 pose,
                 None,
@@ -406,6 +412,7 @@ pub struct Airframe {
     opaque: i32,
     glass: i32,
     panels: Vec<(i32, i32)>,
+    hinges: Vec<(Vec3, Vec3)>,
     instances: Vec<(Mat4, Vec3, Option<usize>)>,
 }
 impl Airframe {
@@ -413,7 +420,25 @@ impl Airframe {
         self.instances
             .push((transform, vec3(0., 0., -1. - heat), Some(index)));
     }
-    unsafe fn new(g: &Context, mesh: &[f32], parts: &[crate::effects::Panel]) -> Self {
+    unsafe fn new(g: &Context, mesh: &[f32], parts: &[crate::effects::Panel], name: &str) -> Self {
+        let hinges = if name == "arrow" {
+            Vec::new()
+        } else {
+            let data = std::fs::read(format!(
+                "{}/assets/{name}.hinges",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            assert_eq!(data.len(), if name == "volt" { 6 } else { 4 } * 24);
+            data.chunks_exact(24)
+                .map(|record| {
+                    let v: [f32; 6] = std::array::from_fn(|j| {
+                        f32::from_le_bytes(record[j * 4..j * 4 + 4].try_into().unwrap())
+                    });
+                    (Vec3::from_slice(&v), Vec3::from_slice(&v[3..]).normalize())
+                })
+                .collect()
+        };
         let vao = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(vao));
         let mut unique = std::collections::HashMap::<[u32; 11], u32>::new();
@@ -466,14 +491,28 @@ impl Airframe {
             opaque,
             glass: glass.len() as i32,
             panels,
+            hinges,
             instances: Vec::new(),
         }
     }
-    pub unsafe fn draw(&self, g: &Context, program: glow::Program, glass: bool) {
+    pub unsafe fn draw(
+        &self,
+        g: &Context,
+        program: glow::Program,
+        glass: bool,
+        maps: Option<[glow::Texture; 3]>,
+    ) {
         if self.instances.is_empty() {
             return;
         }
         let u = |s| g.get_uniform_location(program, s);
+        if let Some(textures) = maps {
+            for (i, t) in textures.into_iter().enumerate() {
+                g.active_texture(glow::TEXTURE8 + i as u32);
+                g.bind_texture(glow::TEXTURE_2D, Some(t));
+            }
+        }
+        let controls = u("controls[0]");
         let active = u("useFrame");
         let matrix = u("airframe");
         let settings = u("flight");
@@ -482,6 +521,24 @@ impl Airframe {
         for (m, pose, part) in &self.instances {
             if glass && part.is_some() {
                 continue;
+            }
+            if !self.hinges.is_empty() && part.is_none() {
+                let mut matrices = [[0.; 16]; 6];
+                for (i, &(origin, axis)) in self.hinges.iter().enumerate() {
+                    let angle = match i {
+                        0 | 1 => -pose[i],
+                        2 | 3 => (pose.x - pose.y) * 0.35,
+                        _ => -(pose.x + pose.y) * 0.5,
+                    };
+                    let q = Quat::from_axis_angle(axis, angle);
+                    matrices[i] =
+                        Mat4::from_rotation_translation(q, origin - q * origin).to_cols_array();
+                }
+                g.uniform_matrix_4_f32_slice(
+                    controls.as_ref(),
+                    false,
+                    bytemuck::cast_slice(&matrices[..self.hinges.len()]),
+                );
             }
             g.uniform_matrix_4_f32_slice(matrix.as_ref(), false, &m.to_cols_array());
             g.uniform_3_f32_slice(settings.as_ref(), &pose.to_array());
@@ -495,5 +552,40 @@ impl Airframe {
             g.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, off);
         }
         g.uniform_1_i32(active.as_ref(), 0);
+    }
+}
+
+#[test]
+fn moving_surfaces_have_matching_hinges() {
+    for name in &AIRFRAMES[1..] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join(name);
+        let bytes = std::fs::read(path.with_extension("hinges")).unwrap();
+        let count = if *name == "volt" { 6 } else { 4 };
+        assert_eq!(bytes.len(), count * 24);
+        let scalar = |part: &[u8]| f32::from_le_bytes(part.try_into().unwrap());
+        for (i, record) in bytes.chunks_exact(24).enumerate() {
+            let v: [f32; 6] = std::array::from_fn(|n| scalar(&record[4 * n..4 * n + 4]));
+            let axis = Vec3::from_slice(&v[3..]);
+            assert!((axis.length() - 1.).abs() < 0.0001);
+            assert_eq!(v[0] < 0., i % 2 == 0, "{name} side {i}");
+            assert!(if (2..4).contains(&i) {
+                axis.y > 0.
+            } else {
+                axis.x > 0.
+            });
+        }
+        let mesh = std::fs::read(path.with_extension("mesh")).unwrap();
+        let mut found = vec![false; count];
+        for tri in mesh.chunks_exact(132) {
+            let tag = scalar(&tri[40..44]);
+            if tag >= 11. {
+                assert_eq!(tag, scalar(&tri[84..88]));
+                assert_eq!(tag, scalar(&tri[128..132]));
+                found[tag as usize - 11] = true;
+            }
+        }
+        assert!(found.iter().all(|&b| b), "{name} missing control surface");
     }
 }
