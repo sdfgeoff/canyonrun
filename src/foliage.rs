@@ -217,16 +217,29 @@ impl Gfx {
         }
     }
     pub fn overgrown(&mut self, center: Vec3, r: f32, top: f32, base: f32) {
+        let span = r + 69.;
+        let bays = (2. * span / 10.).ceil();
+        let ledge = |x: f32| {
+            let index = ((x / span + 1.) * bays * 0.5).floor();
+            let u = (index * 2. + 1.) / bays - 1.;
+            top + if crate::landmarks::ruined(-center.z, u) {
+                1.
+            } else {
+                12.
+            }
+        };
         for side in [-1., 1.] {
             for j in 0..4 {
-                let foot = center + vec3((r + 2. + j as f32 * 2.3) * side, top + 11., 0.);
+                let x = (r + 2. + j as f32 * 2.3) * side;
+                let foot = center + vec3(x, ledge(x) - 0.4, -1.);
                 self.palm(foot, 5. + rand(83 + j) * 9., j * 31 + 7, side);
             }
         }
         for i in -45..=45 {
-            let key = i * 37;
+            let key = i * 37 - center.z as i32;
             let u = i as f32 / 45.;
-            let cap = center + vec3(u * (r + 63.), top + 12., 1.);
+            let x = u * (r + 63.);
+            let cap = center + vec3(x, ledge(x), 0.65);
             if rand(key + 3) > 0.33 {
                 self.bush(cap, 0.7 + rand(key + 5).powi(2) * 4., key, false);
             }

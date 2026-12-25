@@ -204,6 +204,13 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
             race.pilots.truncate(1);
             for (label, s, x, y, heading) in [
                 ("", 74., -17., 34., 0.11),
+                (
+                    "ruin",
+                    530.,
+                    0.,
+                    43.,
+                    (sim::center(k, 720.) - sim::center(k, 530.)) / 190.,
+                ),
                 ("bend", 570., 10., 24., sim::tangent(k, 570.)),
                 ("low", 1365., -4., 10., sim::tangent(k, 1365.)),
                 ("skim", 102., sim::width(k, 102.) - 11., 25., 0.05),

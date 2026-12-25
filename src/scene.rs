@@ -73,14 +73,12 @@ impl Gfx {
         let dist = i as f32 * 12.;
 
         self.channel(k, i, step);
-        if i >= 0 && step >= 52 && ((k == 0 && i % 40 == 18) || (k == 2 && i % 40 == 20)) {
-            self.far_span(k, dist);
-        }
-        if i >= 0 && step < 52 {
-            if k == 0 && i % 40 == 18 {
+        if crate::landmarks::span_at(k, i) {
+            if step >= 52 {
+                self.far_span(k, dist);
+            } else if k == 0 {
                 self.rock_bridge(dist);
-            }
-            if k == 2 && i % 40 == 20 {
+            } else {
                 self.aqueduct(dist);
             }
         }
@@ -92,7 +90,7 @@ impl Gfx {
             }
             if k == 3 {
                 self.colonnade(i, side, step == 0);
-                if i.rem_euclid(17) == if side < 0. { 13 } else { 6 } {
+                if crate::landmarks::cascade_at(k, i, side) {
                     self.overflow(i, side);
                 }
             } else if k == 1 {
@@ -100,7 +98,7 @@ impl Gfx {
             } else {
                 self.cliff(k, i, side);
             }
-            if k == 2 && i.rem_euclid(24) == if side > 0. { 15 } else { 5 } {
+            if k == 2 && crate::landmarks::cascade_at(k, i, side) {
                 self.falls(i, side);
             }
             if step < 39 {

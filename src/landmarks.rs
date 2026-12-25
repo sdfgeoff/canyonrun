@@ -7,6 +7,47 @@ use crate::{
 };
 use glam::*;
 
+// World-station schedules never depend on a camera's draw distance.
+pub fn span_at(k: usize, i: i32) -> bool {
+    if i < 0 || (k != 0 && k != 2) {
+        return false;
+    }
+    let sector = i / 40;
+    let key = sector * 127 + k as i32 * 31;
+    let offset = if sector < 2 {
+        18 + k as i32
+    } else {
+        6 + (rand(key) * 27.) as i32
+    };
+    let gap = sector >= 3 && rand(key + 1) < 0.22;
+    !gap && i % 40 == offset
+}
+pub fn cascade_at(k: usize, i: i32, side: f32) -> bool {
+    let (period, first) = if k == 2 {
+        (24, if side > 0. { 15 } else { 5 })
+    } else {
+        (17, if side > 0. { 6 } else { 13 })
+    };
+    let n = i.div_euclid(period);
+    let key = n * 53 + side as i32 * 163;
+    let offset = if n == 0 {
+        first
+    } else {
+        3 + (rand(key) * (period - 6) as f32) as i32
+    };
+    i.rem_euclid(period) == offset
+}
+// A damaged reach loses whole groups of upper arches. Both the foliage
+// and the masonry use the same break so vines still have a ledge.
+pub fn ruined(s: f32, u: f32) -> bool {
+    let sector = (s / 480.) as i32;
+    if sector == 0 || sector % 4 == 3 {
+        return false;
+    }
+    let bias = rand(sector * 617) * 0.72 - 0.36;
+    (u - bias).abs() < 0.18 + 0.26 * rand(sector * 713)
+}
+
 impl Gfx {
     // Keep the negative space under the span readable well beyond the
     // detailed masonry and buttresses. This avoids a bridge-sized pop.
@@ -19,7 +60,11 @@ impl Gfx {
                 let arch = (1. - u * u).sqrt();
                 let h = if k == 2 {
                     if top {
-                        40.
+                        if ruined(s, u * r / (r + 69.)) {
+                            30.
+                        } else {
+                            40.
+                        }
                     } else {
                         3. + arch * 22.
                     }
@@ -51,6 +96,17 @@ impl Gfx {
     pub fn rock_bridge(&mut self, s: f32) {
         let key = s as i32 * 19;
         let sandstone = rgb(0xcc421d);
+        let sector = (s / 480.) as i32;
+        let rise = if sector == 0 {
+            14.
+        } else {
+            8. + rand(key + 11) * 22.
+        };
+        let tilt = if sector == 0 {
+            5.
+        } else {
+            rand(key + 5) * 42. - 21.
+        };
         let mut last = [Vec3::ZERO; 10];
         // Trace a closed, chipped cross-section over a low catenary.
         // The underside stays above the flight ceiling across the span.
@@ -58,9 +114,12 @@ impl Gfx {
             let u = j as f32 / 24. - 1.;
             let arch = (1. - u.abs().powf(2.4)).max(0.).sqrt();
             let phase = rand(key) * 6.;
-            let drift = (u * 3.5 + phase).sin() * 4. + u * 5.;
-            let thickness =
-                8. + (1. - arch) * 23. + rand(key + j) * 1.3 + (u * 7. + phase).sin() * 1.6;
+            let drift = (u * 3.5 + phase).sin() * 4. + u * tilt;
+            let thickness = 6.
+                + rand(key + 21) * 7.
+                + (1. - arch) * 23.
+                + rand(key + j) * 1.3
+                + (u * 7. + phase).sin() * 1.6;
             let depth = 6. + (1. - arch) * 11. + rand(key + j * 231) * 2.;
             let ring = [
                 (-0.7, 0.),
@@ -78,7 +137,7 @@ impl Gfx {
                 let t = s + z * depth + drift;
                 let x = u * (width(0, t) + 10.);
                 let y = rim(0, t) - 1.
-                    + 14. * arch
+                    + rise * arch
                     + thickness * h
                     + rand(key + j * 133 + (h * 194.) as i32) * 1.24;
                 point(0, t, x, y)
@@ -101,7 +160,7 @@ impl Gfx {
             for n in 0..4 {
                 let seed = key + side as i32 * 23 + n;
                 let t = s + (n as f32 - 1.5) * 11.;
-                let high = rim(0, t) + 15. + rand(seed) * 25.;
+                let high = rim(0, t) + 11. + rise * 0.67 + rand(seed) * 25.;
                 let radius = 14. + rand(seed + 2) * 14.;
                 let mut prev = [Vec3::ZERO; 11];
                 for (level, (frac, w)) in [
@@ -218,6 +277,38 @@ impl Gfx {
         for j in 0..count {
             let x = (j as f32 * 2. + 1.) * half - r;
             let p = center + vec3(x, top, -2.);
+            if ruined(s, x / r) {
+                let seed = s as i32 + j * 31;
+                let h = 1. + rand(seed).powi(2) * 7.;
+                self.masonry(
+                    p - Vec3::X * half,
+                    p - Vec3::X * (half - 2.3),
+                    top + h,
+                    9.,
+                    stone,
+                );
+                for n in 0..4 {
+                    self.boulder(
+                        p + vec3(
+                            (rand(seed + n) * 2. - 1.) * half,
+                            1.,
+                            -rand(seed + 23 + n) * 5.,
+                        ),
+                        0.75 + rand(n + seed + 81) * 1.93,
+                        stone,
+                        seed + n,
+                    );
+                }
+                continue;
+            }
+            let coping = p + vec3(-half, 10., 2.6);
+            self.masonry(
+                coping,
+                coping + Vec3::X * half * 2.,
+                top + 12.,
+                14.,
+                stone * 1.2,
+            );
             for n in 0..10 {
                 let arc = |l: i32| {
                     let u = (l as f32 / 10. - 0.5) * std::f32::consts::PI;
@@ -242,7 +333,8 @@ impl Gfx {
                 );
             }
         }
-        for h in [top, top + 11.] {
+        {
+            let h = top;
             let a = center + vec3(-r, h - 1., 0.6);
             self.masonry(a, a + Vec3::X * r * 2., h + 1., 14., stone * 1.2);
         }
