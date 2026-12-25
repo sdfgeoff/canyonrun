@@ -219,6 +219,7 @@ impl Gfx {
                 vao: self.vao,
                 cache: &self.cache,
                 alpha: solids..total,
+                compact: w * h < 520_000,
                 time,
             };
             self.light.passes(g, self.world, eye, look, p * v, &batch);

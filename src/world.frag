@@ -11,6 +11,7 @@ uniform float time;
 uniform sampler2D randomField, leaves, rock, river, skin, missilePaint;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
+uniform float shadowScale;
 uniform bool reflection;
 uniform vec3 sun;
 uniform int biome;
@@ -25,6 +26,7 @@ float lightVisibility(vec3 p) {
   float fade = smoothstep(.42, .493, max(abs(uv.x - .5), abs(uv.y - .5)));
   if (fade >= 1.)
     return 1.;
+  uv.xy *= shadowScale;
   float lit = 0.;
   for (int x = -1; x <= 1; x++)
     for (int y = -1; y <= 1; y++)
@@ -110,7 +112,7 @@ float airLight(vec3 ray, float dist) {
   float sum = 0.;
   for (int i = 0; i < 12; i++) {
     vec3 q = a + delta * (float(i) + jitter);
-    sum += texture(depthMap, q);
+    sum += texture(depthMap, vec3(clamp(q.xy, .002, .998) * shadowScale, q.z));
   }
   return sum / 12.;
 }

@@ -146,7 +146,9 @@ impl Lighting {
             .normalize();
         // Snap projected centre to texels to reduce crawling under motion.
         let light = Mat4::look_at_rh(dir * 360., Vec3::ZERO, Vec3::Y);
-        let texel = 324. / RES as f32;
+        // Smaller viewports use the lower-left square of the same map.
+        let res = if batch.compact { 1024 } else { RES };
+        let texel = 324. / res as f32;
         let c = (light.transform_point3(center) / texel).round() * texel;
         let shadow = Mat4::orthographic_rh_gl(-162., 162., -162., 162., 1., 720.)
             * Mat4::from_translation(-c - Vec3::Z * 360.)
@@ -166,7 +168,7 @@ impl Lighting {
             &shadow.to_cols_array(),
         );
         g.bind_framebuffer(FRAMEBUFFER, Some(self.depth_fb));
-        g.viewport(0, 0, RES, RES);
+        g.viewport(0, 0, res, res);
         g.clear(DEPTH_BUFFER_BIT);
         g.enable(POLYGON_OFFSET_FILL);
         g.polygon_offset(1.6, 2.);
@@ -184,6 +186,7 @@ impl Lighting {
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
         g.uniform_1_i32(u("leaves").as_ref(), 6);
+        g.uniform_1_f32(u("shadowScale").as_ref(), res as f32 / RES as f32);
         g.uniform_1_f32(u("station").as_ref(), self.station);
         g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
@@ -234,6 +237,7 @@ pub struct Batch<'a> {
     pub vao: VertexArray,
     pub cache: &'a crate::terrain_cache::Cache,
     pub alpha: std::ops::Range<i32>,
+    pub compact: bool,
     pub time: f32,
 }
 impl Batch<'_> {

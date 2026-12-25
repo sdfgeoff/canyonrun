@@ -43,10 +43,11 @@ void main() {
     streak *= min(1., pixels.y * .038 / speed);
     vec3 sum = c;
     float total = 1.;
-    for (int i = -5; i <= 5; i++) {
+    int taps = pixels.y < 500. ? 3 : 5;
+    for (int i = -taps; i <= taps; i++) {
       if (i == 0)
         continue;
-      vec2 pos = uv + streak * (float(i) * .1);
+      vec2 pos = uv + streak * (float(i) * .5 / float(taps));
       vec4 sampleColor = texture(frame, pos);
       float w = sampleColor.a *
                 (1. - smoothstep(.05, .28, abs(rangeAt(pos) - z) / z));
