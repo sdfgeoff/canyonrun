@@ -15,11 +15,11 @@ uniform bool reflection;
 uniform vec3 sun;
 uniform int biome;
 const vec3 sunlight[4] = vec3[4](vec3(6.8, 5.16, 3.58), vec3(4.1, 4.6, 5.35),
-                                 vec3(6.1, 5.82, 4.52), vec3(1.8, 1.26, 2.44));
+                                 vec3(6.1, 5.82, 4.52), vec3(2.15, 1.76, 1.64));
 const vec3 air[4] = vec3[4](vec3(.54, .355, .26), vec3(.52, .69, .94),
-                            vec3(.53, .72, .78), vec3(.17, .104, .232));
+                            vec3(.53, .72, .78), vec3(.125, .088, .181));
 const vec3 dome[4] = vec3[4](vec3(.18, .29, .49), vec3(.23, .42, .66),
-                             vec3(.22, .37, .46), vec3(.13, .12, .3));
+                             vec3(.22, .37, .46), vec3(.145, .142, .23));
 float lightVisibility(vec3 p) {
   vec3 uv = (shadowVP * vec4(p, 1.)).xyz * .5 + .5;
   float fade = smoothstep(.42, .493, max(abs(uv.x - .5), abs(uv.y - .5)));
@@ -117,6 +117,37 @@ vec3 atmosphere(vec3 ray) {
   }
   return mix(air[biome], sky, smoothstep(-.012, .091, ray.y));
 }
+// Distance to the boundary of drifting plates, using the two nearest
+// Voronoi sites. Distort at several scales to avoid a regular cell grid.
+float joint(vec2 uv) {
+  vec2 p = floor(uv), f = fract(uv);
+  vec2 dist = vec2(9.);
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 b = vec2(i, j);
+      vec2 off = b + .15 + .7 * vec2(hash(p + b), hash(p + b + 31.)) - f;
+      float d = dot(off, off);
+      dist = vec2(min(dist.x, d), min(dist.y, max(dist.x, d)));
+    }
+  }
+  return sqrt(dist.y) - sqrt(dist.x);
+}
+vec3 lava(vec2 coord, float shore) {
+  vec2 p = coord * vec2(.096, .07) + vec2(0., time * .27);
+  p += .54 * vec2(noise(p * 1.8 + time * .05), noise(p * 1.45 + 38.));
+  p += .11 * vec2(noise(p * 6.), noise(p * 7.3 + 15.));
+  float fine = noise(p * 34.);
+  float dist = joint(p) + .085 * (fine - .5) + .076 * (noise(p * 8.) - .5);
+  float heat = .22 + .93 * pow(noise(p * .57 - time * .09), 1.3);
+  float crack = 1. - smoothstep(.018, .12 * heat + .04, dist);
+  float veins =
+      (1. - smoothstep(.0, .063, joint(p * 2.8))) * smoothstep(.25, .85, heat);
+  float glow = exp(-dist * 8.) + .35 * exp(-shore * .42);
+  vec3 crust = vec3(.009, .005, .014) * (.52 + noise(p * 7.) + fine);
+  return crust + vec3(.37, .013, .002) * (glow + veins) +
+         vec3(5.8, .65, .04) * crack * heat +
+         vec3(2., 1.13, .24) * (1. - smoothstep(.0, .043, dist)) * heat;
+}
 void main() {
   vec3 v = normalize(eye - P), n = normalize(N), base = C;
   if (dot(n, v) < 0.)
@@ -206,6 +237,13 @@ void main() {
   vec3 reflected = vec3(0.);
   float foam = 0.;
   float fresnel = 0.;
+  if (M.x < -.5 && M.y > 0.) {
+    float d = length(P - eye);
+    vec3 hot = lava(P.xz, min(Q.x, Q.y));
+    color =
+        vec4(tonemap(mix(hot, air[3], 1. - exp(-pow(d * .0021, 1.42)))), 1.);
+    return;
+  }
   if (M.x < -.5) {
     vec2 uv = (gl_FragCoord.xy - rect.xy) / rect.zw;
     float shore = min(Q.x, Q.y);
@@ -225,13 +263,6 @@ void main() {
     foam = (1. - smoothstep(.0, 1.56, shore - riffle * 1.42)) *
            smoothstep(.76, 1.62, r + riffle * .52);
     foam += .57 * smoothstep(1.39, 1.78, r + .23 * riffle);
-    if (M.y > 0.) {
-      foam = 0.;
-      float crust =
-          smoothstep(.65, .86, noise(P.xz * .42 + time * .05) + r * .26);
-      base *= mix(1., .018, crust);
-      fresnel *= .1;
-    }
     rough = .16;
   } else if (M.x < -.4) {
     vec4 foliage = texture(leaves, Q.xy, -.5);
@@ -249,7 +280,13 @@ void main() {
     float det = dot(dx, a);
     n = normalize(n - sign(det) * .14 * (dFdx(h) * a + dFdy(h) * b) /
                           max(abs(det), .00001));
-    if (M.x < -.3) {
+    if (biome == 3) {
+      vec2 cut = vec2(P.x + P.z, P.y * .38);
+      float grain = noise(cut * .97) + .48 * noise(cut * 3.4);
+      base = C * (.17 + .39 * grain + .24 * h);
+      float seam = abs(fract(.23 * P.y + noise(cut * .21) * .14) - .5);
+      base *= .54 + .46 * smoothstep(.0, .04, seam);
+    } else if (M.x < -.3) {
       vec2 block = vec2(abs(n.x) > abs(n.z) ? P.z : P.x, P.y) * vec2(.41, .81);
       block.x += floor(block.y) * .5;
       vec2 mortar = abs(fract(block) - .5);
@@ -293,6 +330,21 @@ void main() {
   if (biome == 3 && M.x >= -.5)
     rgb += base * vec3(1., .12, .018) * exp(-max(0., P.y) * .084) *
            (.7 - .5 * n.y);
+  if (biome == 3 && M.x < 0.) {
+    vec2 q = vec2((P.z + P.x) * .58, P.y * .17);
+    float fault = abs(noise(q * vec2(.67, .11) + .078 * noise(q * 3.)) - .5);
+    float heat =
+        pow(noise(q * .24) + .034, 5.) * exp(-max(P.y - 29., 0.) * .053);
+    rgb += vec3(2.1, .21, .002) * heat * exp(-fault * 49.) *
+           smoothstep(.4, 3., P.y);
+    if (M.x < -.2) {
+      vec2 plate = P.xz * .24;
+      float c = joint(plate + .38 * noise(plate * 3.));
+      rgb *= .27 + noise(plate * 11.) * .39;
+      rgb += vec3(.68, .058, .002) * exp(-c * 27.) * noise(plate * .72);
+    }
+    rgb += vec3(.06, .006, .003) * exp(-max(0., P.y) * .31) * noise(P.xz * .31);
+  }
   if (M.x >= 0.) {
     vec3 refl = reflect(-v, n);
     rgb += metal *

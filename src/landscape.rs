@@ -164,7 +164,7 @@ pub fn banks(k: usize, j: i32) -> [Vec3; 2] {
     let w = width(k, t);
     let phase = t / 42. + k as f32;
     let half =
-        w * ([0.44, 0.55, 0.71, 0.33][k] + 0.091 * (phase * 1.36).sin() + 0.043 * (t / 11.).cos());
+        w * ([0.44, 0.55, 0.71, 0.46][k] + 0.091 * (phase * 1.36).sin() + 0.043 * (t / 11.).cos());
     let bend = (w - half - 4.) * (0.69 * phase.sin() + 0.24 * (phase * 2.3).cos());
     [-1., 1.].map(|side| {
         point(

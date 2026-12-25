@@ -1,4 +1,5 @@
 mod audio;
+mod caldera;
 mod effects;
 mod foliage;
 mod game;
