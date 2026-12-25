@@ -1,0 +1,375 @@
+use glam::*;
+use std::collections::VecDeque;
+pub const DT: f32 = 1. / 120.;
+pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
+pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
+pub const LENGTH: [f32; 4] = [3600., 4100., 4400., 4800.];
+pub fn center(k: usize, s: f32) -> f32 {
+    let t = s * [1., 1.13, 1.21, 1.29][k];
+    40. * (t / 116.).sin() + 14. * (t / 54. + k as f32).sin() + 55. * (t / 260.).sin()
+}
+pub fn tangent(k: usize, s: f32) -> f32 {
+    (center(k, s + 2.) - center(k, s - 2.)) / 4.
+}
+pub fn width(k: usize, s: f32) -> f32 {
+    46. + 6. * (s / 70. + k as f32).cos()
+}
+pub fn point(k: usize, s: f32, x: f32, y: f32) -> Vec3 {
+    vec3(center(k, s) + x, y, -s)
+}
+#[derive(Default, Clone, Copy)]
+pub struct Input {
+    pub x: f32,
+    pub y: f32,
+    pub boost: bool,
+    pub gun: bool,
+    pub missile: bool,
+    pub chaff: bool,
+}
+#[derive(Clone)]
+pub struct Pilot {
+    pub p: Vec3,
+    pub velocity: Vec3,
+    pub speed: f32,
+    pub roll: f32,
+    pub hull: f32,
+    pub fuel: f32,
+    pub ammo: i32,
+    pub rockets: i32,
+    pub flare: f32,
+    pub burn: bool,
+    pub slow: f32,
+    pub flash: f32,
+    pub end: f32,
+    pub ship: usize,
+    fire: f32,
+    lock: f32,
+    guard: f32,
+    pub trail: VecDeque<(Vec3, Quat, bool, bool)>,
+}
+impl Pilot {
+    fn new(k: usize, i: usize, ship: usize) -> Self {
+        Self {
+            p: point(k, 0., (i as f32 - 1.5) * 12., 16.),
+            velocity: vec3(0., 0., -1.),
+            speed: 0.,
+            roll: 0.,
+            hull: 100.,
+            fuel: 100.,
+            ammo: 80,
+            rockets: 4,
+            flare: 0.,
+            burn: false,
+            slow: 0.,
+            flash: 0.,
+            end: 0.,
+            ship,
+            fire: 0.,
+            lock: 0.,
+            guard: 0.,
+            trail: VecDeque::new(),
+        }
+    }
+    pub fn rot(&self) -> Quat {
+        Quat::from_rotation_y(-self.velocity.x.atan2(-self.velocity.z))
+            * Quat::from_rotation_x((self.velocity.y / self.speed.max(30.)).clamp(-0.55, 0.55))
+            * Quat::from_rotation_z(self.roll)
+    }
+    fn hit(&mut self, h: f32) {
+        self.flash = 0.24;
+        self.hull -= h;
+        self.slow = self.slow.max(h * 0.013);
+        if self.hull <= 0. {
+            self.hull = 100.;
+            self.slow = 2.;
+            self.speed = 12.;
+        }
+    }
+}
+pub struct Shot {
+    pub p: Vec3,
+    pub v: Vec3,
+    pub target: Option<usize>,
+    pub owner: usize,
+    pub age: f32,
+    pub missile: bool,
+}
+pub struct Pickup {
+    pub p: Vec3,
+    pub ammo: bool,
+    pub delay: f32,
+}
+pub struct Race {
+    pub pilots: Vec<Pilot>,
+    pub shots: Vec<Shot>,
+    pub drops: Vec<Pickup>,
+    pub k: usize,
+    pub humans: usize,
+    pub time: f32,
+    pub tick: u64,
+}
+pub fn pillar(k: usize, i: i32) -> Vec3 {
+    point(
+        k,
+        240. * i as f32,
+        0. + (i as f32 * 2.4 + k as f32).sin() * 18.,
+        0.,
+    )
+}
+pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
+    let s = -p.z;
+    let i = (s / 240.).round() as i32;
+    let q = pillar(k, i);
+    p.y < r
+        || p.y > 56. - r
+        || (p.x - center(k, s)).abs() > width(k, s) - r
+        || (i > 0 && s < LENGTH[k] - 40. && (p - q).xz().length() < 6. + r && p.y < 32. + r)
+}
+impl Race {
+    pub fn new(k: usize, humans: usize, ships: [usize; 4]) -> Self {
+        let n = if humans == 1 { 4 } else { humans };
+        let mut drops = vec![];
+        for j in 0..(LENGTH[k] / 120.) as usize {
+            let s = 90. + 120. * j as f32;
+            drops.push(Pickup {
+                p: point(
+                    k,
+                    s,
+                    ((j * 17 % 5) as f32 - 2.) * 9.,
+                    10. + (j % 3) as f32 * 7.,
+                ),
+                ammo: j % 2 == 0,
+                delay: 0.,
+            })
+        }
+        Self {
+            pilots: (0..n)
+                .map(|i| {
+                    Pilot::new(
+                        k,
+                        i,
+                        if i < humans {
+                            ships[i]
+                        } else {
+                            (ships[0] + i) % 4
+                        },
+                    )
+                })
+                .collect(),
+            shots: vec![],
+            drops,
+            k,
+            humans,
+            time: -3.,
+            tick: 0,
+        }
+    }
+    pub fn rank(&self, i: usize) -> usize {
+        let a = &self.pilots[i];
+        1 + self
+            .pilots
+            .iter()
+            .filter(|b| {
+                if a.end > 0. {
+                    b.end > 0. && b.end < a.end
+                } else {
+                    b.end > 0. || b.p.z < a.p.z
+                }
+            })
+            .count()
+    }
+    pub fn done(&self) -> bool {
+        self.pilots[..self.humans].iter().all(|a| a.end > 0.)
+    }
+    pub fn step(&mut self, inputs: [Input; 4]) {
+        self.time += DT;
+        if self.time < 0. {
+            return;
+        }
+        self.tick += 1;
+        let k = self.k;
+        for d in &mut self.drops {
+            d.delay -= DT
+        }
+        let old: Vec<_> = self.pilots.iter().map(|a| a.p).collect();
+        for (i, a) in self.pilots.iter_mut().enumerate() {
+            if a.end > 0. {
+                continue;
+            }
+            let s = -a.p.z;
+            let off = a.p.x - center(k, s);
+            let mut u = inputs[i];
+            if i >= self.humans {
+                let t = self.time + i as f32 * 3.;
+                u.x = ((t * 0.79).sin() * 21. - off) * 0.046;
+                u.y = (14. + 6. * t.sin() - a.p.y) * 0.08;
+                u.gun = t % 3.2 < 0.34;
+                u.missile = t % 9. < 0.1;
+                u.boost = t % 8. < 1.1;
+                u.chaff = t % 7. < 0.12;
+            }
+            for b in [
+                &mut a.guard,
+                &mut a.flash,
+                &mut a.lock,
+                &mut a.fire,
+                &mut a.slow,
+                &mut a.flare,
+            ] {
+                *b = (*b - DT).max(0.)
+            }
+            if u.chaff && a.flare <= 0. {
+                a.flare = 5.
+            }
+            a.burn = u.boost && a.fuel > 0. && a.slow == 0.;
+            a.fuel = (a.fuel
+                + if a.burn {
+                    -31.
+                } else if u.boost {
+                    0.
+                } else {
+                    12.
+                } * DT)
+                .clamp(0., 100.);
+            let goal = if a.slow > 0. {
+                35.
+            } else if a.burn {
+                142.
+            } else {
+                92.
+            };
+            a.speed += (goal - a.speed) * DT * 3.;
+            let slope = tangent(k, s + 20.);
+            let vx = (slope * a.speed * 0.88 + u.x.clamp(-1., 1.) * 43.) - off * 0.19;
+            a.velocity.x += (vx - a.velocity.x) * DT * 6.;
+            a.velocity.y += (u.y.clamp(-1., 1.) * 31. - a.velocity.y) * DT * 6.;
+            a.velocity.z = -a.speed;
+            a.roll += (-0.92 * u.x.clamp(-1., 1.) - slope * 0.58 - a.roll) * DT * 5.;
+            a.p += a.velocity * DT;
+            let rot = a.rot();
+            // Substeps bound displacement even at maximum boost. Probe both wings.
+            if [-3.5, 0., 3.5]
+                .iter()
+                .any(|x| solid(k, a.p + rot * Vec3::X * *x, 1.2))
+            {
+                if a.guard == 0. {
+                    a.hit(36.);
+                    a.speed = 22.;
+                    a.guard = 1.;
+                    a.slow = 0.9;
+                }
+                let z = -a.p.z;
+                let c = center(k, z);
+                let w = width(k, z) - 6.;
+                a.p.x = a.p.x.clamp(c - w, c + w);
+                a.p.y = a.p.y.clamp(5., 51.);
+                let q = pillar(k, (z / 240.).round() as i32);
+                if z > 100. && (a.p - q).xz().length() < 12. && a.p.y < 37. {
+                    a.p.x = q.x + if a.p.x < q.x { -13. } else { 13. };
+                }
+                a.velocity.x = slope * a.speed;
+                a.velocity.y = 0.;
+            }
+            if self.tick % 2 == 0 {
+                a.trail.push_front((a.p, rot, a.burn, a.roll.abs() > 0.65));
+                a.trail.truncate(36)
+            }
+            for d in &mut self.drops {
+                if d.delay <= 0. && a.p.distance(d.p) < 5.5 {
+                    d.delay = 6.;
+                    if d.ammo {
+                        a.ammo = 80;
+                        a.rockets = 4
+                    } else {
+                        a.hull = 100.
+                    }
+                }
+            }
+            let missile = u.missile && a.lock == 0. && a.rockets > 0;
+            if missile || (u.gun && a.fire == 0. && a.ammo > 0) {
+                let aim = rot * Vec3::NEG_Z;
+                let target = (0..old.len())
+                    .filter(|&j| {
+                        j != i
+                            && (old[j] - a.p).normalize_or_zero().dot(aim)
+                                > if missile { 0.68 } else { 0.965 }
+                            && a.p.distance(old[j]) < 210.
+                    })
+                    .min_by_key(|&j| (old[j].distance(a.p) * 100.) as u32);
+                let dir = target
+                    .map(|j| (old[j] - a.p).normalize_or_zero())
+                    .unwrap_or(aim);
+                if missile {
+                    a.lock = 0.7;
+                    a.rockets -= 1
+                } else {
+                    a.fire = 0.095;
+                    a.ammo -= 1
+                }
+                self.shots.push(Shot {
+                    owner: i,
+                    p: a.p + aim * 3.,
+                    target: if missile { target } else { None },
+                    v: dir * if missile { 205. } else { 360. },
+                    missile,
+                    age: 0.,
+                })
+            }
+            if -a.p.z >= LENGTH[k] {
+                a.end = self.time - (-a.p.z - LENGTH[k]) / a.speed.max(1.);
+            }
+        }
+        self.shots.retain_mut(|b| {
+            if let Some(j) = b.target {
+                let a = &self.pilots[j];
+                if a.flare > 3.8 {
+                    b.target = None;
+                    b.v.y += 80.;
+                } else {
+                    b.v = (a.p - b.p).normalize_or_zero() * 205.;
+                }
+            }
+            b.p += b.v * DT;
+            b.age += DT;
+            if b.age > 2. || solid(k, b.p, 0.) {
+                return false;
+            }
+            for (i, a) in self.pilots.iter_mut().enumerate() {
+                if i != b.owner && a.end == 0. && b.p.distance(a.p) < 3.7 {
+                    a.hit(if b.missile { 46. } else { 9. });
+                    return false;
+                }
+            }
+            true
+        });
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finish() {
+        for k in 0..4 {
+            let mut r = Race::new(k, 4, [0, 1, 2, 3]);
+            for _ in 0..18000 {
+                r.step([Input::default(); 4]);
+                if r.done() {
+                    break;
+                }
+            }
+            assert!(r.done())
+        }
+    }
+    #[test]
+    fn countermeasures() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 1.;
+        r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 35.;
+        let mut u = [Input::default(); 4];
+        u[0].missile = true;
+        u[1].chaff = true;
+        r.step(u);
+        assert!(r.shots[0].target.is_none());
+        assert_eq!(r.pilots[0].rockets, 3);
+    }
+}
