@@ -136,8 +136,18 @@ Use `--capture` to check all four liveries in `captures/missiles.png`.
 
 Missile impacts, missile expiry and terrain crashes create short-lived burst
 records shared across cameras. Hull depletion replaces the impact with a
-larger burst and fire at the right engine until the wreck hits terrain.
-At final impact the renderer scatters sections of the original ship mesh
+larger burst and fire at the engine or torn tail until the wreck hits terrain.
+
+At 120 Hz, src/wreck.rs sweeps seven airframe probes. The first wall
+contact applies normal and friction impulses at the contact point.
+On a direct missile hit, an expanding pressure pulse crosses those probes
+in the victim’s frame. Each impulse changes linear and angular momentum.
+Surviving wings contribute lift and drag. Wrecks use accelerated fall
+(100 m/s²) to keep the race penalty short.
+
+The first hit sheds sections of the original mesh. Each section starts
+with the velocity of its pivot, including rotation about the aircraft
+centre. At final impact the renderer scatters the remaining sections
 around a second, heavier explosion. A direct river hit goes straight to
 breakup. Fire, smoke, sparks and debris have no collision or damage effects.
 

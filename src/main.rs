@@ -6,6 +6,7 @@ mod lighting;
 mod render;
 mod scene;
 mod sim;
+mod wreck;
 use game::{Action, Game, Page};
 use gilrs::{Axis, Button as B, EventType, GamepadId, Gilrs};
 use glow::HasContext;

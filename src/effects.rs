@@ -9,6 +9,7 @@ use glam::*;
 use glow::{HasContext, *};
 
 struct Panel {
+    mask: u32,
     pivot: Vec3,
     tris: Vec<usize>,
 }
@@ -44,8 +45,9 @@ impl Effects {
         }
         groups
             .into_iter()
-            .filter(|g| !g.is_empty())
-            .map(|tris| {
+            .enumerate()
+            .filter(|(_, g)| !g.is_empty())
+            .map(|(cell, tris)| {
                 let mut pivot = Vec3::ZERO;
                 for &i in &tris {
                     for v in model[i..i + 33].chunks_exact(11) {
@@ -53,6 +55,7 @@ impl Effects {
                     }
                 }
                 Panel {
+                    mask: 1 << cell,
                     pivot: pivot / (tris.len() * 3) as f32,
                     tris,
                 }
@@ -149,24 +152,55 @@ impl Gfx {
         g.draw_arrays(TRIANGLES, 0, n);
         g.depth_mask(true);
     }
-    fn breakup(&mut self, b: &Burst, age: f32, seed: i32, ship: usize, rot: Quat) {
-        let model = &self.models[ship];
-        for (i, panel) in self.effects.panels[ship].iter().enumerate() {
+    pub fn damaged(&mut self, a: &Pilot, missing: u32) {
+        let q = a.rot();
+        for panel in &self.effects.panels[a.ship] {
+            if panel.mask & missing != 0 {
+                continue;
+            }
+            for &i in &panel.tris {
+                for v in self.models[a.ship][i..i + 33].chunks_exact(11) {
+                    self.mesh.extend((a.p + q * Vec3::from_slice(v)).to_array());
+                    self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
+                    self.mesh.extend_from_slice(&v[6..]);
+                    self.mesh.extend_from_slice(&v[..3]);
+                }
+            }
+        }
+    }
+    fn breakup(&mut self, b: crate::wreck::Separation, age: f32, seed: i32) {
+        let model = &self.models[b.ship];
+        for (i, panel) in self.effects.panels[b.ship].iter().enumerate() {
+            if panel.mask & b.mask == 0 {
+                continue;
+            }
             let k = seed + i as i32 * 91;
-            let angle = i as f32 * 2.4 + rand(k);
-            let outward = vec3(angle.cos(), 0., angle.sin());
-            let v = outward * (10. + 25. * rand(k + 1))
-                + Vec3::Y * (9. + 23. * rand(k + 2))
-                + b.velocity;
-            let pos = b.p + rot * panel.pivot + v * ((1. - (-1.4 * age).exp()) / 1.4)
-                - Vec3::Y * 12. * age * age;
+            let offset = b.rot * panel.pivot;
+            let v = b.velocity + b.omega.cross(offset);
+            let outward = offset.normalize_or(Vec3::Y);
+            let drift = (1. - (-2.8 * age).exp()) / 2.8;
+            let mut pos = b.center
+                + offset
+                + v * drift
+                + (outward * (12. + rand(k) * 16.) + Vec3::Y * 14.) * (age - drift)
+                - Vec3::Y * 15. * age * age;
+            // A single low restitution bounce off the river plane. Invert
+            // the drag integral for the time the falling panel crossed it.
+            if pos.y < 0. && v.y < -1. {
+                let drop = (b.center.y + offset.y).max(0.);
+                let remaining = 1. - 2.8 * drop / (-v.y);
+                if remaining > 0. {
+                    let since = age + remaining.ln() / 2.8;
+                    if since >= 0. {
+                        pos.y = (-v.y * remaining * 0.32 - 15. * since) * since;
+                    }
+                }
+            }
             if pos.y < -3. {
                 continue;
             }
-            let axis = vec3(rand(k + 4), rand(k + 5), rand(k + 6)) - 0.5;
-            let spin =
-                Quat::from_axis_angle(axis.normalize_or(Vec3::X), age * (6. + 16. * rand(k + 7)))
-                    * rot;
+            let torque = outward.cross(v.normalize_or_zero()) * (7. + rand(k + 1) * 12.);
+            let spin = Quat::from_scaled_axis(b.omega * drift + torque * (age - drift)) * b.rot;
             let heat = (1. - age * 1.6).max(0.) * rand(k + 8);
             for &start in &panel.tris {
                 for v in model[start..start + 33].chunks_exact(11) {
@@ -297,8 +331,8 @@ impl Gfx {
             if distance > 450. {
                 continue;
             }
-            if let Blast::Wreck(ship, rot) = b.kind {
-                self.breakup(b, age, seed, ship, rot);
+            if let Some(parts) = b.parts {
+                self.breakup(parts, age, seed);
             }
             if distance < 300. {
                 self.scatter_fire(b, age, seed, size, eye);

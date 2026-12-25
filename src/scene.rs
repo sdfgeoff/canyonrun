@@ -338,7 +338,10 @@ impl Gfx {
         let s = -a.p.z;
         let k = r.k;
         self.terrain(k, s, a.velocity.z > 0.);
-        let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
+        let forward = a.wreck.map_or_else(
+            || vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z),
+            |w| w.camera,
+        );
         let aspect = self.size.x / self.size.y;
         let pitch = if a.wreck.is_some() {
             0.
@@ -386,16 +389,21 @@ impl Gfx {
                 continue;
             }
             let q = b.rot();
-            self.model(b.ship, b.p, q, 1.);
-            if b.wreck.is_some() {
-                let socket = vec3(
-                    [0.56, 0.53, 0.69, 1.03][b.ship],
-                    if b.ship == 2 { 0.36 } else { 0. },
-                    3.25,
-                );
+            if let Some(w) = b.wreck {
+                self.damaged(b, w.missing);
+                let socket = if w.missing & (1 << 17) != 0 {
+                    vec3(0., 0., 1.8)
+                } else {
+                    vec3(
+                        [0.56, 0.53, 0.69, 1.03][b.ship],
+                        if b.ship == 2 { 0.36 } else { 0. },
+                        3.25,
+                    )
+                };
                 self.engine_fire(b, socket, r.time, i == id);
                 continue;
             }
+            self.model(b.ship, b.p, q, 1.);
             let tint = |on| {
                 if on {
                     vec3(1., 0.21, 0.018)
