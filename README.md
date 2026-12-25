@@ -134,6 +134,32 @@ when all humans finish.
    the pivot after export. The draw path indexes the intact mesh once and
    reuses the same vertices for the individual breakaway regions.
 
+## Volt, Comet and Swift workshop
+
+1. Toggle the LAYOUT collection in each master to see the space reserved
+   for systems and access. These volumes stay hidden during export.
+2. Rotate each surface around its local X axis, except for Comet's
+   rudders, which use local Z. Save at neutral. These three aircraft
+   currently export fixed poses for the game.
+3. Run the following from the repository root to check for intersections
+   at one-degree increments, including pairs of independently moving parts.
+
+   ```sh
+   for ship in volt comet swift; do
+       blender -b "art/$ship.blend" --python-exit-code 1 -P art/check_controls.py || exit 1
+   done
+   ```
+
+| Aircraft | Elevons | Rudders | Root flaps |
+| --- | --- | --- | --- |
+| Volt | ±24° | ±23° | ±28° |
+| Comet | ±24° | ±22° | — |
+| Swift | ±30° | ±30° | — |
+
+The test checks surface intersections at the sampled positions. Review
+hinge placement and gaps in the reopened master as well. Detached parts
+can pass an intersection test.
+
 ## Landscape checks
 
 Course indices run from 0 to 3 in menu order (Redrock, Glacier, Canopy,
