@@ -106,7 +106,7 @@ impl Gfx {
             ]);
         }
     }
-    fn bush(&mut self, p: Vec3, r: f32, seed: i32, dry: bool) {
+    pub fn bush(&mut self, p: Vec3, r: f32, seed: i32, dry: bool) {
         let hue = rand(seed + 15);
         let c = if dry {
             rgb(0x263812).lerp(rgb(0x676118), hue)

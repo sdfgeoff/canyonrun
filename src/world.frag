@@ -115,13 +115,41 @@ vec3 atmosphere(vec3 ray) {
                  (.97 + relief - float(l) * .14);
     sky = mix(sky, layer, 1. - smoothstep(ridge - .002, ridge + .002, ray.y));
   }
-  return mix(air[biome],sky,smoothstep(-.012,.091,ray.y));
+  return mix(air[biome], sky, smoothstep(-.012, .091, ray.y));
 }
 void main() {
   vec3 v = normalize(eye - P), n = normalize(N), base = C;
   if (dot(n, v) < 0.)
     n = -n;
   float metal = max(M.x, 0.), rough = mix(.78, .22, sqrt(metal));
+  if (M.x < -5.5) {
+    if (reflection && P.y < .02)
+      discard;
+    float alpha;
+    float mist;
+    if (M.x < -6.5) {
+      vec2 uv = Q.xy * 3. + Q.z * 61. - time * vec2(.37, 1.2);
+      mist = noise(uv) + .51 * noise(uv * 2.51) + .26 * noise(uv * 5.3);
+      alpha = max(0., 1. - dot(Q.xy, Q.xy)) * .46 * mist;
+    } else {
+      float fall = sqrt(.2 + Q.y) * 5. - time * 13.;
+      vec2 uv = vec2(Q.x * 17. + Q.z * .17, fall);
+      float striation =
+          noise(vec2(uv.x * .42, 2.)) + .59 * noise(vec2(uv.x * 1.6, 7.));
+      float water = noise(uv * vec2(1., .21)) +
+                    .48 * noise(uv * vec2(3.7, .69)) + .19 * noise(uv * 7.);
+      mist = water * .45 + striation * .7;
+      alpha = smoothstep(.23, .89, mist) *
+              (1. - smoothstep(.72, 1., abs(Q.x))) * .92;
+    }
+    vec3 flow = mix(vec3(.12, .28, .31), vec3(1.52, 1.83, 1.95),
+                    smoothstep(.26, 1.34, mist));
+    flow *= .56 + lightVisibility(P) * .95;
+    float fade = 1. - exp(-length(P - eye) * .003);
+    color = vec4(reflection ? flow : tonemap(mix(flow, air[biome], fade)),
+                 alpha * (1. - fade * .68));
+    return;
+  }
   if (M.x < -4.5) {
     // Soft light scattered around the nozzle and the first exhaust lobe.
     float r2 = dot(Q.xy, Q.xy);
@@ -205,12 +233,13 @@ void main() {
       fresnel *= .1;
     }
     rough = .16;
-  } else if(M.x<-.4){
-    vec4 foliage=texture(leaves,Q.xy,-.5);
-    if(foliage.a<.39)discard;
-    base=C*foliage.rgb/max(.55,foliage.a);
-    n=normalize(n+vec3(0.,.64,0.));
-    rough=.95;
+  } else if (M.x < -.4) {
+    vec4 foliage = texture(leaves, Q.xy, -.5);
+    if (foliage.a < .39)
+      discard;
+    base = C * foliage.rgb / max(.55, foliage.a);
+    n = normalize(n + vec3(0., .64, 0.));
+    rough = .95;
   } else if (M.x < 0.) {
     vec3 albedo = stone(P, n);
     vec3 grain = stone(P * 2.41 + 15., n);
@@ -243,10 +272,12 @@ void main() {
     else
       base *= .22 + 2.15 * h;
     base *= .55 + .45 * smoothstep(0., 8., P.y);
-    if(biome==2){
-      float moisture = noise(P.xz*.21+P.y*.029)+.58*noise(P.xy*.47)+.13*grain.r;
-      float moss=smoothstep(.82,1.14,moisture+.54*n.y);
-      base=mix(base,vec3(.044,.127,.017)*(.16+h+grain.r)*.64,moss);
+    if (biome == 2) {
+      float moisture = noise(P.xz * .21 + P.y * .029) +
+                       .58 * noise(P.xy * .47) + .13 * grain.r;
+      float moss = smoothstep(.82, 1.14, moisture + .54 * n.y);
+      base =
+          mix(base, vec3(.044, .127, .017) * (.16 + h + grain.r) * .64, moss);
     }
     rough = .89;
   }
@@ -257,7 +288,8 @@ void main() {
     occlusion = 1.;
   vec3 rgb = base * skyLight * occlusion +
              shade(n, v, sun, base, metal, rough) * sunlight[biome] * vis;
-  if(M.x<-.4 && M.x>-.5)rgb+=base*(.064+.21*vis)*vec3(.81,1.,.49);
+  if (M.x < -.4 && M.x > -.5)
+    rgb += base * (.064 + .21 * vis) * vec3(.81, 1., .49);
   if (biome == 3 && M.x >= -.5)
     rgb += base * vec3(1., .12, .018) * exp(-max(0., P.y) * .084) *
            (.7 - .5 * n.y);

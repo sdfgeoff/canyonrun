@@ -207,3 +207,86 @@ impl Gfx {
         }
     }
 }
+
+impl Gfx {
+    // The sheets bow out from a lip and accelerate into the pool. Q.x runs
+    // across each sheet and Q.y measures distance below its source.
+    pub fn falls(&mut self, i: i32, side: f32) {
+        let seed = i * 327 + side as i32;
+        let s = 12. * i as f32;
+        let height = rim(2, s) * (0.65 + rand(seed) * 0.44);
+        let half = 8. + rand(seed + 1) * 8.;
+        let mut pool = Vec3::ZERO;
+        for n in 0..3 {
+            let key = seed * 17 + n * 33;
+            let start = s + if n == 0 {
+                0.
+            } else {
+                (n as f32 * 2. - 3.) * half * 1.42
+            };
+            let w = if n == 0 { half } else { half * 0.41 };
+            let h = if n == 0 {
+                height
+            } else {
+                height * (0.44 + rand(key) * 0.46)
+            };
+            let ledge = point(2, start, side * (width(2, start) + 2.), h - 6.);
+            self.boulder(ledge, w * 1.14, rgb(0x303732), key);
+            for col in 0..6 {
+                let sheet = |j: i32, l: i32| {
+                    let u = j as f32 / 3. - 1.;
+                    let t = l as f32 / 8.;
+                    let s = start + u * w;
+                    let bank =
+                        crate::landscape::banks(2, (s / 6.).round() as i32)[(side > 0.) as usize];
+                    let lip = center(2, s) + side * (width(2, s) + 1.7);
+                    let delta = ((lip - bank.x) * side + 2.).clamp(8., 20.);
+                    let x = lip - side * (t.powf(0.82) * delta + 0.69 * rand(key + j));
+                    (
+                        vec3(x, h * (1. - t * t), -s),
+                        vec3(u, h * t * t, key as f32),
+                    )
+                };
+                for l in 0..8 {
+                    let a = sheet(col, l);
+                    let b = sheet(col + 1, l);
+                    let c = sheet(col + 1, l + 1);
+                    let d = sheet(col, l + 1);
+                    for (p, q) in [a, b, c, a, c, d] {
+                        self.translucent.extend(p.to_array());
+                        self.translucent
+                            .extend([-side, 0., 0., 1., 1., 1., -6., 0.]);
+                        self.translucent.extend(q.to_array());
+                    }
+                }
+                let p = sheet(col, 8).0;
+                if n == 0 && col == 3 {
+                    pool = p;
+                }
+                self.spray_cloud(
+                    p + Vec3::Y * 2.1,
+                    vec3(5., 0., 3.),
+                    5. + rand(key + col) * 3.,
+                    key + col,
+                );
+                self.spray_cloud(p, Vec3::Z * 6., 4., key + col * 13);
+            }
+        }
+        self.spray_cloud(pool + Vec3::Y * 4., Vec3::X * 19., 10., seed + 25);
+    }
+    fn spray_cloud(&mut self, p: Vec3, w: Vec3, h: f32, seed: i32) {
+        for (u, v) in [
+            (-1., -1.),
+            (1., -1.),
+            (1., 1.),
+            (-1., -1.),
+            (1., 1.),
+            (-1., 1.),
+        ] {
+            self.translucent
+                .extend((p + w * u + Vec3::Y * v * h).to_array());
+            self.translucent
+                .extend([0., 1., 0., 1., 1., 1., -7., 0., u, v, rand(seed)]);
+        }
+    }
+}

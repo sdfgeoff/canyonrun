@@ -72,6 +72,9 @@ impl Gfx {
                     continue;
                 }
                 self.cliff(k, i, side);
+                if k == 2 && i.rem_euclid(24) == if side > 0. { 15 } else { 5 } {
+                    self.falls(i, side);
+                }
                 if step < 39 {
                     self.plant(k, i, side);
                 }
@@ -108,6 +111,14 @@ impl Gfx {
             }
             if i > 0 && i % PILLAR_STEPS == 0 && dist < LENGTH[k] - 40. {
                 let p = pillar(k, i / PILLAR_STEPS);
+                if k == 2 {
+                    for l in 0..15 {
+                        let angle = l as f32 * 2.4;
+                        let top = p + vec3(4. * angle.sin(), 32., 4. * angle.cos());
+                        self.bush(top, 1.1 + rand(i + l) * 2.7, i + l, false);
+                        self.vines(top + Vec3::Z * 2., 1.7, 4. + rand(i + 3 * l) * 11., l + i);
+                    }
+                }
                 for l in 0..9 {
                     let a = l as f32 * std::f32::consts::TAU / 9.;
                     let b = a + std::f32::consts::TAU / 9.;

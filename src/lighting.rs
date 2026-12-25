@@ -124,7 +124,7 @@ impl Lighting {
         eye: Vec3,
         look: Vec3,
         vp: Mat4,
-        count: i32,
+        count: std::ops::Range<i32>,
     ) {
         let center = eye + (look - eye).normalize() * 84.;
         let dir = [
@@ -160,7 +160,7 @@ impl Lighting {
         g.clear(DEPTH_BUFFER_BIT);
         g.enable(POLYGON_OFFSET_FILL);
         g.polygon_offset(1.6, 2.);
-        g.draw_arrays(TRIANGLES, 0, count);
+        g.draw_arrays(TRIANGLES, 0, count.start);
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
@@ -190,7 +190,7 @@ impl Lighting {
             &(vp * Mat4::from_scale(mirror)).to_cols_array(),
         );
         g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
-        g.draw_arrays(TRIANGLES, 0, count);
+        draw_scene(g, count);
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
@@ -198,5 +198,22 @@ impl Lighting {
         g.uniform_1_i32(u("reflection").as_ref(), 0);
         g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
         g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
+    }
+}
+
+// Alpha-blended water sheets and mist must also appear in the river reflection.
+pub unsafe fn draw_scene(g: &Context, transparent: std::ops::Range<i32>) {
+    g.draw_arrays(TRIANGLES, 0, transparent.start);
+    if !transparent.is_empty() {
+        g.enable(BLEND);
+        g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
+        g.depth_mask(false);
+        g.draw_arrays(
+            TRIANGLES,
+            transparent.start,
+            transparent.end - transparent.start,
+        );
+        g.depth_mask(true);
+        g.disable(BLEND);
     }
 }
