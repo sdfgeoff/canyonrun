@@ -347,7 +347,7 @@ impl Gfx {
     pub fn falls(&mut self, i: i32, side: f32) {
         let seed = i * 327 + side as i32;
         let s = 12. * i as f32;
-        let height = rim(2, s) * (0.65 + rand(seed) * 0.44);
+        let height = rim(2, s) * (0.65 + rand(seed) * 0.31);
         let half = 8. + rand(seed + 1) * 8.;
         let mut pool = Vec3::ZERO;
         for n in 0..3 {
@@ -363,8 +363,13 @@ impl Gfx {
             } else {
                 height * (0.44 + rand(key) * 0.46)
             };
-            let ledge = point(2, start, side * (width(2, start) + 2.), h - 6.);
-            self.boulder(ledge, w * 1.14, rgb(0x303732), key);
+            // Keep the rock crown below the sheet even on the widest falls.
+            for j in -2..=2 {
+                let t = start + w * j as f32 * 0.45;
+                let r = (w * 0.36).clamp(1.6, 5.);
+                let ledge = point(2, t, side * (width(2, t) + 1.8), h - r * 1.2);
+                self.boulder(ledge, r, rgb(0x303732), key + j * 17);
+            }
             for col in 0..6 {
                 let sheet = |j: i32, l: i32| {
                     let u = j as f32 / 3. - 1.;
