@@ -18,7 +18,7 @@ pub fn missile_color(owner: usize) -> Vec3 {
 pub fn sky(k: usize) -> Vec3 {
     rgb([0x8ed8f5, 0xb5dbfa, 0x9fdfdf, 0x796895][k])
 }
-fn rand(i: i32) -> f32 {
+pub(crate) fn rand(i: i32) -> f32 {
     let mut x = i as u32;
     x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
     x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
@@ -383,6 +383,9 @@ impl Gfx {
                     if b.ship == 2 { 0.36 } else { 0. },
                     3.25,
                 );
+                if b.fire_time > 0. && side > 0. {
+                    self.engine_fire(b, engine, r.time, i == id);
+                }
                 let mut last = b.p + q * engine;
                 let mut prev_side = q * Vec3::X;
                 let wing = vec3(side * 3.6, 0., [2.45, 1.68, 2.45, -1.8][b.ship]);
@@ -472,6 +475,7 @@ impl Gfx {
                 ]);
             }
         }
+        self.explosions(r, eye);
         self.world(eye, look, sky(k), r.time, if a.burn { 1.25 } else { 1.1 })
     }
 }

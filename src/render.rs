@@ -2,6 +2,7 @@ use glam::*;
 use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
 pub struct Gfx {
+    pub effects: crate::effects::Effects,
     pub gl: Context,
     world: glow::Program,
     light: crate::lighting::Lighting,
@@ -104,6 +105,7 @@ impl Gfx {
         })
         .into();
         Self {
+            effects: crate::effects::Effects::new(&gl),
             light: crate::lighting::Lighting::new(&gl),
             gl,
             world,
@@ -135,7 +137,7 @@ impl Gfx {
             g.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT)
         }
     }
-    unsafe fn upload(&self, v: &[f32], sizes: &[i32]) -> i32 {
+    pub(crate) unsafe fn upload(&self, v: &[f32], sizes: &[i32]) -> i32 {
         let g = &self.gl;
         g.bind_vertex_array(Some(self.vao));
         g.bind_buffer(glow::ARRAY_BUFFER, Some(self.buf));
@@ -212,6 +214,7 @@ impl Gfx {
                 g.depth_mask(true);
                 self.plume.clear();
             }
+            self.draw_clouds(eye, look, p * v);
         }
         self.mesh.clear();
         self.lamps.clear();

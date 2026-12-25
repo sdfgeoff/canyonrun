@@ -171,6 +171,7 @@ impl Game {
         self.clock += dt;
         if self.page == Fly {
             self.acc += dt.min(0.2);
+            self.race.frame_start = self.race.tick;
             if self.acc >= DT {
                 self.race.begin_frame();
             } else {

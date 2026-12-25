@@ -73,7 +73,7 @@ when all humans finish.
    view. A depth map handles sun shadows. A lower-resolution mirrored pass
    provides water reflections. Generated sandstone and aircraft skin maps
    in assets/ supply surface detail. First-pass limitations include simple
-   AI, cannon-only audio and no controller remapping. Menus use keyboard or gamepad.
+   AI, audio limited to guns and explosions and no controller remapping. Menus use keyboard or gamepad.
 3. Each model in art/ has its own editable Blender master. Keep geometry in
    mesh objects with material slots, X right, Y forward and Z up. Save the
    .blend, then regenerate the corresponding asset, for example
@@ -97,8 +97,8 @@ and sample the procedural canyon at intervals of at most 1.5 m, refining
 the first terrain crossing. Tracers cover the distance since the last draw
 through the last impact, with opacity reduced for longer stretches.
 
-CPAL plays the Sound-generated art/audio/cannon.wav (48 kHz stereo PCM16).
-The matching .dat is the source latent. A 35 ms scheduling buffer absorbs
+CPAL plays the Sound-generated cannon.wav and burst.wav in art/audio/ (48 kHz stereo PCM16).
+The matching .dat files are the source latents. A 35 ms scheduling buffer absorbs
 render jitter. Late voices start partway into the sample. The game continues
 silently if no supported output opens. Capture and smoke modes are silent.
 
@@ -116,3 +116,21 @@ the flagged geometry additively while the motor burns.
 The export has 800 solid triangles and 120 flare triangles. Two soft glow quads add four triangles. The wake adds
 up to 30 camera-facing quads, for 984 triangles total per burning missile.
 Use `--capture` to check all four liveries in `captures/missiles.png`.
+
+## Explosions
+
+Missile impacts, missile expiry and terrain crashes create short-lived burst
+records shared across cameras. Hull depletion replaces the impact with a
+larger burst and 1.65 seconds of fire at the right engine. The plane stays
+controllable during recovery. Flames and sparks are visual only.
+
+Following the Nightshift example, src/effects.rs draws depth-tested slices
+through a 3D noise field. The burst shader combines light emission with
+premultiplied smoke, using fewer slices at distance and near the camera.
+A short-lived clustered light illuminates the nearby terrain. Smoke from
+your own engine is thinner in your viewport.
+
+Run `cargo run --release --locked -- --blast-test` for the four-player smoke
+benchmark with four simultaneous aircraft bursts on the first timed frame.
+The timed run excludes buffer swaps and audio. The `--capture` option also
+saves two-player impact and hull depletion frames.

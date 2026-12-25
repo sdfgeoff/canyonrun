@@ -1,4 +1,5 @@
 mod audio;
+mod effects;
 mod game;
 mod hud;
 mod lighting;
@@ -200,6 +201,30 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         game.draw(g, w, h);
         save(g, name);
     };
+    for (name, hull) in [("impact", 100.), ("aircraft", 30.)] {
+        let mut demo = Game::new();
+        demo.n = 2;
+        demo.start();
+        demo.race.time = 1.;
+        demo.race.pilots[1].p = demo.race.pilots[0].p + glam::vec3(9., 4., -51.);
+        demo.race.pilots[1].hull = hull;
+        for a in &mut demo.race.pilots {
+            a.velocity = glam::Vec3::NEG_Z * 80.;
+            a.speed = 80.;
+        }
+        let mut u = [Input::default(); 4];
+        u[0].missile = true;
+        for _ in 0..155 {
+            demo.race.step(u);
+            u[0].missile = false;
+            if let Some(b) = demo.race.bursts.first() {
+                let age = demo.race.tick - b.tick;
+                if [6, 24, 56, 99].contains(&age) {
+                    snap(&demo, g, &format!("{name}-{age}"));
+                }
+            }
+        }
+    }
     snap(&game, g, "home");
     game.action(0, Action::Ok);
     snap(&game, g, "course");
@@ -268,7 +293,8 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
 }
 #[allow(deprecated)]
 fn main() {
-    let smoke = std::env::args().any(|a| a == "--smoke");
+    let stress = std::env::args().any(|a| a == "--blast-test");
+    let smoke = stress || std::env::args().any(|a| a == "--smoke");
     let test = std::env::args().any(|s| s == "--capture");
     let el = EventLoop::new().unwrap();
     let attrs = Window::default_attributes()
@@ -415,6 +441,18 @@ fn main() {
                 if game.quit {
                     el.exit();
                     return;
+                }
+                if stress && frames == 6 {
+                    let r = &mut game.race;
+                    for a in &mut r.pilots {
+                        r.bursts.push(sim::Burst {
+                            kind: sim::Blast::Aircraft,
+                            tick: r.tick,
+                            p: a.p,
+                            velocity: a.velocity * 0.28,
+                        });
+                        a.fire_time = sim::ENGINE_FIRE;
+                    }
                 }
                 game.update(if smoke { 1. / 60. } else { dt }, inputs);
                 if game.page == Page::Fly {

@@ -6,6 +6,8 @@ pub const CLOCK: u64 = 48_000;
 pub const STEP: u64 = CLOCK / 120;
 const PERIOD: u64 = CLOCK * 60 / 3000;
 pub const MOTOR: u64 = 4 * CLOCK;
+const MISSILE_DAMAGE: f32 = 46.;
+pub const ENGINE_FIRE: f32 = 1.65;
 const BULLET_SPEED: f32 = 1000.;
 
 pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
@@ -53,6 +55,7 @@ pub struct Pilot {
     pub burn: bool,
     pub slow: f32,
     pub flash: f32,
+    pub fire_time: f32,
     pub end: f32,
     pub ship: usize,
     fire: u64,
@@ -75,6 +78,7 @@ impl Pilot {
             burn: false,
             slow: 0.,
             flash: 0.,
+            fire_time: 0.,
             end: 0.,
             ship,
             fire: 0,
@@ -88,14 +92,45 @@ impl Pilot {
             * Quat::from_rotation_x((self.velocity.y / self.speed.max(30.)).clamp(-0.55, 0.55))
             * Quat::from_rotation_z(self.roll)
     }
-    fn hit(&mut self, h: f32) {
+    fn hit(&mut self, h: f32, tick: u64, bursts: &mut Vec<Burst>) {
         self.flash = 0.24;
         self.hull -= h;
         self.slow = self.slow.max(h * 0.013);
         if self.hull <= 0. {
+            bursts.push(Burst {
+                tick,
+                kind: Blast::Aircraft,
+                p: self.p,
+                velocity: self.velocity * 0.28,
+            });
+            self.fire_time = ENGINE_FIRE;
             self.hull = 100.;
             self.slow = 2.;
             self.velocity *= 0.2;
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Blast {
+    Missile,
+    Aircraft,
+    Crash,
+}
+pub struct Burst {
+    pub tick: u64,
+    pub kind: Blast,
+    pub p: Vec3,
+    pub velocity: Vec3,
+}
+impl Burst {
+    pub fn age(&self, tick: u64) -> f32 {
+        (tick - self.tick) as f32 * DT
+    }
+    pub fn duration(&self) -> f32 {
+        match self.kind {
+            Blast::Missile => 1.45,
+            Blast::Aircraft => 2.1,
+            Blast::Crash => 0.7,
         }
     }
 }
@@ -126,6 +161,8 @@ pub struct Race {
     pub exhaust: VecDeque<Exhaust>,
     pub gun_events: Vec<u64>,
     pub impacts: Vec<(Vec3, Vec3)>,
+    pub bursts: Vec<Burst>,
+    pub frame_start: u64,
     pub drops: Vec<Pickup>,
     pub k: usize,
     pub humans: usize,
@@ -263,6 +300,8 @@ impl Race {
             exhaust: VecDeque::new(),
             gun_events: vec![],
             impacts: vec![],
+            bursts: vec![],
+            frame_start: 0,
             drops,
             k,
             humans,
@@ -296,11 +335,13 @@ impl Race {
         a.roll = 0.;
         a.slow = 1.;
         a.trail.clear();
+        a.fire_time = 0.;
     }
     pub fn done(&self) -> bool {
         self.pilots[..self.humans].iter().all(|a| a.end > 0.)
     }
     pub fn begin_frame(&mut self) {
+        self.frame_start = self.tick;
         self.gun_events.clear();
         self.impacts.clear();
         for b in &mut self.shots {
@@ -314,6 +355,7 @@ impl Race {
         }
         let now = self.tick * STEP;
         self.tick += 1;
+        self.bursts.retain(|b| b.age(self.tick) < b.duration());
         let k = self.k;
         for d in &mut self.drops {
             d.delay -= DT
@@ -356,6 +398,7 @@ impl Race {
                 }
             }
             for b in [
+                &mut a.fire_time,
                 &mut a.guard,
                 &mut a.flash,
                 &mut a.lock,
@@ -415,7 +458,7 @@ impl Race {
             if a.p.z > 35. {
                 a.p.z = 34.;
                 a.velocity.z = -a.velocity.z.abs();
-                a.hit(12.);
+                a.hit(12., self.tick, &mut self.bursts);
             }
             let rot = a.rot();
             // Substeps bound displacement even at maximum boost. Probe both wings.
@@ -424,7 +467,15 @@ impl Race {
                 .any(|x| solid(k, a.p + rot * Vec3::X * *x, 1.2))
             {
                 if a.guard == 0. {
-                    a.hit(36.);
+                    if a.hull > 36. {
+                        self.bursts.push(Burst {
+                            tick: self.tick,
+                            kind: Blast::Crash,
+                            p: a.p,
+                            velocity: a.velocity * 0.16,
+                        });
+                    }
+                    a.hit(36., self.tick, &mut self.bursts);
                     a.speed = 22.;
                     a.guard = 1.;
                     a.slow = 0.9;
@@ -462,6 +513,7 @@ impl Race {
                         a.ammo = 80;
                         a.rockets = 4
                     } else {
+                        a.fire_time = 0.;
                         a.hull = 100.
                     }
                 }
@@ -486,8 +538,8 @@ impl Race {
                     a.velocity += impulse;
                     b.velocity -= impulse;
                     if closing > 14. {
-                        a.hit(12.);
-                        b.hit(12.);
+                        a.hit(12., self.tick, &mut self.bursts);
+                        b.hit(12., self.tick, &mut self.bursts);
                     }
                 }
             }
@@ -555,12 +607,34 @@ impl Race {
             if !b.missile && (wall.is_some() || hit.is_some() || age >= 2 * CLOCK) {
                 self.impacts.push((b.start, b.p + ray * wall.unwrap_or(1.)));
             }
+            let expired = age >= MOTOR + 2 * CLOCK;
+            if b.missile && (wall.is_some() || hit.is_some() || expired) {
+                let target = hit.filter(|_| wall.is_none()).map(|(_, i)| &self.pilots[i]);
+                // Depletion replaces the smaller missile burst, keeping one flash per hit.
+                if target.is_none_or(|a| a.hull > MISSILE_DAMAGE) {
+                    let velocity = if wall.is_some() {
+                        Vec3::ZERO
+                    } else {
+                        target.map_or(b.v * 0.12, |a| a.velocity * 0.46)
+                    };
+                    self.bursts.push(Burst {
+                        tick: self.tick,
+                        kind: Blast::Missile,
+                        p: b.p + ray * wall.unwrap_or(1.),
+                        velocity,
+                    });
+                }
+            }
             if wall.is_some() {
                 return false;
             }
             if let Some((_, i)) = hit {
                 // Keep sustained damage near the old 10 Hz cannon.
-                self.pilots[i].hit(if b.missile { 46. } else { 2. });
+                self.pilots[i].hit(
+                    if b.missile { MISSILE_DAMAGE } else { 2. },
+                    self.tick,
+                    &mut self.bursts,
+                );
                 return false;
             }
             b.p += travel;
@@ -663,6 +737,62 @@ mod tests {
         assert!(r.exhaust.is_empty());
     }
     #[test]
+    fn aircraft_burst_replaces_missile_and_clears() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 35.;
+        r.pilots[1].hull = 40.;
+        let mut u = [Input::default(); 4];
+        u[0].missile = true;
+        r.step(u);
+        for _ in 0..28 {
+            r.step([Input::default(); 4]);
+        }
+        assert_eq!(r.bursts.len(), 1);
+        assert_eq!(r.bursts[0].kind, Blast::Aircraft);
+        assert!(r.pilots[1].fire_time > 0.);
+        assert!(r.bursts[0].velocity.z < 0.);
+        r.begin_frame();
+        assert_eq!(r.bursts.len(), 1);
+        for a in &mut r.pilots {
+            a.end = 1.;
+        }
+        for _ in 0..260 {
+            r.step([Input::default(); 4]);
+        }
+        assert!(r.bursts.is_empty());
+    }
+    #[test]
+    fn crash_converts_to_aircraft_burst_at_low_hull() {
+        for (hull, kind) in [(100., Blast::Crash), (20., Blast::Aircraft)] {
+            let mut r = Race::new(0, 2, [0; 4]);
+            r.time = 0.;
+            r.pilots[0].hull = hull;
+            r.pilots[0].p.y = 1.;
+            r.step([Input::default(); 4]);
+            assert_eq!(r.bursts.len(), 1);
+            assert_eq!(r.bursts[0].kind, kind);
+            assert_eq!(r.pilots[0].fire_time > 0., kind == Blast::Aircraft);
+        }
+    }
+    #[test]
+    fn missile_bursts_at_wall() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        let a = &mut r.pilots[0];
+        a.p = vec3(39., 16., 0.);
+        a.velocity = Vec3::X * 40.;
+        a.speed = 40.;
+        let mut u = [Input::default(); 4];
+        u[0].missile = true;
+        for _ in 0..9 {
+            r.step(u);
+        }
+        assert_eq!(r.bursts.len(), 1);
+        assert_eq!(r.bursts[0].kind, Blast::Missile);
+        assert!((r.bursts[0].p.x - width(0, 0.)).abs() < 0.01);
+    }
+    #[test]
     fn finish() {
         for k in 0..4 {
             let mut r = Race::new(k, 4, [0, 1, 2, 3]);
@@ -746,6 +876,7 @@ mod tests {
             r.step(u);
         }
         assert!(r.pilots[1].slow > 0. && r.pilots[1].hull < 100.);
+        assert_eq!(r.bursts[0].kind, Blast::Missile);
         r.drops[0].p = r.pilots[0].p;
         r.drops[1].p = r.pilots[1].p;
         r.step([Input::default(); 4]);
