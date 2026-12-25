@@ -151,7 +151,7 @@ impl Gfx {
         }
         v.len() as i32 / stride
     }
-    pub fn world(&mut self, eye: Vec3, look: Vec3, fog: Vec3, time: f32, fov: f32) {
+    pub fn world(&mut self, eye: Vec3, look: Vec3, fog: Vec3, time: f32, fov: f32) -> Mat4 {
         let [x, y, w, h] = self.rect;
         let v = Mat4::look_at_rh(eye, look, Vec3::Y);
         let p = Mat4::perspective_rh_gl(fov, w as f32 / h as f32, 0.2, 1500.);
@@ -213,6 +213,7 @@ impl Gfx {
         }
         self.mesh.clear();
         self.lamps.clear();
+        p * v
     }
     pub fn flush(&mut self) {
         unsafe {
@@ -231,6 +232,12 @@ impl Gfx {
             g.draw_arrays(glow::TRIANGLES, 0, count);
         }
         self.hud.clear()
+    }
+    pub fn segment(&mut self, a: Vec2, b: Vec2, width: f32, c: Vec4) {
+        let n = (b - a).normalize_or_zero().perp() * width * 0.5;
+        for p in [a + n, a - n, b + n, b + n, a - n, b - n] {
+            self.hud.extend([p.x, p.y, -1., -1., c.x, c.y, c.z, c.w]);
+        }
     }
     fn quad(&mut self, x: f32, y: f32, w: f32, h: f32, uv: Vec2, c: Vec4) {
         for (a, b) in [(0., 0.), (1., 0.), (1., 1.), (0., 0.), (1., 1.), (0., 1.)] {
@@ -264,8 +271,11 @@ impl Gfx {
             x += self.widths[b as usize] * sc
         }
     }
+    pub fn text_width(&self, h: f32, s: &str) -> f32 {
+        s.bytes().map(|b| self.widths[b as usize]).sum::<f32>() * h / 36.
+    }
     pub fn center(&mut self, y: f32, h: f32, s: &str, c: Vec4) {
-        let w = s.bytes().map(|b| self.widths[b as usize]).sum::<f32>() * h / 36.;
+        let w = self.text_width(h, s);
         self.text((self.size.x - w) * 0.5, y, h, s, c)
     }
     pub fn model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32) {

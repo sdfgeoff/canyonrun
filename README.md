@@ -33,9 +33,15 @@ Disconnecting a claimed controller pauses the race.
 Thrust is automatic. Tap to bank and release before reaching your desired
 heading. Level wings hold that heading, so steer back to straighten out.
 There is no course steering for humans. Release boost to recharge.
-Use W/S or left stick up/down to climb or dive. The right-hand gauge shows
-local canyon rim elevation at the top and current altitude above the river
-at the bottom. Climb authority tapers off near the rim. The flight envelope
+Use W/S or left stick up/down to climb or dive. The left tape shows speed
+in m/s. The right tape shows altitude above the river in metres, with the
+local canyon ceiling below it (RIM). The winged circle marks the direction
+of travel. The ladder rolls with bank and marks five-degree intervals,
+with dashed lines for descent. Heading 000 points down the race axis.
+FIN shows metres remaining along that axis. FUEL is the boost reserve
+and changes to AB while burning.
+
+Climb authority tapers off near the rim. The flight envelope
 leaves 5 m for banked wings and follows falling terrain. You can clear
 the 32 m pillars by climbing or bank around them. The river is a crash hazard.
 Recover places you slightly back above the course with a speed penalty.

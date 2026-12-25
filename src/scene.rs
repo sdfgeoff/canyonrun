@@ -284,7 +284,7 @@ impl Gfx {
             }
         }
     }
-    pub fn race(&mut self, r: &Race, id: usize) {
+    pub fn race(&mut self, r: &Race, id: usize) -> Mat4 {
         let a = &r.pilots[id];
         let s = -a.p.z;
         let k = r.k;
@@ -393,6 +393,6 @@ impl Gfx {
                 self.lamps.push((b.p, color * 14., 14.));
             }
         }
-        self.world(eye, look, sky(k), r.time, if a.burn { 1.25 } else { 1.1 });
+        self.world(eye, look, sky(k), r.time, if a.burn { 1.25 } else { 1.1 })
     }
 }
