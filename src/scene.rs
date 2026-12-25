@@ -16,8 +16,8 @@ fn rand(i: i32) -> f32 {
 }
 impl Gfx {
     pub fn canyon(&mut self, k: usize, s: f32) {
-        let stone = rgb([0xcb5024, 0x65c2ee, 0x375343, 0x33273d][k]);
-        let water = rgb([0x036778, 0x0b4683, 0x08766c, 0xff3102][k]);
+        let stone = rgb([0xd9370e, 0x4898ef, 0x183925, 0x191327][k]);
+        let water = rgb([0x004a53, 0x022463, 0x004538, 0xfe1600][k]);
         let j = (s / 12.).floor() as i32;
         for i in j - 6..j + 65 {
             let dist = i as f32 * 12.;
@@ -69,8 +69,26 @@ impl Gfx {
                 }
                 let a = edge(10, 0);
                 let b = edge(10, 1);
-                let up = vec3(side * 40., 36. * rand(seed), 0.);
-                self.face([a, b, b + up, a + up], stone, -0.1, 0.);
+                let up = vec3(side * 40., 28. * rand(seed), 0.);
+                self.face(
+                    [a, b, b + vec3(side * 40., 28. * rand(seed + 1), 0.), a + up],
+                    stone,
+                    -0.1,
+                    0.,
+                );
+                if i % 40 == 12 {
+                    // A high stone bridge above the legal flight ceiling.
+                    let edge = |z: f32| point(k, dist + z, side * 65., 57.);
+                    let top = vec3(0., 14., 0.);
+                    let mid = pt(0., 57., 0.);
+                    self.face([edge(0.), mid, mid + top, edge(0.) + top], stone, -0.1, 0.);
+                    self.face(
+                        [edge(0.), mid, pt(0., 57., 14.), edge(14.)],
+                        stone * 0.45,
+                        -0.1,
+                        0.,
+                    );
+                }
                 if i % 6 == 0 {
                     let x = (width(k, dist) - 4.) * side;
                     let sign = |u: f32, y: f32| pt(x + u, y + 17., 0.);
@@ -129,10 +147,13 @@ impl Gfx {
         let a = &r.pilots[id];
         let s = -a.p.z;
         let k = r.k;
-        self.canyon(k, s);
+        self.canyon(k, if a.velocity.z > 0. { s - 635. } else { s });
         let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
         let aspect = self.size.x / self.size.y;
-        let eye = a.p - forward * (14. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * 5.;
+        let mut eye = a.p - forward * (14. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * 5.;
+        let c = center(k, -eye.z);
+        let w = width(k, -eye.z) - 2.;
+        eye.x = eye.x.clamp(c - w, c + w);
         let look = a.p + forward * 15. + Vec3::Y * 1.8;
         for d in &r.drops {
             if d.delay <= 0. && d.p.distance(eye) < 450. {

@@ -38,7 +38,11 @@ fn viewport(i: usize, n: usize, w: i32, h: i32) -> Rect {
     [
         x,
         y,
-        if split && i % 2 == 0 { w / 2 } else { w - x },
+        if split && i.is_multiple_of(2) {
+            w / 2
+        } else {
+            w - x
+        },
         if n > 2 && i > 1 { h / 2 } else { h - y },
     ]
 }
@@ -310,6 +314,8 @@ impl Game {
                         g.center(91., 20., "MISSILE   /   CHAFF", GOLD)
                     } else if a.slow > 0. {
                         g.center(91., 18., "HIT   /   RECOVERING", GOLD)
+                    } else if a.velocity.z > 0. {
+                        g.center(91., 18., "WRONG WAY", GOLD)
                     } else if a.p.y > 46. {
                         g.center(91., 18., "CEILING   /   DIVE", GOLD)
                     }
@@ -377,20 +383,22 @@ impl Game {
         let sw = g.size.x;
         let sh = g.size.y;
         let s = if self.page == Course {
-            35. + (t * 19.) % 2800.
+            105. + (t * 19.) % 2800.
         } else {
             65.
         };
         g.canyon(k, s);
-        let eye = point(k, s, 0., 24.);
+        let eye = point(k, s, 0., if self.page == Course { 39. } else { 24. });
         let dir = vec3(tangent(k, s + 32.), -0.12, -1.).normalize();
         if self.page != Course {
             let q = Quat::from_rotation_y(-dir.x.atan2(-dir.z));
-            let p = eye + q * vec3(4.1, -1.9, -10.);
+            let p = eye + q * vec3(4.6, -1.15, -11.);
             g.model(
                 0,
                 p,
-                q * Quat::from_rotation_y(0.72 + 0.1 * t.sin()) * Quat::from_rotation_z(-0.48),
+                q * Quat::from_rotation_y(2.26 + 0.12 * t.sin())
+                    * Quat::from_rotation_x(-0.57)
+                    * Quat::from_rotation_z(0.28),
                 1.,
             );
             g.lamps.push((p + Vec3::Y * 3., vec3(5., 5., 6.), 9.));
@@ -422,7 +430,53 @@ impl Game {
         } else if self.page == Help {
             g.panel(0., 0., sw, sh, INK);
             g.center(43., 34., "FLIGHT CONTROLS", WHITE);
-            for (j,s) in ["Steer and climb with directions. Forward thrust is automatic.","PILOT     STEER          BOOST       GUN        MISSILE      CHAFF","P1           WASD            L Shift        Space       E                 Q","P2           Arrows          R Shift        R Ctrl       /                  .","P3           IJKL               U                 O             P                  H","P4           Num 8456     7                 0             9                  1","PAD        Left stick      RT               A             X                  B","ESC / START    Pause       +       F11    Fullscreen","Orange pickups refill weapons. Green repairs your hull."].iter().enumerate(){g.text(60.,124.+j as f32*40.,15.,s,if j==1{ICE}else{WHITE})}
+            g.text(
+                48.,
+                106.,
+                15.,
+                "Bank to turn. Climb or dive to clear obstacles. Thrust is automatic.",
+                DIM,
+            );
+            let rows = [
+                [
+                    "PILOT", "STEER", "BOOST", "GUN", "MISSILE", "CHAFF", "RESET",
+                ],
+                ["P1", "WASD", "L Shift", "Space", "E", "Q", "R"],
+                ["P2", "Arrows", "R Shift", "R Ctrl", "/", ".", "Backspace"],
+                ["P3", "IJKL", "U", "O", "P", "H", "Y"],
+                [
+                    "P4", "Num 8456", "Num 7", "Num 0", "Num 9", "Num 1", "Num 2",
+                ],
+                ["PAD", "Left stick", "RT", "A", "X", "B", "Y"],
+            ];
+            for (j, row) in rows.iter().enumerate() {
+                for (x, s) in [48., 150., 315., 440., 546., 675., 790.]
+                    .into_iter()
+                    .zip(row)
+                {
+                    g.text(
+                        x,
+                        160. + j as f32 * 39.,
+                        14.,
+                        s,
+                        if j == 0 { ICE } else { WHITE },
+                    );
+                }
+            }
+            g.text(
+                48.,
+                410.,
+                15.,
+                "ESC / START    Pause       +       F11    Fullscreen",
+                DIM,
+            );
+            g.text(
+                48.,
+                450.,
+                15.,
+                "Orange refills ammo. Green repairs hull. Release boost to recharge.",
+                WHITE,
+            );
             g.center(sh - 43., 14., "ENTER   /   Return", GOLD)
         } else {
             g.panel(0., 0., 416., sh, INK);
@@ -462,5 +516,61 @@ impl Game {
             );
         }
         g.flush();
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn menu_to_race() {
+        for n in 1..=4 {
+            let mut g = Game::new();
+            for _ in 1..n {
+                g.action(0, Next)
+            }
+            g.action(0, Ok);
+            assert_eq!(g.n, n);
+            g.action(0, Prev);
+            assert_eq!(g.k, 3);
+            g.action(0, Ok);
+            for i in 0..n {
+                assert_eq!(g.page, Hangar);
+                g.action(i, Next);
+                g.action(i, Ok);
+            }
+            assert_eq!(g.page, Fly);
+            for i in 0..n {
+                assert_eq!(g.race.pilots[i].ship, (i + 1) % 4);
+                assert_eq!(g.race.rank(i), i + 1);
+            }
+            g.action(0, Back);
+            g.update(1., [Input::default(); 4]);
+            assert_eq!(g.race.time, -3.);
+            g.action(0, Back);
+            g.update(0.1, [Input::default(); 4]);
+            assert!(g.race.time > -3.);
+            for a in &mut g.race.pilots {
+                a.end = 1.;
+            }
+            g.update(0.1, [Input::default(); 4]);
+            assert_eq!(g.page, Results);
+            g.action(0, Back);
+            assert_eq!(g.page, Home);
+        }
+    }
+    #[test]
+    fn odd_window_coverage() {
+        for n in 1..=4 {
+            let mut counts = [0; 101 * 57];
+            for i in 0..n {
+                let [x, y, w, h] = viewport(i, n, 101, 57);
+                for j in y..y + h {
+                    for k in x..x + w {
+                        counts[(101 * j + k) as usize] += 1
+                    }
+                }
+            }
+            assert!(counts.iter().all(|&v| v == 1));
+        }
     }
 }

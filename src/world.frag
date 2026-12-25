@@ -31,13 +31,14 @@ void main(){
  if(M.x<-.5){
  float rip=noise(P.xz*vec2(.55,3.)+vec2(time*.6,0.));
  n=normalize(vec3(.13*(rip-.5),1.,.19*(rip-.5)));
- base=mix(C,fog,.42*pow(1.-abs(v.y),3.))+rip*.045;rough=.19;
+ base=mix(C,fog,.42*pow(1.-abs(v.y),3.))+rip*rip*rip*.10;rough=.19;
  }else if(M.x<0.){
  float strata=noise(vec2(P.z*.018,P.y*.64+sin(P.z*.04)+P.x*.035));
- base*=.68+.43*strata+.17*noise(P.xz*.52+P.y);
+ base*=.37+.79*strata+.36*noise(P.xz*.52+P.y);
+ base*=smoothstep(-6.,15.,P.y)*.48+.52;
  }
  vec3 rgb=base*(.21+.21*n.y+vec3(.08,.11,.18))+shade(n,v,sun,base,metal,rough)*vec3(4.,3.5,3.);
- rgb+=fog*(.09+metal*.62)*pow(1.-max(dot(n,v),0.),3.);
+ rgb+=fog*(.018+metal*.65)*pow(1.-max(dot(n,v),0.),3.);
  ivec2 tile=clamp(ivec2((gl_FragCoord.xy-rect.xy)/rect.zw*vec2(8,5)),ivec2(0),ivec2(7,4));
  int z=clamp(int(log2(1./gl_FragCoord.w)+2.),0,11);
  int b=tile.x+8*tile.y+40*z;
@@ -49,7 +50,7 @@ void main(){
  rgb+=shade(n,v,normalize(delta),base,metal,rough)*power[j]*att*att;
  }
  rgb+=C*max(0.,M.y);
- float haze=1.-exp(-pow(length(eye-P)/355.,1.65));
- rgb=mix(rgb,fog,haze);
- color=vec4(pow(rgb/(rgb+.65),vec3(.4545)),1.);
+ float haze=1.-exp(-pow(length(eye-P)/445.,2.1));
+ rgb=mix(rgb,fog*.78,haze);
+ color=vec4(pow(clamp((rgb*(2.51*rgb+.03))/(rgb*(2.43*rgb+.59)+.14),0.,1.),vec3(.4545)),1.);
 }

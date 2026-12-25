@@ -5,7 +5,9 @@ pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls"
 pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
 pub const LENGTH: [f32; 4] = [3600., 4100., 4400., 4800.];
 pub fn center(k: usize, s: f32) -> f32 {
-    let t = s * [1., 1.13, 1.21, 1.29][k];
+    // Straight launch area before the first bend.
+    let u = (s - 95.).max(0.);
+    let t = (u + 40. * ((-u / 40.).exp() - 1.)) * [1., 1.13, 1.21, 1.29][k];
     40. * (t / 116.).sin() + 14. * (t / 54. + k as f32).sin() + 55. * (t / 260.).sin()
 }
 pub fn tangent(k: usize, s: f32) -> f32 {
@@ -169,14 +171,27 @@ impl Race {
         1 + self
             .pilots
             .iter()
-            .filter(|b| {
-                if a.end > 0. {
-                    b.end > 0. && b.end < a.end
-                } else {
-                    b.end > 0. || b.p.z < a.p.z
-                }
+            .enumerate()
+            .filter(|(j, b)| match (a.end > 0., b.end > 0.) {
+                (true, true) => (b.end, *j) < (a.end, i),
+                (false, false) => (b.p.z, *j) < (a.p.z, i),
+                (_, finished) => finished,
             })
             .count()
+    }
+    pub fn recover(&mut self, i: usize) {
+        let Some(a) = self.pilots.get_mut(i) else {
+            return;
+        };
+        if a.end > 0. || self.time < 0. {
+            return;
+        }
+        let s = (-a.p.z - 12.).max(0.);
+        a.p = point(self.k, s, 0., 39.);
+        a.velocity = vec3(tangent(self.k, s), 0., -1.).normalize() * 18.;
+        a.roll = 0.;
+        a.slow = 1.;
+        a.trail.clear();
     }
     pub fn done(&self) -> bool {
         self.pilots[..self.humans].iter().all(|a| a.end > 0.)
@@ -192,6 +207,7 @@ impl Race {
             d.delay -= DT
         }
         let old: Vec<_> = self.pilots.iter().map(|a| a.p).collect();
+        let finished: Vec<_> = self.pilots.iter().map(|a| a.end > 0.).collect();
         for (i, a) in self.pilots.iter_mut().enumerate() {
             if a.end > 0. {
                 continue;
@@ -259,6 +275,12 @@ impl Race {
             }
             a.speed = a.velocity.length();
             a.p += a.velocity * DT;
+            // Keep the launch area bounded if the pilot turns around.
+            if a.p.z > 35. {
+                a.p.z = 34.;
+                a.velocity.z = -a.velocity.z.abs();
+                a.hit(12.);
+            }
             let rot = a.rot();
             // Substeps bound displacement even at maximum boost. Probe both wings.
             if [-3.5, 0., 3.5]
@@ -295,7 +317,7 @@ impl Race {
                 a.speed = 22.;
                 a.trail.clear();
             }
-            if self.tick % 2 == 0 {
+            if self.tick.is_multiple_of(2) {
                 a.trail.push_front((a.p, rot, a.burn, a.roll.abs() > 0.65));
                 a.trail.truncate(36)
             }
@@ -316,6 +338,7 @@ impl Race {
                 let target = (0..old.len())
                     .filter(|&j| {
                         j != i
+                            && !finished[j]
                             && (old[j] - a.p).normalize_or_zero().dot(aim)
                                 > if missile { 0.68 } else { 0.965 }
                             && a.p.distance(old[j]) < 210.
@@ -341,7 +364,29 @@ impl Race {
                 })
             }
             if -a.p.z >= LENGTH[k] {
-                a.end = self.time - (-a.p.z - LENGTH[k]) / a.speed.max(1.);
+                a.end = self.time - (-a.p.z - LENGTH[k]) / (-a.velocity.z).max(1.);
+            }
+        }
+        // Transfer closing speed between ships without pushing either through a wall.
+        for i in 1..self.pilots.len() {
+            let (others, tail) = self.pilots.split_at_mut(i);
+            let a = &mut tail[0];
+            for b in others {
+                let delta = a.p - b.p;
+                if a.end > 0. || b.end > 0. || delta.length_squared() > 25. {
+                    continue;
+                }
+                let n = delta.normalize_or(Vec3::X);
+                let closing = (b.velocity - a.velocity).dot(n);
+                if closing > 0. {
+                    let impulse = n * (0.68 * closing + 2.);
+                    a.velocity += impulse;
+                    b.velocity -= impulse;
+                    if closing > 14. {
+                        a.hit(12.);
+                        b.hit(12.);
+                    }
+                }
             }
         }
         self.shots.retain_mut(|b| {
@@ -399,6 +444,40 @@ mod tests {
             assert_eq!(x, r.pilots[0].p.x)
         }
         assert!(r.pilots[0].hull < 100.);
+    }
+    #[test]
+    fn bank_and_coast() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 1.;
+        let mut u = [Input::default(); 4];
+        u[0].x = 1.;
+        for _ in 0..48 {
+            r.step(u);
+        }
+        let a = &r.pilots[0];
+        assert!(a.roll < -0.8 && a.velocity.x > 1.);
+        let x = a.p.x;
+        for _ in 0..30 {
+            r.step([Input::default(); 4])
+        }
+        assert!(r.pilots[0].p.x > x + 0.4);
+    }
+    #[test]
+    fn missile_slows_and_pickups_restock() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 1.;
+        r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 35.;
+        let mut u = [Input::default(); 4];
+        u[0].missile = true;
+        for _ in 0..30 {
+            r.step(u);
+        }
+        assert!(r.pilots[1].slow > 0. && r.pilots[1].hull < 100.);
+        r.drops[0].p = r.pilots[0].p;
+        r.drops[1].p = r.pilots[1].p;
+        r.step([Input::default(); 4]);
+        assert_eq!(r.pilots[0].rockets, 4);
+        assert_eq!(r.pilots[1].hull, 100.);
     }
     #[test]
     fn countermeasures() {

@@ -62,9 +62,9 @@ impl Gfx {
         gl.bind_texture(glow::TEXTURE_2D, Some(font));
         let mut atlas = vec![0u8; 1024 * 512];
         let mut widths = [0.; 128];
-        for i in 32..127 {
+        for (i, width) in widths.iter_mut().enumerate().take(127).skip(32) {
             let (m, data) = face.rasterize(i as u8 as char, 48.);
-            widths[i] = m.advance_width;
+            *width = m.advance_width;
             for y in 0..m.height {
                 for x in 0..m.width {
                     let px = (i % 16 * 64 + 4 + x) as isize + m.xmin as isize;

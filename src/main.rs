@@ -41,6 +41,14 @@ const KEYS: [[winit::keyboard::KeyCode; 8]; 4] = [
     ],
 ];
 fn menu_key(key: winit::keyboard::KeyCode, game: &mut Game) {
+    if game.page == Page::Fly {
+        if let Some(i) = [KeyR, Backspace, KeyY, Numpad2]
+            .iter()
+            .position(|&k| k == key)
+        {
+            game.race.recover(i);
+        }
+    }
     if key == Escape {
         game.action(0, Action::Back);
         return;
@@ -90,15 +98,19 @@ impl Pads {
             if let EventType::ButtonPressed(b, _) = e.event {
                 let mut slot = self.slots.iter().position(|s| *s == Some(e.id));
                 if slot.is_none() {
-                    slot = self
-                        .slots
-                        .iter()
-                        .position(|s| s.is_none_or(|id| !g.gamepad(id).is_connected()));
+                    slot = (0..4).find(|&i| {
+                        !(game.page == Page::Hangar && game.ready[i])
+                            && self.slots[i].is_none_or(|id| !g.gamepad(id).is_connected())
+                    });
                     if let Some(i) = slot {
                         self.slots[i] = Some(e.id)
                     }
                 }
                 let Some(i) = slot else { continue };
+                if b == B::North && game.page == Page::Fly {
+                    game.race.recover(i);
+                    continue;
+                }
                 let a = match b {
                     B::DPadLeft | B::DPadUp => Action::Prev,
                     B::DPadRight | B::DPadDown => Action::Next,
@@ -183,7 +195,10 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         game.race.step([Input::default(); 4]);
     }
     snap(&game, g, "solo");
+    game.page = Page::Help;
+    snap(&game, g, "help");
     game.n = 4;
+    game.ready = [false; 4];
     game.page = Page::Hangar;
     snap(&game, g, "hangar");
     game.k = 1;
@@ -199,13 +214,28 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
     snap(&game, g, "split");
     game.action(0, Action::Back);
     snap(&game, g, "pause");
+    for n in 2..=3 {
+        game.n = n;
+        game.k = n;
+        game.start();
+        for _ in 0..514 {
+            game.race.step([Input::default(); 4]);
+        }
+        snap(&game, g, &format!("race{n}"));
+    }
+    for (i, p) in game.race.pilots.iter_mut().enumerate() {
+        p.end = 54. + i as f32;
+    }
+    game.update(0.02, [Input::default(); 4]);
+    snap(&game, g, "results");
 }
 #[allow(deprecated)]
 fn main() {
+    let smoke = std::env::args().any(|a| a == "--smoke");
     let test = std::env::args().any(|s| s == "--capture");
     let el = EventLoop::new().unwrap();
     let attrs = Window::default_attributes()
-        .with_visible(!test)
+        .with_visible(!(smoke || test))
         .with_title("CanyonRun")
         .with_inner_size(winit::dpi::PhysicalSize::new(1280, 720));
     let (win, cfg) = DisplayBuilder::new()
@@ -257,6 +287,27 @@ fn main() {
     };
     let mut held = HashSet::new();
     let mut last = Instant::now();
+    let mut frames = 0;
+    let mut start = Instant::now();
+    if smoke {
+        for key in [
+            ArrowDown,
+            ArrowDown,
+            ArrowDown,
+            Enter,
+            ArrowRight,
+            Enter,
+            Enter,
+            ControlRight,
+            KeyO,
+            Numpad0,
+        ] {
+            menu_key(key, &mut game);
+        }
+        assert_eq!(game.page, Page::Fly);
+        assert_eq!(game.n, 4);
+        game.race.time = 0.;
+    }
     el.set_control_flow(ControlFlow::Poll);
     el.run(move |event, el| match event {
         Event::AboutToWait => win.request_redraw(),
@@ -292,16 +343,42 @@ fn main() {
                 let now = Instant::now();
                 let dt = (now - last).as_secs_f32();
                 last = now;
-                let inputs = pads.inputs(&mut game, &held);
+                let mut inputs = pads.inputs(&mut game, &held);
+                if smoke {
+                    if frames == 5 {
+                        start = now
+                    }
+                    if frames == 125 {
+                        unsafe {
+                            g.gl.finish();
+                            assert_eq!(g.gl.get_error(), glow::NO_ERROR);
+                        }
+                        println!(
+                            "120 split frames, no swap: {:.2} ms/frame",
+                            start.elapsed().as_secs_f64() * 1000. / 120.
+                        );
+                        el.exit();
+                        return;
+                    }
+                    for (j, u) in inputs.iter_mut().enumerate() {
+                        u.gun = true;
+                        u.missile = true;
+                        u.boost = j % 2 == 0;
+                        u.x = if frames < 25 { 0. } else { 0.6 };
+                    }
+                    frames += 1;
+                }
                 if game.quit {
                     el.exit();
                     return;
                 }
-                game.update(dt, inputs);
+                game.update(if smoke { 1. / 60. } else { dt }, inputs);
                 let s = win.inner_size();
                 if s.width > 4 && s.height > 4 {
                     game.draw(&mut g, s.width as i32, s.height as i32);
-                    surf.swap_buffers(&ctx).unwrap()
+                    if !smoke {
+                        surf.swap_buffers(&ctx).unwrap()
+                    }
                 }
             }
             _ => {}
