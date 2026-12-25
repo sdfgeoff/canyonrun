@@ -30,7 +30,11 @@ Disconnecting a claimed controller pauses the race.
 
 ## Flying
 
-Thrust is automatic. Tap to bank and release before reaching your desired
+Thrust is automatic. Level flight settles at 1,000 km/h. Afterburner
+reaches Mach 2 (2,470 km/h), with a fixed reference of 343 m/s for Mach 1.
+Courses span 10.8–14.4 km along the race axis.
+
+Tap to bank and release before reaching your desired
 heading. Level wings hold that heading, so steer back to straighten out.
 There is no course steering for humans. Release boost to recharge.
 Use W/S or left stick up/down to climb or dive. The small winged circle
@@ -47,15 +51,25 @@ Recover places you slightly back above the course with a speed penalty.
 The lower left gauge turns amber while burning. Each cartridge at lower
 right holds ten rounds. Amber means partly used. Each finned symbol is one
 missile. The cannon fires 1,000 m/s rounds at 3,000 rpm with narrow aim
-assistance. A full 80 rounds lasts 1.6 seconds. Each hit costs two hull.
+assistance. A full 80 rounds lasts 1.6 seconds. Each gun hit costs ten hull.
+Nonlethal shots leave speed, steering and boost unchanged.
 
 An amber square marks the nearest unobstructed missile target in the wider
-cone within 210 m. Without a lock the missile flies straight. Guided missiles
+cone within 210 m. A powered missile travels at Mach 2.5 (3,087 km/h).
+Without a lock the missile flies straight. Guided missiles
 steer towards a predicted intercept. After four seconds the motor cuts out
 and missiles coast for up to two more seconds under gravity and drag.
 Chaff defeats a lock for 1.2 seconds on a five-second
-cooldown. Hits and collisions drain hull and slow the ship. Depleting hull
-causes a longer slowdown and a hull reset. Fly through the green cross for
+cooldown. One missile or ten cannon hits deplete full hull. Physical
+collisions can still knock you off course and cost speed.
+
+On destruction, you lose control and spin down until you hit the river
+or terrain. Progress freezes at the point of destruction. One second
+after impact you return above the course there, at cruise speed with full
+hull and remaining ammunition and boost. Manual recovery is disabled
+throughout the spin and countdown.
+
+Fly through the green cross for
 repairs or the amber cartridges to refill both weapons. First across the
 chequered banner wins. Solo ends when the human finishes, local multiplayer
 when all humans finish.
@@ -121,8 +135,7 @@ Use `--capture` to check all four liveries in `captures/missiles.png`.
 
 Missile impacts, missile expiry and terrain crashes create short-lived burst
 records shared across cameras. Hull depletion replaces the impact with a
-larger burst and 1.65 seconds of fire at the right engine. The plane stays
-controllable during recovery. Flames and sparks are visual only.
+larger burst and fire at the right engine until the wreck hits terrain. Flames and sparks are visual only.
 
 Following the Nightshift example, src/effects.rs draws depth-tested slices
 through a 3D noise field. The burst shader combines light emission with

@@ -6,16 +6,25 @@ pub const CLOCK: u64 = 48_000;
 pub const STEP: u64 = CLOCK / 120;
 const PERIOD: u64 = CLOCK * 60 / 3000;
 pub const MOTOR: u64 = 4 * CLOCK;
-const MISSILE_DAMAGE: f32 = 46.;
+// Fixed reference in metres per second, independent of biome.
+const MACH: f32 = 343.;
+pub const CRUISE: f32 = 1000. / 3.6;
+pub const BOOST: f32 = 2. * MACH;
+pub const MISSILE_SPEED: f32 = 2.5 * MACH;
+const MISSILE_DAMAGE: f32 = 100.;
+const GUN_DAMAGE: f32 = 10.;
+const RESPAWN_TICKS: u64 = CLOCK / STEP;
+pub const PILLAR_STEPS: i32 = 60;
+const PILLAR_GAP: f32 = PILLAR_STEPS as f32 * 12.;
 pub const ENGINE_FIRE: f32 = 1.65;
 const BULLET_SPEED: f32 = 1000.;
 
 pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
 pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
-pub const LENGTH: [f32; 4] = [3600., 4100., 4400., 4800.];
+pub const LENGTH: [f32; 4] = [10800., 12300., 13200., 14400.];
 pub fn center(k: usize, s: f32) -> f32 {
     // Straight launch area before the first bend.
-    let u = (s - 95.).max(0.);
+    let u = (s / 3. - 95.).max(0.);
     let t = (u + 40. * ((-u / 40.).exp() - 1.)) * [1., 1.13, 1.21, 1.29][k];
     40. * (t / 116.).sin() + 14. * (t / 54. + k as f32).sin() + 55. * (t / 260.).sin()
 }
@@ -41,6 +50,11 @@ pub struct Input {
     pub missile: bool,
     pub chaff: bool,
 }
+#[derive(Clone, Copy)]
+pub struct Wreck {
+    pub origin: Vec3,
+    pub impact: Option<u64>,
+}
 #[derive(Clone)]
 pub struct Pilot {
     pub p: Vec3,
@@ -54,6 +68,7 @@ pub struct Pilot {
     pub flare: f32,
     pub burn: bool,
     pub slow: f32,
+    pub wreck: Option<Wreck>,
     pub flash: f32,
     pub fire_time: f32,
     pub end: f32,
@@ -77,6 +92,7 @@ impl Pilot {
             flare: 0.,
             burn: false,
             slow: 0.,
+            wreck: None,
             flash: 0.,
             fire_time: 0.,
             end: 0.,
@@ -93,20 +109,80 @@ impl Pilot {
             * Quat::from_rotation_z(self.roll)
     }
     fn hit(&mut self, h: f32, tick: u64, bursts: &mut Vec<Burst>) {
+        if self.wreck.is_some() {
+            return;
+        }
+        self.hull = (self.hull - h).max(0.);
+        if self.hull > 0. {
+            return;
+        }
+        self.wreck = Some(Wreck {
+            origin: self.p,
+            impact: None,
+        });
+        self.burn = false;
+        self.flare = 0.;
         self.flash = 0.24;
-        self.hull -= h;
-        self.slow = self.slow.max(h * 0.013);
-        if self.hull <= 0. {
+        self.fire_time = ENGINE_FIRE;
+        // Break away from the racing line with residual momentum.
+        self.trail.clear();
+        let forward = vec3(self.velocity.x, 0., self.velocity.z).normalize_or(Vec3::NEG_Z);
+        self.velocity = forward * self.speed.clamp(60., 320.) * 0.45;
+        self.velocity.y = -9.;
+        self.speed = self.velocity.length();
+        bursts.push(Burst {
+            tick,
+            kind: Blast::Aircraft,
+            p: self.p,
+            velocity: self.velocity * 0.32,
+        });
+    }
+    pub fn progress(&self) -> f32 {
+        -self.wreck.map_or(self.p, |w| w.origin).z
+    }
+    pub fn grounded(&self) -> bool {
+        self.wreck.is_some_and(|w| w.impact.is_some())
+    }
+    fn tumble(&mut self, k: usize, id: usize, tick: u64, bursts: &mut Vec<Burst>) {
+        let wreck = self.wreck.as_mut().unwrap();
+        self.flash = (self.flash - DT).max(0.);
+        if let Some(at) = wreck.impact {
+            if tick - at >= RESPAWN_TICKS {
+                let s = (-wreck.origin.z).max(0.);
+                // Separate simultaneous returns and clear every pillar.
+                self.p = point(k, s, (id as f32 - 1.5) * 7., 39.);
+                self.velocity = vec3(tangent(k, s), 0., -1.).normalize() * CRUISE;
+                self.speed = CRUISE;
+                self.roll = 0.;
+                self.hull = 100.;
+                self.slow = 0.;
+                self.lock = 0.;
+                self.guard = 0.;
+                self.flash = 0.;
+                self.wreck = None;
+            }
+            return;
+        }
+        self.roll += DT * 12.;
+        self.velocity.y -= 132. * DT;
+        self.velocity.x *= 1. - DT * 1.6;
+        self.velocity.z *= 1. - DT * 1.6;
+        self.p += self.velocity * DT;
+        self.speed = self.velocity.length();
+        self.trail.push_front((self.p, self.rot(), false, false));
+        self.trail.truncate(36);
+        if solid(k, self.p, 1.) {
+            self.p.y = self.p.y.max(1.);
             bursts.push(Burst {
                 tick,
-                kind: Blast::Aircraft,
+                kind: Blast::Crash,
                 p: self.p,
-                velocity: self.velocity * 0.28,
+                velocity: Vec3::ZERO,
             });
-            self.fire_time = ENGINE_FIRE;
-            self.hull = 100.;
-            self.slow = 2.;
-            self.velocity *= 0.2;
+            self.wreck.as_mut().unwrap().impact = Some(tick);
+            self.fire_time = 0.;
+            self.speed = 0.;
+            self.trail.clear();
         }
     }
 }
@@ -172,14 +248,14 @@ pub struct Race {
 pub fn pillar(k: usize, i: i32) -> Vec3 {
     point(
         k,
-        240. * i as f32,
+        PILLAR_GAP * i as f32,
         0. + (i as f32 * 2.4 + k as f32).sin() * 18.,
         0.,
     )
 }
 pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
     let s = -p.z;
-    let i = (s / 240.).round() as i32;
+    let i = (s / PILLAR_GAP).round() as i32;
     let q = pillar(k, i);
     p.y < r
         || p.y > rim(k, s) - r
@@ -188,17 +264,18 @@ pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
 }
 impl Shot {
     fn guide(&mut self, target: &Pilot, dt: f32) {
-        if target.flare > 3.8 || target.end > 0. {
+        if target.flare > 3.8 || target.end > 0. || target.wreck.is_some() {
             self.target = None;
-            self.v.y += 80.;
+            self.v = (self.v + Vec3::Y * 350.).normalize_or(Vec3::Y) * MISSILE_SPEED;
             return;
         }
         // Arcade lead pursuit. Steer towards a short prediction, with limited turn authority.
         let delta = target.p - self.p;
-        let lead = (delta.length() / 205.).min(0.55);
-        let desired = (delta + target.velocity * lead).normalize_or_zero() * 205.;
-        self.v =
-            (self.v + (desired - self.v).clamp_length_max(650. * dt)).normalize_or_zero() * 205.;
+        let lead = (delta.length() / MISSILE_SPEED).min(0.55);
+        let desired = (delta + target.velocity * lead).normalize_or_zero() * MISSILE_SPEED;
+        self.v = (self.v + (desired - self.v).clamp_length_max(MISSILE_SPEED * 3.2 * dt))
+            .normalize_or_zero()
+            * MISSILE_SPEED;
     }
 }
 
@@ -247,6 +324,7 @@ impl Race {
                 let delta = b.p - a.p;
                 *j != i
                     && b.end == 0.
+                    && b.wreck.is_none()
                     && (!missile || b.flare <= 3.8)
                     && delta.length_squared() < 210. * 210.
                     && delta.normalize_or_zero().dot(aim) > if missile { 0.68 } else { 0.965 }
@@ -260,7 +338,7 @@ impl Race {
     }
     pub fn missile_lock(&self, i: usize) -> Option<usize> {
         let a = &self.pilots[i];
-        if a.rockets == 0 || a.lock > 0. || a.end > 0. || self.time < 0. {
+        if a.wreck.is_some() || a.rockets == 0 || a.lock > 0. || a.end > 0. || self.time < 0. {
             return None;
         }
         self.acquire(i, true)
@@ -269,8 +347,8 @@ impl Race {
     pub fn new(k: usize, humans: usize, ships: [usize; 4]) -> Self {
         let n = if humans == 1 { 4 } else { humans };
         let mut drops = vec![];
-        for j in 0..(LENGTH[k] / 120.) as usize {
-            let s = 90. + 120. * j as f32;
+        for j in 0..(LENGTH[k] / 360.) as usize {
+            let s = 270. + 360. * j as f32;
             drops.push(Pickup {
                 p: point(
                     k,
@@ -317,7 +395,7 @@ impl Race {
             .enumerate()
             .filter(|(j, b)| match (a.end > 0., b.end > 0.) {
                 (true, true) => (b.end, *j) < (a.end, i),
-                (false, false) => (b.p.z, *j) < (a.p.z, i),
+                (false, false) => (-b.progress(), *j) < (-a.progress(), i),
                 (_, finished) => finished,
             })
             .count()
@@ -326,7 +404,7 @@ impl Race {
         let Some(a) = self.pilots.get_mut(i) else {
             return;
         };
-        if a.end > 0. || self.time < 0. {
+        if a.wreck.is_some() || a.end > 0. || self.time < 0. {
             return;
         }
         let s = (-a.p.z - 12.).max(0.);
@@ -360,7 +438,7 @@ impl Race {
         for d in &mut self.drops {
             d.delay -= DT
         }
-        let old: Vec<_> = self.pilots.iter().map(|a| a.p).collect();
+        let mut old: Vec<_> = self.pilots.iter().map(|a| a.p).collect();
         // Snapshot before moving anyone so launch sees exactly the HUD's candidate.
         let locks: Vec<_> = (0..old.len()).map(|i| self.missile_lock(i)).collect();
         let mut launches = Vec::new();
@@ -368,19 +446,26 @@ impl Race {
             if a.end > 0. {
                 continue;
             }
+            if a.wreck.is_some() {
+                a.tumble(k, i, self.tick, &mut self.bursts);
+                if a.wreck.is_none() {
+                    old[i] = a.p;
+                }
+                continue;
+            }
             let s = -a.p.z;
 
             let mut u = inputs[i];
             if i >= self.humans {
                 let t = self.time + i as f32 * 3.;
-                let target = center(k, s + 66.) + 14. * (t * 0.74).sin();
-                let desired = (target - a.p.x).atan2(66.);
+                let target = center(k, s + 150.) + 12. * (t * 0.74).sin();
+                let desired = (target - a.p.x).atan2(150.);
                 let heading = a.velocity.x.atan2(-a.velocity.z);
-                u.x = (desired - heading) * 3.4 + a.roll * 0.52;
-                u.y = (14. + 6. * t.sin() - a.p.y) * 0.08;
+                u.x = (desired - heading) * 6.8 + a.roll * 0.32;
+                u.y = (39. + 3. * t.sin() - a.p.y) * 0.08;
                 u.gun = t % 3.2 < 0.34;
                 u.missile = t % 9. < 0.1;
-                u.boost = t % 8. < 1.1;
+                u.boost = t % 8. < 1.1 && (tangent(k, s + 240.) - heading).abs() < 0.16;
                 u.chaff = t % 7. < 0.12;
             }
             if u.missile && a.lock == 0. && a.rockets > 0 {
@@ -424,23 +509,23 @@ impl Race {
             let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
             let right = forward.cross(Vec3::Y);
             a.roll += (-1.2 * u.x.clamp(-1., 1.) - a.roll) * DT * 7.;
-            let drag = 0.0075 * a.velocity.length();
+            const DRAG: f32 = 0.0025;
+            let drag = DRAG * a.velocity.length();
             let thrust = if a.slow > 0. {
-                -46.
+                -110.
             } else if a.burn {
-                150.
+                DRAG * BOOST * BOOST
             } else {
-                63.5
+                DRAG * CRUISE * CRUISE
             };
             let lift = (Vec3::Y * a.roll.cos() - right * a.roll.sin())
-                * (9.81 + 106. * a.roll.abs())
-                * (a.speed / 75.).clamp(0., 1.);
+                * (9.81 + 0.93 * a.speed * a.roll.abs());
             let gravity = -9.81 * Vec3::Y;
             // Vertical thrust trim keeps neutral flight level even while banking.
             // Ease out of climbs before the upper bound. A falling rim can also
             // push us down, but never changes heading or steers around a bend.
             let clearance = rim(k, s) - a.p.y - 5.;
-            let climb = (u.y.clamp(-1., 1.) * 34.).min(clearance * 2.8);
+            let climb = (u.y.clamp(-1., 1.) * 48.).min(clearance * 2.8);
             let trim = 9.81 - lift.y + 2.9 * (climb - a.velocity.y);
             let accel = forward * thrust - a.velocity * drag + lift + gravity + Vec3::Y * trim;
             a.velocity += accel * DT;
@@ -459,13 +544,19 @@ impl Race {
                 a.p.z = 34.;
                 a.velocity.z = -a.velocity.z.abs();
                 a.hit(12., self.tick, &mut self.bursts);
+                if a.wreck.is_some() {
+                    continue;
+                }
             }
             let rot = a.rot();
             // Substeps bound displacement even at maximum boost. Probe both wings.
-            if [-3.5, 0., 3.5]
-                .iter()
-                .any(|x| solid(k, a.p + rot * Vec3::X * *x, 1.2))
-            {
+            let steps = (old[i].distance(a.p) / 1.5).ceil().max(1.) as usize;
+            if (1..=steps).any(|j| {
+                let p = old[i].lerp(a.p, j as f32 / steps as f32);
+                [-3.5, 0., 3.5]
+                    .iter()
+                    .any(|x| solid(k, p + rot * Vec3::X * *x, 1.2))
+            }) {
                 if a.guard == 0. {
                     if a.hull > 36. {
                         self.bursts.push(Burst {
@@ -476,6 +567,10 @@ impl Race {
                         });
                     }
                     a.hit(36., self.tick, &mut self.bursts);
+                    if a.wreck.is_some() {
+                        continue;
+                    }
+                    a.flash = 0.24;
                     a.speed = 22.;
                     a.guard = 1.;
                     a.slow = 0.9;
@@ -485,7 +580,7 @@ impl Race {
                 let w = width(k, z) - 6.;
                 a.p.x = a.p.x.clamp(c - w, c + w);
                 a.p.y = a.p.y.clamp(5., max_alt);
-                let q = pillar(k, (z / 240.).round() as i32);
+                let q = pillar(k, (z / PILLAR_GAP).round() as i32);
                 if z > 100. && (a.p - q).xz().length() < 12. && a.p.y < 37. {
                     a.p.x = q.x + if a.p.x < q.x { -13. } else { 13. };
                 }
@@ -528,7 +623,12 @@ impl Race {
             let a = &mut tail[0];
             for b in others {
                 let delta = a.p - b.p;
-                if a.end > 0. || b.end > 0. || delta.length_squared() > 25. {
+                if a.wreck.is_some()
+                    || b.wreck.is_some()
+                    || a.end > 0.
+                    || b.end > 0.
+                    || delta.length_squared() > 25.
+                {
                     continue;
                 }
                 let n = delta.normalize_or(Vec3::X);
@@ -562,7 +662,7 @@ impl Race {
                 missile,
                 p: origin + aim * 3.,
                 target: if missile { target } else { None },
-                v: dir * if missile { 205. } else { BULLET_SPEED },
+                v: dir * if missile { MISSILE_SPEED } else { BULLET_SPEED },
             });
         }
         while self
@@ -588,7 +688,7 @@ impl Race {
                 .pilots
                 .iter()
                 .enumerate()
-                .filter(|(i, a)| *i != b.owner && a.end == 0.)
+                .filter(|(i, a)| *i != b.owner && a.end == 0. && a.wreck.is_none())
                 .filter_map(|(i, a)| {
                     let start = a.p.lerp(old[i], dt / DT);
                     contact(b.p - start, travel - (a.p - start)).map(|t| (t, i))
@@ -608,30 +708,29 @@ impl Race {
                 self.impacts.push((b.start, b.p + ray * wall.unwrap_or(1.)));
             }
             let expired = age >= MOTOR + 2 * CLOCK;
-            if b.missile && (wall.is_some() || hit.is_some() || expired) {
-                let target = hit.filter(|_| wall.is_none()).map(|(_, i)| &self.pilots[i]);
-                // Depletion replaces the smaller missile burst, keeping one flash per hit.
-                if target.is_none_or(|a| a.hull > MISSILE_DAMAGE) {
-                    let velocity = if wall.is_some() {
+            // Direct hits trigger the aircraft burst instead of two overlapping flashes.
+            if b.missile && (wall.is_some() || (hit.is_none() && expired)) {
+                self.bursts.push(Burst {
+                    tick: self.tick,
+                    kind: Blast::Missile,
+                    p: b.p + ray * wall.unwrap_or(1.),
+                    velocity: if wall.is_some() {
                         Vec3::ZERO
                     } else {
-                        target.map_or(b.v * 0.12, |a| a.velocity * 0.46)
-                    };
-                    self.bursts.push(Burst {
-                        tick: self.tick,
-                        kind: Blast::Missile,
-                        p: b.p + ray * wall.unwrap_or(1.),
-                        velocity,
-                    });
-                }
+                        b.v * 0.12
+                    },
+                });
             }
             if wall.is_some() {
                 return false;
             }
             if let Some((_, i)) = hit {
-                // Keep sustained damage near the old 10 Hz cannon.
                 self.pilots[i].hit(
-                    if b.missile { MISSILE_DAMAGE } else { 2. },
+                    if b.missile {
+                        MISSILE_DAMAGE
+                    } else {
+                        GUN_DAMAGE
+                    },
                     self.tick,
                     &mut self.bursts,
                 );
@@ -706,9 +805,9 @@ mod tests {
         r.tick = 479;
         r.step([Input::default(); 4]);
         assert_eq!(r.shots[0].target, None);
-        assert!((r.shots[0].v.length() - 205.).abs() < 0.01);
+        assert!((r.shots[0].v.length() - MISSILE_SPEED).abs() < 0.01);
         r.step([Input::default(); 4]);
-        assert!(r.shots[0].v.length() < 205. && r.shots[0].v.y < 0.);
+        assert!(r.shots[0].v.length() < MISSILE_SPEED && r.shots[0].v.y < 0.);
         r.pilots[0].lock = 0.;
         r.pilots[1].flare = 4.;
         assert_eq!(r.missile_lock(0), None);
@@ -866,22 +965,111 @@ mod tests {
         assert!(r.pilots[0].p.x > x + 0.4);
     }
     #[test]
-    fn missile_slows_and_pickups_restock() {
+    fn pickups_restock() {
         let mut r = Race::new(0, 2, [0; 4]);
         r.time = 1.;
-        r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 35.;
-        let mut u = [Input::default(); 4];
-        u[0].missile = true;
-        for _ in 0..30 {
-            r.step(u);
-        }
-        assert!(r.pilots[1].slow > 0. && r.pilots[1].hull < 100.);
-        assert_eq!(r.bursts[0].kind, Blast::Missile);
+        r.pilots[0].rockets = 0;
+        r.pilots[1].hull = 30.;
         r.drops[0].p = r.pilots[0].p;
         r.drops[1].p = r.pilots[1].p;
         r.step([Input::default(); 4]);
         assert_eq!(r.pilots[0].rockets, 4);
         assert_eq!(r.pilots[1].hull, 100.);
+    }
+    #[test]
+    fn flight_speeds() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        r.pilots[1].end = 1.;
+        for (boost, steps, expected) in [(false, 1000, 1000. / 3.6), (true, 387, 686.)] {
+            for _ in 0..steps {
+                // Keep the test in clear air to isolate level-flight equilibrium.
+                r.pilots[0].p = vec3(0., 20., 0.);
+                r.step(
+                    [Input {
+                        boost,
+                        ..Default::default()
+                    }; 4],
+                );
+            }
+            assert!((r.pilots[0].speed - expected).abs() < 0.15);
+        }
+    }
+    #[test]
+    fn tenth_round_disables_flight() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 55.;
+        for a in &mut r.pilots {
+            a.speed = CRUISE;
+            a.velocity = Vec3::NEG_Z * CRUISE;
+        }
+        let mut u = [Input::default(); 4];
+        u[0].gun = true;
+        let mut hits = 0;
+        for _ in 0..60 {
+            r.step(u);
+            let a = &r.pilots[1];
+            if a.wreck.is_some() {
+                break;
+            }
+            hits = ((100. - a.hull) / 10.) as i32;
+            assert!((a.speed - CRUISE).abs() < 0.01 && a.slow == 0. && a.flash == 0.);
+            assert!(r.bursts.is_empty());
+        }
+        assert_eq!(hits, 9);
+        assert!(r.pilots[1].wreck.is_some());
+        assert_eq!(r.pilots[1].hull, 0.);
+    }
+    #[test]
+    fn missile_kill_spin_impact_and_return() {
+        for k in 0..4 {
+            let mut r = Race::new(k, 2, [0; 4]);
+            r.time = 0.;
+            r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 70.;
+            let mut u = [Input::default(); 4];
+            u[0].missile = true;
+            r.step(u);
+            assert!((r.shots[0].v.length() - 857.5).abs() < 0.01);
+            u[0].missile = false;
+            for _ in 0..20 {
+                if r.pilots[1].wreck.is_some() {
+                    break;
+                }
+                r.step(u);
+            }
+            assert!(r.pilots[1].wreck.is_some());
+            assert!(r.missile_lock(1).is_none());
+            r.pilots[0].end = 1.;
+            let lost = r.pilots[1].progress();
+            u[1] = Input {
+                x: 1.,
+                y: 1.,
+                boost: true,
+                chaff: true,
+                gun: true,
+                missile: true,
+            };
+            r.recover(1);
+            for _ in 0..120 {
+                if r.pilots[1].grounded() {
+                    break;
+                }
+                r.step(u);
+                assert_eq!(r.pilots[1].progress(), lost);
+            }
+            assert!(r.pilots[1].grounded() && r.pilots[1].roll > 3.);
+            for _ in 0..119 {
+                r.step(u);
+                assert!(r.pilots[1].grounded());
+            }
+            r.step(u);
+            let a = &r.pilots[1];
+            assert!(a.wreck.is_none() && a.hull == 100. && a.speed == CRUISE);
+            assert!(a.ammo == 80 && a.rockets == 4 && a.flare == 0. && !a.burn);
+            assert!(a.trail.is_empty() && !solid(k, a.p, 4.));
+            assert_eq!(a.progress(), lost);
+        }
     }
     #[test]
     fn countermeasures() {

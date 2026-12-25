@@ -145,11 +145,20 @@ impl Gfx {
             return;
         }
         self.label(
-            vec2(w - 87., 34.),
+            vec2(w - 104., 34.),
             20.,
-            &format!("{:.0} M/S", a.speed),
+            &format!("{:.0} KM/H", a.speed * 3.6),
             GREEN,
         );
+        if let Some(wreck) = a.wreck {
+            let msg = if let Some(at) = wreck.impact {
+                format!("RESPAWN  {:.1}", 1. - (r.tick - at) as f32 * DT)
+            } else {
+                "CONTROL LOST".into()
+            };
+            self.label(vec2(mid, 35.), 23., &msg, WARN);
+            return;
+        }
         if r.time >= 0. {
             if let Some(j) = r.missile_lock(i) {
                 self.lock_square(camera, r.pilots[j].p);

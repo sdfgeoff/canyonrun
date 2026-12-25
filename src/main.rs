@@ -201,25 +201,27 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         game.draw(g, w, h);
         save(g, name);
     };
-    for (name, hull) in [("impact", 100.), ("aircraft", 30.)] {
+    for (name, missile) in [("gun", false), ("aircraft", true)] {
         let mut demo = Game::new();
         demo.n = 2;
         demo.start();
         demo.race.time = 1.;
-        demo.race.pilots[1].p = demo.race.pilots[0].p + glam::vec3(9., 4., -51.);
-        demo.race.pilots[1].hull = hull;
+        demo.race.pilots[1].p = demo.race.pilots[0].p + glam::vec3(0., 0., -95.);
+
         for a in &mut demo.race.pilots {
-            a.velocity = glam::Vec3::NEG_Z * 80.;
-            a.speed = 80.;
+            a.velocity = glam::Vec3::NEG_Z * sim::CRUISE;
+            a.speed = sim::CRUISE;
         }
         let mut u = [Input::default(); 4];
-        u[0].missile = true;
-        for _ in 0..155 {
+        u[0].missile = missile;
+        u[0].gun = !missile;
+        for _ in 0..224 {
             demo.race.step(u);
             u[0].missile = false;
             if let Some(b) = demo.race.bursts.first() {
+                u[0].gun = false;
                 let age = demo.race.tick - b.tick;
-                if [6, 24, 56, 99].contains(&age) {
+                if [6, 24, 56, 99, 180].contains(&age) {
                     snap(&demo, g, &format!("{name}-{age}"));
                 }
             }
@@ -265,7 +267,7 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
     snap(&game, g, "hangar");
     game.k = 1;
     game.start();
-    for _ in 0..535 {
+    for _ in 0..445 {
         game.race.step(
             [Input {
                 boost: true,

@@ -253,8 +253,8 @@ impl Gfx {
                     }
                 }
             }
-            if i > 0 && i % 20 == 0 && dist < LENGTH[k] - 40. {
-                let p = pillar(k, i / 20);
+            if i > 0 && i % PILLAR_STEPS == 0 && dist < LENGTH[k] - 40. {
+                let p = pillar(k, i / PILLAR_STEPS);
                 for l in 0..9 {
                     let a = l as f32 * std::f32::consts::TAU / 9.;
                     let b = a + std::f32::consts::TAU / 9.;
@@ -340,7 +340,11 @@ impl Gfx {
         self.terrain(k, s, a.velocity.z > 0.);
         let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
         let aspect = self.size.x / self.size.y;
-        let pitch = (a.velocity.y / a.speed.max(52.)).clamp(-0.45, 0.45);
+        let pitch = if a.wreck.is_some() {
+            0.
+        } else {
+            (a.velocity.y / a.speed.max(52.)).clamp(-0.45, 0.45)
+        };
         let mut eye =
             a.p - forward * (13. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * (4.7 - 7.8 * pitch);
         eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
@@ -363,11 +367,20 @@ impl Gfx {
             }
         }
         for (i, b) in r.pilots.iter().enumerate() {
-            if b.p.distance(eye) > 480. || b.end > 0. && i != id {
+            if b.grounded() || b.p.distance(eye) > 480. || b.end > 0. && i != id {
                 continue;
             }
             let q = b.rot();
             self.model(b.ship, b.p, q, 1.);
+            if b.wreck.is_some() {
+                let socket = vec3(
+                    [0.56, 0.53, 0.69, 1.03][b.ship],
+                    if b.ship == 2 { 0.36 } else { 0. },
+                    3.25,
+                );
+                self.engine_fire(b, socket, r.time, i == id);
+                continue;
+            }
             let tint = |on| {
                 if on {
                     vec3(1., 0.21, 0.018)
