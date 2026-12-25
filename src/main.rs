@@ -407,6 +407,11 @@ fn main() {
         }
         assert_eq!(game.page, Page::Fly);
         assert_eq!(game.n, 4);
+        if let Ok(k) = std::env::var("CANYON_COURSE") {
+            game.k = k.parse().unwrap();
+            assert!(game.k < 4);
+            game.start();
+        }
         game.race.time = 0.;
     }
     el.set_control_flow(ControlFlow::Poll);

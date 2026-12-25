@@ -280,3 +280,85 @@ impl Gfx {
         }
     }
 }
+
+impl Gfx {
+    // Fractured ice tongues retreat outwards at the snow line. A shared back
+    // wall closes the deep slots between adjacent tilted faces.
+    pub fn glacier(&mut self, i: i32, side: f32) {
+        let s = i as f32 * 12.;
+        let key = i * 31 + side as i32 * 753;
+        let high = (0.72 + rand(i.div_euclid(5) + side as i32 * 11) * 0.52) * rim(1, s);
+        let at = |s: f32, x: f32, y: f32| point(1, s, side * (width(1, s) + x), y);
+        let lo = at(s, 14., -2.);
+        let hi = at(s + 12., 14., -2.);
+        self.face(
+            [lo, hi, hi + Vec3::Y * high, lo + Vec3::Y * high],
+            rgb(0x164667),
+            -0.13,
+            0.,
+        );
+        for j in 0..3 {
+            let seed = key + j * 199;
+            let rear = j == 2;
+            let t = s + 6. * j as f32;
+            let h = high * (0.54 + 0.54 * rand(seed)) * if rear { 1.51 } else { 1. };
+            let d = if rear { 10. } else { 4.2 };
+            let lean = (rand(seed + 1) - 0.53) * h * 0.39;
+            let center = at(t, d + if rear { 14. } else { 0. }, 0.);
+            let tint = rgb(0x4eabdb) * (0.41 + rand(seed + 5) * 0.49);
+            let mut last = [Vec3::ZERO; 5];
+            for (level, (width, y)) in [(1., -0.05), (0.94, 0.54), (0.77, 0.96), (0.63, 1.)]
+                .into_iter()
+                .enumerate()
+            {
+                let ring = std::array::from_fn(|l| {
+                    let a = l as f32 * 1.256637 + rand(seed + 2);
+                    let offset = (rand(seed + l as i32) * 0.29 - 0.145) * y;
+                    center
+                        + vec3(
+                            side * (d * width * a.cos() + y * y * 9.),
+                            h * (y + offset),
+                            lean * y + d * width * a.sin(),
+                        )
+                });
+                let c = if level == 3 { Vec3::splat(0.86) } else { tint };
+                if level > 0 {
+                    for l in 0..5 {
+                        let b = (l + 1) % 5;
+                        self.face([last[l], last[b], ring[b], ring[l]], c, -0.13, 0.);
+                    }
+                }
+                last = ring;
+            }
+            for l in 1..4 {
+                self.face(
+                    [last[0], last[l], last[l + 1], last[0]],
+                    Vec3::ONE,
+                    -0.13,
+                    0.,
+                );
+            }
+        }
+        for j in 0..4 {
+            let seed = key + j * 133;
+            let bank = banks(1, 2 * i)[(side > 0.) as usize];
+            let radius = 0.51 + rand(seed).powi(2) * 4.61;
+            let p = bank
+                + vec3(
+                    -side * rand(seed + 2) * 22.,
+                    0.03 + radius * 0.055,
+                    rand(seed + 3) * 11.,
+                );
+            let v = |x: i32| {
+                let angle = (x % 7) as f32 * std::f32::consts::TAU / 7.;
+                p + vec3(angle.cos(), 0., angle.sin()) * (0.54 + rand(seed + x % 7) * 0.47) * radius
+            };
+            for l in 0..7 {
+                let a = v(l);
+                let b = v(l + 1);
+                self.face([a, b, p, p], Vec3::splat(0.82), -0.18, 0.);
+                self.face([a, b, b - Vec3::Y, a - Vec3::Y], rgb(0x5198bc), -0.18, 0.);
+            }
+        }
+    }
+}

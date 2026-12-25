@@ -339,7 +339,20 @@ void main() {
     float det = dot(dx, a);
     n = normalize(n - sign(det) * .14 * (dFdx(h) * a + dFdy(h) * b) /
                           max(abs(det), .00001));
-    if (biome == 3) {
+    if (biome == 1) {
+      vec2 sheet = vec2(P.z + P.x * .57, P.y * .29 + P.z * .03);
+      vec2 uv = sheet * .22 + noise(sheet * .2) * .27;
+      float splits = joint(uv);
+      float bubble = noise(uv * 5.) * .27 + .58 * grain.r;
+      float frost =
+          smoothstep(.34, .89,
+                     n.y * .59 + .5 * bubble + noise(P.xz * .17) * .41 +
+                         .41 * max(0., C.r - .35));
+      base = C * vec3(.25, .87, 1.) * (.27 + bubble) *
+             (.5 + .5 * smoothstep(.01, .115, splits));
+      base += vec3(.24, .43, .48) * exp(-splits * 55.);
+      base = mix(base, vec3(.82, .93, .99) * (.62 + grain.r * .42), frost);
+    } else if (biome == 3) {
       vec2 cut = vec2(P.x + P.z, P.y * .38);
       float grain = noise(cut * .97) + .48 * noise(cut * 3.4);
       base = C * (.17 + .39 * grain + .24 * h);
@@ -375,7 +388,7 @@ void main() {
       base =
           mix(base, vec3(.044, .127, .017) * (.16 + h + grain.r) * .64, moss);
     }
-    rough = .89;
+    rough = biome == 1 ? .31 : .89;
   }
   vec3 skyLight =
       mix(vec3(.075, .048, .03), dome[biome], clamp(.48 + .52 * n.y, 0., 1.));
@@ -386,6 +399,10 @@ void main() {
              shade(n, v, sun, base, metal, rough) * sunlight[biome] * vis;
   if (M.x < -.4 && M.x > -.5)
     rgb += base * (.064 + .21 * vis) * vec3(.81, 1., .49);
+  if (biome == 1 && M.x < 0. && M.x > -.5) {
+    rgb += vec3(.003, .065, .12) * smoothstep(.0, .7, base.b - base.r);
+    rgb += vec3(.22, .56, .69) * pow(1. - max(0., dot(n, v)), 4.) * .27;
+  }
   if (biome == 3 && M.x >= -.5)
     rgb += base * vec3(1., .12, .018) * exp(-max(0., P.y) * .084) *
            (.7 - .5 * n.y);

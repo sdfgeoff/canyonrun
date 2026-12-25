@@ -6,13 +6,18 @@ layout(location = 3) in vec2 material;
 layout(location = 4) in vec3 local;
 out vec3 Q;
 uniform mat4 vp;
+uniform float time;
 out vec3 P, N, C;
 out vec2 M;
 void main() {
   Q = local;
   P = pos;
+  if (abs(material.x + .18) < .001) {
+    P.xz += vec2(sin(time * .4), cos(time * .31)) * .68;
+    P.y += sin(time * 1.7 + P.x * .084 + P.z * .05) * .045;
+  }
   N = normal;
   C = albedo;
   M = material;
-  gl_Position = vp * vec4(pos, 1.);
+  gl_Position = vp * vec4(P, 1.);
 }

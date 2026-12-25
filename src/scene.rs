@@ -76,6 +76,8 @@ impl Gfx {
                     if i.rem_euclid(17) == if side < 0. { 13 } else { 6 } {
                         self.overflow(i, side);
                     }
+                } else if k == 1 {
+                    self.glacier(i, side);
                 } else {
                     self.cliff(k, i, side);
                 }
