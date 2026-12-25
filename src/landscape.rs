@@ -222,10 +222,15 @@ impl Gfx {
         let key = i * 31 + side as i32 * 753;
         let high = (0.72 + rand(i.div_euclid(5) + side as i32 * 11) * 0.52) * rim(1, s);
         let at = |s: f32, x: f32, y: f32| point(1, s, side * (width(1, s) + x), y);
-        let lo = at(s, 14., -2.);
-        let hi = at(s + 12., 14., -2.);
+        let lo = at(s, 23., -2.);
+        let hi = at(s + 12., 23., -2.);
         self.face(
-            [lo, hi, hi + Vec3::Y * high, lo + Vec3::Y * high],
+            [
+                lo,
+                hi,
+                hi + Vec3::Y * rim(1, s + 12.) * 0.62,
+                lo + Vec3::Y * rim(1, s) * 0.62,
+            ],
             rgb(0x164667),
             -0.13,
             0.,
@@ -233,37 +238,50 @@ impl Gfx {
         for j in 0..3 {
             let seed = key + j * 199;
             let rear = j == 2;
-            let t = s + 6. * j as f32;
-            let h = high * (0.54 + 0.54 * rand(seed)) * if rear { 1.51 } else { 1. };
-            let d = if rear { 10. } else { 4.2 };
-            let lean = (rand(seed + 1) - 0.53) * h * 0.39;
-            let center = at(t, d + if rear { 14. } else { 0. }, 0.);
+            let t = s + 6. * j as f32 + rand(seed + 29) * 3.;
+            let h = high * (0.38 + 0.68 * rand(seed)) * if rear { 1.51 } else { 1. };
+            let d = if rear {
+                13.
+            } else {
+                4.8 + 4.1 * rand(seed + 18)
+            };
+            let lean = (rand(seed + 1) - 0.53) * h * 0.25;
+            let center = at(t, d + if rear { 11. } else { 0.7 }, 0.);
             let tint = rgb(0x4eabdb) * (0.41 + rand(seed + 5) * 0.49);
-            let mut last = [Vec3::ZERO; 5];
-            for (level, (width, y)) in [(1., -0.05), (0.94, 0.54), (0.77, 0.96), (0.63, 1.)]
-                .into_iter()
-                .enumerate()
+            let mut last = [Vec3::ZERO; 8];
+            for (level, (width, y)) in [
+                (1., -0.05),
+                (0.91, 0.32),
+                (1., 0.56),
+                (0.83, 0.88),
+                (0.68, 0.96),
+                (0.39, 1.),
+            ]
+            .into_iter()
+            .enumerate()
             {
                 let ring = std::array::from_fn(|l| {
-                    let a = l as f32 * 1.256637 + rand(seed + 2);
-                    let offset = (rand(seed + l as i32) * 0.29 - 0.145) * y;
+                    let a = l as f32 * std::f32::consts::FRAC_PI_4 + rand(seed + 2);
+                    let offset = (rand(seed + l as i32) * 0.16 - 0.08) * y;
+                    let width =
+                        width * (0.82 + 0.36 * rand(seed + l as i32 * 239 + level as i32 * 751));
                     center
                         + vec3(
-                            side * (d * width * a.cos() + y * y * 9.),
+                            side * (d * width * a.cos() + y * y * 6.),
                             h * (y + offset),
                             lean * y + d * width * a.sin(),
                         )
                 });
-                let c = if level == 3 { Vec3::splat(0.86) } else { tint };
+                let c = if level >= 4 { Vec3::splat(0.86) } else { tint };
                 if level > 0 {
-                    for l in 0..5 {
-                        let b = (l + 1) % 5;
+                    for l in 0..8 {
+                        let b = (l + 1) % 8;
                         self.face([last[l], last[b], ring[b], ring[l]], c, -0.13, 0.);
                     }
                 }
                 last = ring;
             }
-            for l in 1..4 {
+            for l in 1..7 {
                 self.face(
                     [last[0], last[l], last[l + 1], last[0]],
                     Vec3::ONE,

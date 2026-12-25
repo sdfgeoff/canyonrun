@@ -76,30 +76,32 @@ pub trait Shore {
     }
     fn boulder(&mut self, p: Vec3, r: f32, c: Vec3, key: i32) {
         let h = r * (0.56 + rand(key + 11) * 0.54);
-        let mut last = [Vec3::ZERO; 5];
-        for (l, (w, y)) in [(1., -0.32), (0.94, 0.5), (0.56, 0.91)]
+        let sides = if r > 3. { 9 } else { 5 };
+        let mut last = [Vec3::ZERO; 9];
+        for (l, (w, y)) in [(1., -0.32), (0.94, 0.5), (0.43, 0.91)]
             .into_iter()
             .enumerate()
         {
-            let ring = std::array::from_fn(|j| {
+            let mut ring = [Vec3::ZERO; 9];
+            for (j, vertex) in ring.iter_mut().enumerate().take(sides) {
                 let seed = key + j as i32;
-                let a = j as f32 * 1.256637 + rand(key) * 6.;
-                let d = r * w * (0.72 + 0.59 * rand(seed));
-                p + vec3(
+                let a = j as f32 * std::f32::consts::TAU / sides as f32 + rand(key) * 6.;
+                let d = r * w * (0.79 + 0.38 * rand(seed) + 0.12 * rand(seed + l as i32 * 37));
+                *vertex = p + vec3(
                     d * a.cos() + 0.26 * r * y,
                     h * (y + rand(seed + 81) * 0.18),
                     d * a.sin() * 0.82,
                 )
-            });
+            }
             if l > 0 {
-                for j in 0..5 {
-                    let b = (j + 1) % 5;
+                for j in 0..sides {
+                    let b = (j + 1) % sides;
                     self.ground_face([last[j], last[b], ring[b], ring[j]], c, -0.16, 0.);
                 }
             }
             last = ring;
         }
-        for j in 1..4 {
+        for j in 1..sides - 1 {
             self.ground_face([last[0], last[j], last[j + 1], last[0]], c, -0.16, 0.);
         }
     }

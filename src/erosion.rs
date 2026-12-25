@@ -73,7 +73,7 @@ fn midpoint(a: Vertex, b: Vertex, mountain: bool) -> Vertex {
     v
 }
 
-pub fn fracture(mesh: &mut Vec<f32>, horizon: usize) {
+pub fn fracture(mesh: &mut Vec<f32>, horizon: usize, glacier: bool) {
     let mut out = Vec::with_capacity(mesh.len() * 2);
     for (i, tri) in mesh.chunks_exact(42).enumerate() {
         // Leave the collision triangles of the banks and boulders intact.
@@ -87,7 +87,13 @@ pub fn fracture(mesh: &mut Vec<f32>, horizon: usize) {
         if p[0] == p[2] || p[1] == p[2] || p[0] == p[1] {
             continue;
         }
-        let limit = if mountain { 24. } else { 4.5 };
+        let limit = if mountain {
+            58.
+        } else if glacier && tri[9] == -0.13 {
+            28.
+        } else {
+            6.
+        };
         let edges = [0, 1, 2].map(|j| p[j].distance_squared(p[(j + 1) % 3]) > limit * limit);
         let count = edges.iter().filter(|&&b| b).count();
         if count == 0 {
@@ -121,4 +127,53 @@ pub fn fracture(mesh: &mut Vec<f32>, horizon: usize) {
         }
     }
     *mesh = out;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn corner(p: Vec3) -> Vertex {
+        let mut v = [0.; 14];
+        v[..3].copy_from_slice(&p.to_array());
+        v[5] = 1.;
+        v[9] = -0.1;
+        v
+    }
+    #[test]
+    fn adjacent_strips_share_displaced_edges_with_opposite_winding() {
+        let a = corner(vec3(17., 10., -96.));
+        let b = corner(vec3(17., 26., -96.));
+        let m = midpoint(a, b, false);
+        for points in [
+            [a, b, corner(vec3(17., 16., -84.))],
+            [b, a, corner(vec3(17., 10., -98.))],
+        ] {
+            let mut mesh = bytemuck::cast_slice(&points).to_vec();
+            fracture(&mut mesh, 42, false);
+            assert!(mesh.chunks_exact(14).any(|v| v == m));
+        }
+    }
+    #[test]
+    fn shading_preserves_ground_collision_and_skips_water() {
+        for material in [-0.16, -0.23, -1.] {
+            let mut tri = [
+                corner(Vec3::ZERO),
+                corner(Vec3::X * 20.),
+                corner(Vec3::Z * 20.),
+            ];
+            for v in &mut tri {
+                v[9] = material;
+            }
+            let mut mesh = bytemuck::cast_slice(&tri).to_vec();
+            shade(&mut mesh);
+            fracture(&mut mesh, 42, false);
+            assert_eq!(mesh.len(), 42);
+            for (original, v) in tri.iter().zip(mesh.chunks_exact(14)) {
+                assert_eq!(original[..3], v[..3]);
+                if material == -1. {
+                    assert_eq!(original, v);
+                }
+            }
+        }
+    }
 }
