@@ -70,7 +70,7 @@ impl Gfx {
     pub fn station(&mut self, k: usize, i: i32, step: i32) {
         let stone = crate::landscape::stone(k);
         let dist = i as f32 * 12.;
-        let pt = |x, y, z| point(k, dist + z, x, y);
+
         self.channel(k, i, step);
         if i >= 0 && step < 52 {
             if k == 0 && i % 40 == 18 {
@@ -103,34 +103,7 @@ impl Gfx {
                 self.plant(k, i, side);
             }
             if i % 8 == 0 {
-                let x = (width(k, dist) - 2.) * side;
-                for y in [15., 19.] {
-                    self.line(
-                        pt(x, y, 0.),
-                        pt(x + side * 12., y, 0.),
-                        0.22,
-                        rgb(0x2f302d),
-                        0.,
-                    );
-                }
-                let sign = |u: f32, y: f32| pt(x + u, y + 17., 0.);
-                self.face(
-                    [sign(-4., -3.), sign(4., -3.), sign(4., 3.), sign(-4., 3.)],
-                    rgb(0x0b1016),
-                    0.,
-                    0.,
-                );
-                for a in [-1.6, 1.6] {
-                    for b in [-1., 1.] {
-                        self.line(
-                            sign(a + side, 2.3 * b) + Vec3::Z * 0.2,
-                            sign(a - side, 0.) + Vec3::Z * 0.2,
-                            0.46,
-                            rgb(0xffa000),
-                            1.6,
-                        );
-                    }
-                }
+                self.marker(k, dist, side);
             }
         }
         if i > 0 && i % PILLAR_STEPS == 0 && dist < LENGTH[k] - 40. {

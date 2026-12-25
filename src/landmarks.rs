@@ -362,3 +362,62 @@ impl Gfx {
         }
     }
 }
+
+impl Gfx {
+    pub fn marker(&mut self, k: usize, s: f32, side: f32) {
+        let steel = rgb(0x384147);
+        let centre = point(k, s, side * (width(k, s) - 1.6), 18.);
+        let local = |x, y, z| centre + vec3(x * side, y, z + x * 0.28);
+        for y in [-2.5, 2.5] {
+            self.line(local(-4.5, y, -0.58), local(13., y, -0.58), 0.32, steel, 0.);
+            self.line(
+                local(2., y, -0.58),
+                local(10., y * 2.6, -0.58),
+                0.24,
+                steel,
+                0.,
+            );
+        }
+        let corners = [(-5., -3.5), (5., -3.5), (5., 3.5), (-5., 3.5)];
+        self.face(
+            corners.map(|(x, y)| local(x, y, 0.)),
+            rgb(0x0a1014),
+            0.79,
+            0.,
+        );
+        self.face(corners.map(|(x, y)| local(x, y, -0.54)), steel, 0.79, 0.);
+        for j in 0..4 {
+            let (x, y) = corners[j];
+            let (u, v) = corners[(j + 1) % 4];
+            self.face(
+                [
+                    local(x, y, 0.),
+                    local(u, v, 0.),
+                    local(u, v, -0.54),
+                    local(x, y, -0.54),
+                ],
+                steel,
+                0.79,
+                0.,
+            );
+            self.line(local(x, y, 0.), local(u, v, 0.), 0.12, rgb(0x827c6a), 0.);
+            let bolt = local(x * 0.92, y * 0.87, 0.02);
+            self.line(bolt, bolt + Vec3::Z * 0.11, 0.16, rgb(0xa0a199), 0.);
+        }
+        for x in [-3.97, -1.08, 1.81] {
+            for sign in [-1., 1.] {
+                self.face(
+                    [
+                        local(x, 0., 0.05),
+                        local(x + 1.55, 0., 0.05),
+                        local(x + 3.55, sign * 2.72, 0.05),
+                        local(x + 2., sign * 2.72, 0.05),
+                    ],
+                    rgb(0xff9003),
+                    0.,
+                    0.84,
+                );
+            }
+        }
+    }
+}

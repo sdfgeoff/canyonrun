@@ -2,6 +2,7 @@ use glam::*;
 use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
 pub struct Gfx {
+    post: crate::post::Post,
     pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
     pub gl: Context,
@@ -108,6 +109,7 @@ impl Gfx {
         .into();
         Self {
             cache: Default::default(),
+            post: crate::post::Post::new(&gl),
             effects: crate::effects::Effects::new(&gl, &models),
             light: crate::lighting::Lighting::new(&gl),
             gl,
@@ -217,7 +219,8 @@ impl Gfx {
                 time,
             };
             self.light.passes(g, self.world, eye, look, p * v, &batch);
-            g.viewport(x, y, w, h);
+            let view = self.post.begin(g, w, h);
+            g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
             batch.draw(g, false);
             if !self.plume.is_empty() {
                 let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
@@ -229,6 +232,7 @@ impl Gfx {
                 self.plume.clear();
             }
             self.draw_clouds(eye, look, p * v);
+            self.post.finish(&self.gl, view, self.rect);
         }
         self.mesh.clear();
         self.lamps.clear();

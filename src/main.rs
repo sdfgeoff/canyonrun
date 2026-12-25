@@ -7,6 +7,7 @@ mod hud;
 mod landmarks;
 mod landscape;
 mod lighting;
+mod post;
 mod render;
 mod scene;
 mod sim;
