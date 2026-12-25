@@ -2,6 +2,7 @@ mod audio;
 mod effects;
 mod game;
 mod hud;
+mod landmarks;
 mod landscape;
 mod lighting;
 mod render;

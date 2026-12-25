@@ -1,0 +1,208 @@
+// Course landmarks use the same world-space stone materials as the slopes.
+use crate::{
+    render::Gfx,
+    scene::{rand, rgb},
+    sim::*,
+};
+use glam::*;
+
+impl Gfx {
+    pub fn rock_bridge(&mut self, s: f32) {
+        let key = s as i32 * 19;
+        let sandstone = rgb(0xcc421d);
+        let mut last = [Vec3::ZERO; 10];
+        // Trace a closed, chipped cross-section over a low catenary.
+        // The underside stays above the flight ceiling across the span.
+        for j in 0..=48 {
+            let u = j as f32 / 24. - 1.;
+            let arch = (1. - u.abs().powf(2.4)).max(0.).sqrt();
+            let phase = rand(key) * 6.;
+            let drift = (u * 3.5 + phase).sin() * 4. + u * 5.;
+            let thickness =
+                8. + (1. - arch) * 23. + rand(key + j) * 1.3 + (u * 7. + phase).sin() * 1.6;
+            let depth = 6. + (1. - arch) * 11. + rand(key + j * 231) * 2.;
+            let ring = [
+                (-0.7, 0.),
+                (-0.96, 0.16),
+                (-1., 0.5),
+                (-0.94, 0.64),
+                (-1.06, 0.82),
+                (-0.82, 1.),
+                (0.86, 1.),
+                (1., 0.68),
+                (1., 0.18),
+                (0.74, 0.),
+            ]
+            .map(|(z, h)| {
+                let t = s + z * depth + drift;
+                let x = u * (width(0, t) + 10.);
+                let y = rim(0, t) - 1.
+                    + 14. * arch
+                    + thickness * h
+                    + rand(key + j * 133 + (h * 194.) as i32) * 1.24;
+                point(0, t, x, y)
+            });
+            if j > 0 {
+                for l in 0..10 {
+                    let b = (l + 1) % 10;
+                    self.face(
+                        [last[l], last[b], ring[b], ring[l]],
+                        sandstone * (0.68 + 0.36 * rand(key + l as i32 * 31 + j / 5)),
+                        -0.1,
+                        0.,
+                    );
+                }
+            }
+            last = ring;
+        }
+        for side in [-1., 1.] {
+            // Massive eroded abutments anchor both ends.
+            for n in 0..4 {
+                let seed = key + side as i32 * 23 + n;
+                let t = s + (n as f32 - 1.5) * 11.;
+                let high = rim(0, t) + 15. + rand(seed) * 25.;
+                let radius = 14. + rand(seed + 2) * 14.;
+                let mut prev = [Vec3::ZERO; 11];
+                for (level, (frac, w)) in [
+                    (0., 1.),
+                    (0.39, 0.94),
+                    (0.44, 0.84),
+                    (0.62, 0.86),
+                    (0.71, 0.8),
+                    (0.74, 0.73),
+                    (0.95, 0.68),
+                    (1., 0.59),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let ring = std::array::from_fn(|j| {
+                        let a = j as f32 * std::f32::consts::TAU / 11.;
+                        let d = radius * w * (0.88 + 0.12 * rand(seed * 13 + j as i32));
+                        let at = t + d * a.sin();
+                        point(
+                            0,
+                            at,
+                            side * (width(0, at) + radius - d * a.cos()),
+                            high * frac + rand(seed + j as i32) * 2.,
+                        )
+                    });
+                    if level != 0 {
+                        for j in 0..11 {
+                            let b = (j + 1) % 11;
+                            self.face(
+                                [prev[j], prev[b], ring[b], ring[j]],
+                                sandstone * (0.75 + rand(seed + level as i32) * 0.24),
+                                -0.1,
+                                0.,
+                            );
+                        }
+                    }
+                    prev = ring;
+                }
+                for j in 1..10 {
+                    self.face(
+                        [prev[0], prev[j], prev[j + 1], prev[0]],
+                        sandstone,
+                        -0.1,
+                        0.,
+                    );
+                }
+            }
+        }
+    }
+
+    // Extrude an X/Y profile with a front, back and exposed soffit.
+    fn masonry(&mut self, a: Vec3, b: Vec3, top: f32, depth: f32, c: Vec3) {
+        let back = Vec3::NEG_Z * depth;
+        let u = a.with_y(top);
+        let v = b.with_y(top);
+        self.face([a, b, v, u], c, -0.31, 0.);
+        self.face([u, v, v + back, u + back], c, -0.31, 0.);
+        self.face([a, b, b + back, a + back], c * 0.67, -0.31, 0.);
+        self.face([a + back, b + back, v + back, u + back], c, -0.31, 0.);
+    }
+    pub fn aqueduct(&mut self, s: f32) {
+        let stone = rgb(0x85745c);
+        let r = width(2, s) + 6.;
+        let base = rim(2, s) + 3.;
+        let top = base + 29.;
+        let center = point(2, s, 0., 0.);
+        for j in 0..44 {
+            let section = |n: i32, offset: f32| {
+                let u = (n as f32 / 44. - 0.5) * std::f32::consts::PI;
+                center + vec3((r + offset) * u.sin(), base + (22. + offset) * u.cos(), 0.)
+            };
+            let a = section(j, 0.);
+            let b = section(j + 1, 0.);
+            self.masonry(a, b, top, 13., stone);
+            let lip = Vec3::Z * 0.95;
+            self.face(
+                [
+                    a + lip,
+                    b + lip,
+                    section(j + 1, 4.) + lip,
+                    section(j, 4.) + lip,
+                ],
+                stone * (0.9 + 0.4 * rand(j)),
+                -0.32,
+                0.,
+            );
+            self.face([a, b, b + lip, a + lip], stone * 0.61, -0.31, 0.);
+        }
+        for side in [-1., 1.] {
+            let p = center + side * Vec3::X * r;
+            self.masonry(p - Vec3::X * 6., p + Vec3::X * 6., top, 13., stone);
+            for sign in [-1., 1.] {
+                let edge = p + Vec3::X * sign * 6.;
+                self.masonry(edge, edge - Vec3::Z * 13., top, 0., stone);
+            }
+        }
+        // A pair of smaller side spans carries the channel into the hills.
+        for side in [-1., 1.] {
+            for n in 0..16 {
+                let arc = |l: i32| {
+                    let u = (l as f32 / 16. - 0.5) * std::f32::consts::PI;
+                    center + vec3(side * (r + 28. + 23. * u.sin()), base + 17. * u.cos(), 0.)
+                };
+                self.masonry(arc(n), arc(n + 1), top, 13., stone);
+            }
+            let foot = center + Vec3::X * side * (r + 51.);
+            self.masonry(foot, foot + Vec3::X * side * 18., top, 13., stone);
+        }
+        let r = r + 69.;
+        let count = (2. * r / 10.).ceil() as i32;
+        let half = r / count as f32;
+        for j in 0..count {
+            let x = (j as f32 * 2. + 1.) * half - r;
+            let p = center + vec3(x, top, -2.);
+            for n in 0..10 {
+                let arc = |l: i32| {
+                    let u = (l as f32 / 10. - 0.5) * std::f32::consts::PI;
+                    p + vec3((half - 1.1) * u.sin(), 5. + 4.1 * u.cos(), 0.)
+                };
+                self.masonry(arc(n), arc(n + 1), top + 11., 9., stone);
+            }
+            for side in [-1., 1.] {
+                let edge = p + Vec3::X * side * half;
+                self.masonry(edge, edge - side * Vec3::X * 1.1, top + 11., 9., stone);
+                let inner = edge - side * Vec3::X * 1.1;
+                self.face(
+                    [
+                        inner,
+                        inner + Vec3::Y * 5.,
+                        inner + vec3(0., 5., -9.),
+                        inner - Vec3::Z * 9.,
+                    ],
+                    stone,
+                    -0.31,
+                    0.,
+                );
+            }
+        }
+        for h in [top, top + 11.] {
+            let a = center + vec3(-r, h - 1., 0.6);
+            self.masonry(a, a + Vec3::X * r * 2., h + 1., 14., stone * 1.2);
+        }
+    }
+}

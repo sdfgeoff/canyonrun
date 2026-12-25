@@ -214,7 +214,17 @@ void main() {
     float det = dot(dx, a);
     n = normalize(n - sign(det) * .14 * (dFdx(h) * a + dFdy(h) * b) /
                           max(abs(det), .00001));
-    if (M.x < -.2) {
+    if (M.x < -.3) {
+      vec2 block = vec2(abs(n.x) > abs(n.z) ? P.z : P.x, P.y) * vec2(.41, .81);
+      block.x += floor(block.y) * .5;
+      vec2 mortar = abs(fract(block) - .5);
+      float joint = smoothstep(.442, .49, max(mortar.x, mortar.y));
+      float stain = noise(P.xz * .68 + P.y * .035);
+      base = C * (.31 + 1.12 * h) * (.63 + .48 * hash(floor(block))) *
+             (1. - .64 * joint);
+      base = mix(base, vec3(.043, .088, .015) * (.28 + h),
+                 smoothstep(.59, .86, stain + .19 * grain.r));
+    } else if (M.x < -.2) {
       float pebbles = noise(P.xz * 14.) * .5 + noise(P.xz * 3.) * .43;
       float patches =
           noise(P.xz * .22) + .45 * noise(P.xz * 1.1) + .21 * pebbles;

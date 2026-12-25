@@ -57,6 +57,14 @@ impl Gfx {
             let dist = i as f32 * 12.;
             let pt = |x, y, z| point(k, dist + z, x, y);
             self.channel(k, i, step);
+            if i >= 0 && step < 52 {
+                if k == 0 && i % 40 == 18 {
+                    self.rock_bridge(dist);
+                }
+                if k == 2 && i % 40 == 20 {
+                    self.aqueduct(dist);
+                }
+            }
             for side in [-1., 1.] {
                 if step > 51 {
                     let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
@@ -64,59 +72,6 @@ impl Gfx {
                     continue;
                 }
                 self.cliff(k, i, side);
-                if i % 40 == 18 {
-                    let root = pt(side * (width(k, dist) + 23.), rim(k, dist) - 1., 6.);
-                    for step in 0..9 {
-                        let a = step as f32 * std::f32::consts::TAU / 9.;
-                        let b = (step + 1) as f32 * std::f32::consts::TAU / 9.;
-                        let p = |u: f32, h: f32| {
-                            let w = if h < 0. { 22. } else { 14. };
-                            root + vec3(u.sin() * w, h + 3. * (u * 4.).sin(), u.cos() * w * 1.4)
-                        };
-                        self.face(
-                            [p(a, -69.), p(b, -69.), p(b, 31.), p(a, 31.)],
-                            stone,
-                            -0.1,
-                            0.,
-                        );
-                    }
-                    // Sculpt a broad natural arch with its underside above the flight envelope.
-                    let arch = |l: i32, z: f32, top: bool| {
-                        let u = l as f32 / 14.;
-                        let h = if top {
-                            27. + rand(l * 71) * 3. + u * 4.
-                        } else {
-                            3. + 16. * (1. - u * u).sqrt() + rand(l) * 1.6
-                        };
-                        pt(side * u * (width(k, dist) + 22.), rim(k, dist + z) + h, z)
-                    };
-                    for l in 0..14 {
-                        for z in [0., 13.] {
-                            self.face(
-                                [
-                                    arch(l, z, false),
-                                    arch(l + 1, z, false),
-                                    arch(l + 1, z, true),
-                                    arch(l, z, true),
-                                ],
-                                stone,
-                                -0.1,
-                                0.,
-                            );
-                        }
-                        self.face(
-                            [
-                                arch(l, 0., false),
-                                arch(l + 1, 0., false),
-                                arch(l + 1, 13., false),
-                                arch(l, 13., false),
-                            ],
-                            stone,
-                            -0.1,
-                            0.,
-                        );
-                    }
-                }
                 if i % 8 == 0 {
                     let x = (width(k, dist) - 2.) * side;
                     for y in [15., 19.] {
