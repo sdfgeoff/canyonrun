@@ -5,6 +5,13 @@ dest = source.parent.parent/'assets'/source.with_suffix('.mesh').name
 deps = bpy.context.evaluated_depsgraph_get()
 missile = source.stem == 'missile'
 if source.stem == 'arrow':
+    # Order by retained inventory. The highest occupied station releases first.
+    names = ["Gun exit", "Inner R", "Inner L", "Outer R", "Outer L"]
+    mounts = []
+    for name in names:
+        x, y, z = bpy.data.objects[name].matrix_world.translation
+        mounts.append(f"    vec3({round(x, 6)}, {round(z, 6)}, {round(-y, 6)}), // {name}")
+    dest.with_suffix(".mounts.rs").write_text("[\n" + "\n".join(mounts) + "\n]\n")
     for channel in ('base', 'orm', 'normal'):
         image = bpy.data.images['Arrow ' + channel]
         dest.with_name('arrow_' + channel + '.png').write_bytes(image.packed_file.data)

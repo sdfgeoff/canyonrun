@@ -329,6 +329,10 @@ impl Gfx {
     }
     pub fn missile(&mut self, eye: Vec3, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {
         let q = Quat::from_rotation_arc(Vec3::NEG_Z, dir);
+        self.missile_pose(eye, pos, q, tint, burning);
+    }
+    pub fn missile_pose(&mut self, eye: Vec3, pos: Vec3, q: Quat, tint: Vec3, burning: bool) {
+        let dir = q * Vec3::NEG_Z;
         for v in self.models[6].chunks_exact(11) {
             let flare = v[8] > 0.5;
             if flare && !burning {

@@ -25,6 +25,12 @@ pub(crate) fn rand(i: i32) -> f32 {
     (x ^ (x >> 16)) as f32 / u32::MAX as f32
 }
 impl Gfx {
+    pub fn arrow_stores(&mut self, eye: Vec3, p: Vec3, q: Quat, owner: usize, count: i32) {
+        for local in ARROW_MOUNTS.iter().skip(1).take(count.max(0) as usize) {
+            self.missile_pose(eye, p + q * *local, q, missile_color(owner), false);
+        }
+    }
+
     pub fn canyon(&mut self, k: usize, s: f32) {
         self.terrain(k, s, false);
     }
@@ -286,6 +292,9 @@ impl Gfx {
                 1.,
                 b.surfaces.extend(if b.burn { 2. } else { 1. }),
             );
+            if b.ship == 0 {
+                self.arrow_stores(eye, b.p, q, i, b.rockets);
+            }
             let tint = |on| {
                 if on {
                     vec3(1., 0.21, 0.018)

@@ -1,6 +1,8 @@
 use crate::wreck::{self, Cause, Separation, Wreck};
 use glam::*;
 use std::collections::VecDeque;
+// [muzzle, then rail centres in HUD inventory order], exported in ship space.
+pub const ARROW_MOUNTS: [Vec3; 5] = include!("../assets/arrow.mounts.rs");
 pub const DT: f32 = 1. / 120.;
 // Integer 48 kHz clock shared by weapon cadence, first-step travel and sample playback.
 pub const CLOCK: u64 = 48_000;
@@ -487,7 +489,7 @@ impl Race {
             if u.missile && a.lock == 0. && a.rockets > 0 {
                 a.lock = 0.7;
                 a.rockets -= 1;
-                launches.push((i, now, true, a.rot() * Vec3::NEG_Z));
+                launches.push((i, now, true, a.rot(), a.rockets as usize + 1));
             }
             if u.gun && a.ammo > 0 {
                 let born = a.fire.max(now);
@@ -495,7 +497,7 @@ impl Race {
                     a.fire = born + PERIOD;
                     a.ammo -= 1;
                     self.gun_events.push(born);
-                    launches.push((i, born, false, a.rot() * Vec3::NEG_Z));
+                    launches.push((i, born, false, a.rot(), 0));
                 }
             }
             for b in [
@@ -623,23 +625,37 @@ impl Race {
                 }
             }
         }
-        for (owner, born, missile, aim) in launches {
+        for (owner, born, missile, rot, mount) in launches {
             let t = (born - now) as f32 / STEP as f32;
-            let origin = old[owner].lerp(self.pilots[owner].p, t);
+            let pilot = &self.pilots[owner];
+            let arrow = pilot.ship == 0;
+            let pose = if arrow {
+                rot.slerp(pilot.rot(), t)
+            } else {
+                rot
+            };
+            let aim = pose * Vec3::NEG_Z;
+            let local = if arrow {
+                ARROW_MOUNTS[mount]
+            } else {
+                Vec3::NEG_Z * 3.
+            };
+            let origin = old[owner].lerp(pilot.p, t) + pose * local;
             let target = if missile {
                 locks[owner]
             } else {
                 self.acquire(owner, false)
             };
             let dir = target
+                .filter(|_| !missile || !arrow)
                 .map(|j| (old[j].lerp(self.pilots[j].p, t) - origin).normalize_or_zero())
                 .unwrap_or(aim);
             self.shots.push(Shot {
                 owner,
                 born,
-                start: origin + aim * 3.,
+                start: origin,
                 missile,
-                p: origin + aim * 3.,
+                p: origin,
                 target: if missile { target } else { None },
                 v: dir * if missile { MISSILE_SPEED } else { BULLET_SPEED },
             });
@@ -660,7 +676,10 @@ impl Race {
                 b.v *= 1. - 0.25 * dt;
                 b.v.y -= 9.81 * dt;
             } else if let Some(j) = b.target {
-                b.guide(&self.pilots[j], dt);
+                // Let Arrow leave its rail before turning. The lock is already held.
+                if age > STEP || self.pilots[b.owner].ship != 0 || self.pilots[j].flare > 3.8 {
+                    b.guide(&self.pilots[j], dt);
+                }
             }
             let travel = b.v * dt;
             let hit = self
@@ -764,6 +783,28 @@ mod tests {
     }
 
     #[test]
+    fn arrow_uses_exported_sockets_in_a_bank() {
+        for count in 1..=4 {
+            let mut r = Race::new(0, 2, [0; 4]);
+            r.time = 0.;
+            r.pilots[0].rockets = count;
+            r.pilots[0].roll = 0.53;
+            let p = r.pilots[0].p;
+            let q = r.pilots[0].rot();
+            let mut u = [Input::default(); 4];
+            u[0].missile = true;
+            u[0].gun = true;
+            r.step(u);
+            assert_eq!(r.pilots[0].rockets, count - 1);
+            assert_eq!(r.shots.len(), 2);
+            for b in &r.shots {
+                let index = if b.missile { count as usize } else { 0 };
+                assert!(b.start.distance(p + q * ARROW_MOUNTS[index]) < 0.0001);
+            }
+        }
+    }
+
+    #[test]
     fn cannon_clock_and_first_frame() {
         let mut r = Race::new(0, 2, [0; 4]);
         r.time = 0.;
@@ -818,8 +859,11 @@ mod tests {
         r.step([Input::default(); 4]);
         assert_eq!(r.shots[0].target, None);
         assert!((r.shots[0].v.length() - MISSILE_SPEED).abs() < 0.01);
+        let before_coast = r.shots[0].v;
         r.step([Input::default(); 4]);
-        assert!(r.shots[0].v.length() < MISSILE_SPEED && r.shots[0].v.y < 0.);
+        assert!(r.shots[0].v.length() < MISSILE_SPEED);
+        let expected = before_coast * (1. - 0.25 * DT) - Vec3::Y * (9.81 * DT);
+        assert!(r.shots[0].v.distance(expected) < 0.0001);
         r.pilots[0].lock = 0.;
         r.pilots[1].flare = 4.;
         assert_eq!(r.missile_lock(0), None);
