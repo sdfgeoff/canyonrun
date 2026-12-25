@@ -101,15 +101,13 @@ impl Gfx {
         }
     }
 
-    pub fn horizon(&mut self, k: usize, s: f32, reverse: bool) {
-        let dir = if reverse { -1 } else { 1 };
+    pub fn horizon(&mut self, k: usize, group: i32) {
         // Layered ridges and rock towers beyond the playable rim.
         for side in [-1., 1.] {
             for row in 0..3 {
                 let spacing = [54., 98., 161.][row];
-                let first = (s / spacing).floor() as i32;
-                for step in -3..(1350. / spacing) as i32 {
-                    let i = first + step * dir;
+                let station = |g: i32| (g as f32 * 96. / spacing).ceil() as i32;
+                for i in station(group)..station(group + 1) {
                     let seed = i * 239 + side as i32 * 13 + row as i32 * 877;
                     let t = i as f32 * spacing;
                     let h = (0.53 + rand(seed) * 0.8) * [114., 194., 295.][row];

@@ -74,6 +74,7 @@ impl Gfx {
                 for i in group * 8..group * 8 + 8 {
                     self.station(k, i, lod);
                 }
+                self.horizon(k, group);
                 let (vao, buffer) = unsafe {
                     let g = &self.gl;
                     let vao = g.create_vertex_array().unwrap();

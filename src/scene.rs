@@ -51,7 +51,6 @@ impl Gfx {
             -2.,
             0.,
         );
-        self.horizon(k, s, reverse);
         self.strips(k, s, reverse);
         let f = LENGTH[k];
         for i in 0..20 {
