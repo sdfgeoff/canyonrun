@@ -290,3 +290,75 @@ impl Gfx {
         }
     }
 }
+
+impl Gfx {
+    pub fn needle(&mut self, k: usize, p: Vec3, seed: i32) {
+        let rock = crate::landscape::stone(k);
+        // A tapered stack of harder cap rock and recessed, weathered seams
+        // around the same 6 m radius obstacle used by the flight simulation.
+        for piece in 0..6 {
+            let key = seed + piece * 131;
+            let angle = piece as f32 * 2.4 + rand(seed + 38);
+            let dir = vec3(angle.cos(), 0., angle.sin());
+            let main = piece == 0;
+            let r = if main { 5.21 } else { 1.81 + rand(key) * 1.42 };
+            let origin = if main { p } else { p + dir * 4.57 };
+            let height = if main { 32. } else { 6. + rand(key + 14) * 20. };
+            let mut last = [Vec3::ZERO; 11];
+            for (l, (y, scale)) in [
+                (0f32, 1.37),
+                (0.22, 1.04),
+                (0.3, 1.09),
+                (0.35, 0.92),
+                (0.66, 0.88),
+                (0.71, 1.),
+                (0.81, 0.97),
+                (0.87, 0.82),
+                (0.9, 0.98),
+                (0.97, 0.95),
+                (1., 0.72),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let ring = std::array::from_fn(|j| {
+                    let a = j as f32 * std::f32::consts::TAU / 11.;
+                    let radius = r * scale * (0.82 + rand(key + 17 * j as i32) * 0.36);
+                    let w = if k == 1 {
+                        radius * (1. - 0.69 * y.powi(4))
+                    } else {
+                        radius
+                    };
+                    let cap = (rand(key + 37 + j as i32) - 0.5) * if k == 1 { 3.2 } else { 1.54 };
+                    origin
+                        + vec3(a.cos() * w, height * y + cap, a.sin() * w)
+                        + dir * y * if k == 1 { 2.1 } else { 0.79 }
+                });
+                if l > 0 {
+                    let c = if k == 1 && l == 10 {
+                        Vec3::ONE
+                    } else {
+                        rock * (0.68 + rand(key + l as i32) * 0.4)
+                    };
+                    for j in 0..11 {
+                        let b = (j + 1) % 11;
+                        self.face([last[j], last[b], ring[b], ring[j]], c, -0.1, 0.);
+                    }
+                }
+                last = ring;
+            }
+            for j in 1..10 {
+                self.face([last[0], last[j], last[j + 1], last[0]], rock, -0.1, 0.);
+            }
+            if !main && k != 1 {
+                self.bush(origin + Vec3::Y * height, r, key, k == 0);
+            }
+            for j in 0..4 {
+                let position = p
+                    + dir * (6.2 + rand(key + j) * 3.5)
+                    + dir.cross(Vec3::Y) * (j as f32 * 1.7 - 2.8);
+                self.boulder(position, 1.1 + rand(key + 20 + j) * 2.7, rock, key + j);
+            }
+        }
+    }
+}

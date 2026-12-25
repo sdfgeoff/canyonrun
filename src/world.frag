@@ -511,6 +511,13 @@ void main() {
   float lightPath = 1. - exp(-min(dist, 208.) * .004);
   float scatter = lightPath * (.02 + .16 * valley) * sunlit * sunlit;
   vec3 mist = mix(dome[biome] * .48, air[biome], smoothstep(.0, .94, haze));
+  // High crags emerge through a lower, brighter layer of suspended dust.
+  if(M.x<0. && dist>250.){
+    float rise=smoothstep(22.,115.,P.y)*smoothstep(250.,740.,dist);
+    float relief=noise(P.xz*.13)+.46*noise(P.xz*.47);
+    mist*=1.-rise*(.21+.19*relief);
+    mist+=vec3(.114,.089,.065)*rise*max(0.,dot(n,sun));
+  }
   rgb = mix(rgb, mist, haze) + sunlight[biome] * scatter * .14;
   color = vec4(tonemap(rgb), 1.);
 }

@@ -147,26 +147,7 @@ impl Gfx {
                     self.vines(top + Vec3::Z * 2., 1.7, 4. + rand(i + 3 * l) * 11., l + i);
                 }
             }
-            for l in 0..9 {
-                let a = l as f32 * std::f32::consts::TAU / 9.;
-                let b = a + std::f32::consts::TAU / 9.;
-                let v = |a: f32, h: f32| {
-                    let w = 5.95 + 0.61 * (h * 0.67 + a * 3.).sin() + 2.8 * (-0.25 * h).exp();
-                    p + vec3(a.sin() * w, h, a.cos() * w)
-                };
-                for n in 0..12 {
-                    let lo = n as f32 * 32. / 12.;
-                    let hi = (n + 1) as f32 * 32. / 12.;
-                    self.face([v(a, lo), v(b, lo), v(b, hi), v(a, hi)], stone, -0.1, 0.);
-                }
-                self.face(
-                    [v(a, 32.), v(b, 32.), p + Vec3::Y * 32., p + Vec3::Y * 32.],
-                    stone,
-                    -0.1,
-                    0.,
-                );
-                self.line(v(a, 31.), v(b, 31.), 0.35, rgb(0xff6415), 2.);
-            }
+            self.needle(k, p, i);
         }
     }
     fn tracer(&mut self, eye: Vec3, start: Vec3, end: Vec3) {

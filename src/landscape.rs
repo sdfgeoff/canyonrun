@@ -119,33 +119,44 @@ impl Gfx {
                         side * (94. + r * 1.25 + row as f32 * 133. + rand(seed + 2) * 42.),
                         -12.,
                     );
-                    let mut prev = [Vec3::ZERO; 10];
+                    let mut prev = [Vec3::ZERO; 14];
                     for (l, (y, w)) in [
                         (0., 1.4),
-                        (0.63, 0.88),
-                        (0.72, 0.69),
-                        (1., if k == 1 { 0.05 } else { 0.58 }),
+                        (0.49, 0.88),
+                        (0.59, if k == 2 { 0.83 } else { 0.62 }),
+                        (0.8, if k == 1 { 0.45 } else { 0.61 }),
+                        (0.94, if k == 1 { 0.18 } else { 0.43 }),
+                        (
+                            1.,
+                            if k == 1 {
+                                0.06
+                            } else if k == 2 {
+                                0.23
+                            } else {
+                                0.39
+                            },
+                        ),
                     ]
                     .into_iter()
                     .enumerate()
                     {
                         let ring = std::array::from_fn(|j| {
-                            let a = j as f32 * std::f32::consts::TAU / 10.;
-                            let d = w * r * (0.73 + rand(seed + j as i32) * 0.44);
+                            let a = j as f32 * std::f32::consts::TAU / 14.;
+                            let d = w * r * (0.61 + rand(seed + j as i32) * 0.56);
                             p + vec3(
                                 d * a.cos(),
-                                h * y * (0.93 + rand(seed + 31 + j as i32) * 0.1),
+                                h * y * (0.92 + rand(seed + 31 + j as i32) * 0.064),
                                 d * a.sin(),
                             )
                         });
                         if l > 0 {
-                            let c = if k == 1 && l == 3 {
+                            let c = if k == 1 && l >= 3 {
                                 Vec3::ONE
                             } else {
                                 stone(k)
                             };
-                            for j in 0..10 {
-                                let b = (j + 1) % 10;
+                            for j in 0..14 {
+                                let b = (j + 1) % 14;
                                 self.face([prev[j], prev[b], ring[b], ring[j]], c, -0.1, 0.);
                             }
                         }
