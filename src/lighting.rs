@@ -189,7 +189,7 @@ impl Lighting {
                 .as_ref(),
             self.station,
         );
-        batch.draw(g, true);
+        batch.draw(g, self.depth_program, true);
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
@@ -232,7 +232,7 @@ impl Lighting {
             &(vp * Mat4::from_scale(mirror)).to_cols_array(),
         );
         g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
-        batch.draw(g, false);
+        batch.draw(g, world, false);
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
@@ -245,6 +245,7 @@ impl Lighting {
 
 // Alpha-blended water sheets and mist must also appear in the river reflection.
 pub struct Batch<'a> {
+    pub arrow: &'a crate::render::Airframe,
     pub vao: VertexArray,
     pub cache: &'a crate::terrain_cache::Cache,
     pub alpha: std::ops::Range<i32>,
@@ -252,12 +253,14 @@ pub struct Batch<'a> {
     pub time: f32,
 }
 impl Batch<'_> {
-    pub unsafe fn draw(&self, g: &Context, shadow: bool) {
+    pub unsafe fn draw(&self, g: &Context, program: Program, shadow: bool) {
         self.cache.draw(g, shadow);
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;
         g.draw_arrays(TRIANGLES, 0, transparent.start);
-        if !shadow && !transparent.is_empty() {
+        self.arrow.draw(g, program, false);
+        if !shadow {
+            g.bind_vertex_array(Some(self.vao));
             g.enable(BLEND);
             g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
             g.depth_mask(false);
@@ -266,6 +269,7 @@ impl Batch<'_> {
                 transparent.start,
                 transparent.end - transparent.start,
             );
+            self.arrow.draw(g, program, true);
             g.depth_mask(true);
             g.disable(BLEND);
         }

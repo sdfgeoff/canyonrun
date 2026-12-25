@@ -32,6 +32,11 @@ with dest.open('wb') as out:
                     u, v = mesh.uv_layers.active.data[loop].uv
                     a,b,c = (norm @ mesh.corner_normals[loop].vector).normalized()
                     data = (u, 1-v, material.get('radiance', 0.), material['arrow_pbr'], 0.)
+                    if obj.get("control"):
+                        # Store the hinge line in local game Y and Z. Negative
+                        # last component keeps it distinct from emissive parts.
+                        pivot = mat.translation
+                        data = (u, 1-v, pivot.z, 4.15+obj['control']*.05, pivot.y)
                 if missile:
                     u, v = mesh.uv_layers.active.data[loop].uv
                     data = (u, 1-v, float(material.get('flare', False)), material.metallic, 0.)

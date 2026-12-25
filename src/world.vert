@@ -5,7 +5,9 @@ layout(location = 2) in vec3 albedo;
 layout(location = 3) in vec2 material;
 layout(location = 4) in vec3 local;
 out vec3 Q;
-uniform mat4 vp;
+uniform mat4 vp, airframe;
+uniform bool useFrame;
+uniform vec3 flight;
 uniform float time, station;
 out vec3 P, N, C;
 out vec2 M;
@@ -32,5 +34,21 @@ void main() {
   N = normal;
   C = albedo;
   M = material;
+  if (material.x > 4.05 && material.x < 4.3) {
+    if (useFrame) {
+      float a = material.x < 4.15 ? flight.x : flight.y;
+      mat2 rot = mat2(cos(a),-sin(a),sin(a),cos(a));
+      vec2 pivot = vec2(albedo.z, -material.y);
+      P.yz = pivot + rot * (P.yz - pivot);
+      N.yz = rot * N.yz;
+    }
+    C.z = 0.;
+    M = vec2(4.,0.);
+  }
+  if (useFrame) {
+    P = (airframe*vec4(P,1.)).xyz;
+    N = mat3(airframe)*N;
+    if (M.x == 4.) C.z *= flight.z;
+  }
   gl_Position = vp * vec4(P, 1.);
 }

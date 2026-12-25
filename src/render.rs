@@ -3,6 +3,7 @@ use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
 pub struct Gfx {
     post: crate::post::Post,
+    frame: Airframe,
     pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
     pub gl: Context,
@@ -108,6 +109,7 @@ impl Gfx {
         })
         .into();
         Self {
+            frame: Airframe::new(&gl, &models[0]),
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
             effects: crate::effects::Effects::new(&gl, &models),
@@ -133,6 +135,7 @@ impl Gfx {
         self.rect = rect;
         self.light.biome = 0;
         self.cache.clear_view();
+        self.frame.instances.clear();
         let [x, y, w, h] = rect;
         let scale = (w as f32 / 950.).min(h as f32 / 540.);
         self.size = vec2(w as f32, h as f32) / scale;
@@ -213,6 +216,7 @@ impl Gfx {
             self.mesh.append(&mut self.translucent);
             let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
             let batch = crate::lighting::Batch {
+                arrow: &self.frame,
                 vao: self.vao,
                 cache: &self.cache,
                 alpha: solids..total,
@@ -222,7 +226,7 @@ impl Gfx {
             self.light.passes(g, self.world, eye, look, p * v, &batch);
             let view = self.post.begin(g, w, h);
             g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
-            batch.draw(g, false);
+            batch.draw(g, self.world, false);
             if !self.plume.is_empty() {
                 let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
                 g.enable(glow::BLEND);
@@ -303,23 +307,22 @@ impl Gfx {
         self.text((self.size.x - w) * 0.5, y, h, s, c)
     }
     pub fn model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32) {
-        self.powered_model(id, pos, q, scale, 0.);
+        self.powered_model(id, pos, q, scale, Vec3::ZERO);
     }
-    pub fn powered_model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32, thrust: f32) {
+    pub fn powered_model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32, pose: Vec3) {
+        if id == 0 {
+            self.frame.instances.push((
+                Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
+                pose,
+            ));
+            return;
+        }
         for v in self.models[id].chunks_exact(11) {
-            let out = if v[9] == 5. {
-                &mut self.translucent
-            } else {
-                &mut self.mesh
-            };
-            out.extend((pos + q * Vec3::from_slice(v) * scale).to_array());
-            out.extend((q * Vec3::from_slice(&v[3..])).to_array());
-            out.extend_from_slice(&v[6..]);
-            if v[9] == 4. {
-                let emission = out.len() - 3;
-                out[emission] *= thrust;
-            }
-            out.extend_from_slice(&v[..3]);
+            self.mesh
+                .extend((pos + q * Vec3::from_slice(v) * scale).to_array());
+            self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
+            self.mesh.extend_from_slice(&v[6..]);
+            self.mesh.extend_from_slice(&v[..3]);
         }
     }
     pub fn missile(&mut self, eye: Vec3, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {
@@ -387,5 +390,79 @@ impl Gfx {
         for d in [side, dx.cross(side)] {
             self.face([a + d, b + d, b - d, a - d], c, 0., e);
         }
+    }
+}
+
+// The intact fighter shares one indexed mesh across players, mirrors and shadows.
+// Fractures still use the triangle list to detach individual regions.
+pub struct Airframe {
+    vao: glow::VertexArray,
+    opaque: i32,
+    glass: i32,
+    instances: Vec<(Mat4, Vec3)>,
+}
+impl Airframe {
+    unsafe fn new(g: &Context, mesh: &[f32]) -> Self {
+        let vao = g.create_vertex_array().unwrap();
+        g.bind_vertex_array(Some(vao));
+        let mut unique = std::collections::HashMap::<[u32; 11], u32>::new();
+        let mut vertices = Vec::<f32>::new();
+        let mut indices = Vec::<u32>::new();
+        let mut glass = Vec::<u32>::new();
+        for v in mesh.chunks_exact(11) {
+            let key = std::array::from_fn(|i| v[i].to_bits());
+            let id = *unique.entry(key).or_insert_with(|| {
+                let next = vertices.len() / 11;
+                vertices.extend_from_slice(v);
+                next as u32
+            });
+            if v[9] == 5. {
+                glass.push(id)
+            } else {
+                indices.push(id)
+            }
+        }
+        let opaque = indices.len() as i32;
+        indices.extend_from_slice(&glass);
+        for (target, bytes) in [
+            (glow::ARRAY_BUFFER, bytemuck::cast_slice(&vertices)),
+            (glow::ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(&indices)),
+        ] {
+            g.bind_buffer(target, Some(g.create_buffer().unwrap()));
+            g.buffer_data_u8_slice(target, bytes, glow::STATIC_DRAW);
+        }
+        for (i, count, offset) in [(0, 3, 0), (1, 3, 12), (2, 3, 24), (3, 2, 36), (4, 3, 0)] {
+            g.enable_vertex_attrib_array(i);
+            g.vertex_attrib_pointer_f32(i, count, glow::FLOAT, false, 44, offset);
+        }
+        g.bind_vertex_array(None);
+        Self {
+            vao,
+            opaque,
+            glass: glass.len() as i32,
+            instances: Vec::new(),
+        }
+    }
+    pub unsafe fn draw(&self, g: &Context, program: glow::Program, glass: bool) {
+        if self.instances.is_empty() {
+            return;
+        }
+        let u = |s| g.get_uniform_location(program, s);
+        let active = u("useFrame");
+        let matrix = u("airframe");
+        let settings = u("flight");
+        g.uniform_1_i32(active.as_ref(), 1);
+        g.bind_vertex_array(Some(self.vao));
+        for (m, pose) in &self.instances {
+            g.uniform_matrix_4_f32_slice(matrix.as_ref(), false, &m.to_cols_array());
+            g.uniform_3_f32_slice(settings.as_ref(), &pose.to_array());
+            let (n, off) = if glass {
+                (self.glass, self.opaque * 4)
+            } else {
+                (self.opaque, 0)
+            };
+            g.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, off);
+        }
+        g.uniform_1_i32(active.as_ref(), 0);
     }
 }

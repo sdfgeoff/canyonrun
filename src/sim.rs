@@ -58,6 +58,7 @@ pub struct Pilot {
     pub velocity: Vec3,
     pub speed: f32,
     pub roll: f32,
+    pub surfaces: Vec2,
     pub hull: f32,
     pub fuel: f32,
     pub ammo: i32,
@@ -81,6 +82,7 @@ impl Pilot {
             velocity: vec3(0., 0., -1.),
             speed: 0.,
             roll: 0.,
+            surfaces: Vec2::ZERO,
             hull: 100.,
             fuel: 100.,
             ammo: 80,
@@ -163,6 +165,7 @@ impl Pilot {
                 self.velocity = vec3(tangent(k, s), 0., -1.).normalize() * CRUISE;
                 self.speed = CRUISE;
                 self.roll = 0.;
+                self.surfaces = Vec2::ZERO;
                 self.hull = 100.;
                 self.slow = 0.;
                 self.lock = 0.;
@@ -539,6 +542,12 @@ impl Race {
             // push us down, but never changes heading or steers around a bend.
             let clearance = rim(k, s) - a.p.y - 5.;
             let climb = (u.y.clamp(-1., 1.) * 48.).min(clearance * 2.8);
+            // Visual elevon demand follows the existing controller, with servo lag.
+            let pitch = ((climb - a.velocity.y) / 48.).clamp(-1., 1.) * 0.23;
+            let bank = (u.x + a.roll / 1.2).clamp(-1., 1.) * 0.28;
+            let demand =
+                vec2(pitch - bank, pitch + bank).clamp(Vec2::splat(-0.314), Vec2::splat(0.314));
+            a.surfaces += (demand - a.surfaces) * (DT * 17.);
             let trim = 9.81 - lift.y + 2.9 * (climb - a.velocity.y);
             let accel = forward * thrust - a.velocity * drag + lift + gravity + Vec3::Y * trim;
             a.velocity += accel * DT;
