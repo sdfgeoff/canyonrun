@@ -33,7 +33,11 @@ Disconnecting a claimed controller pauses the race.
 Thrust is automatic. Tap to bank and release before reaching your desired
 heading. Level wings hold that heading, so steer back to straighten out.
 There is no course steering for humans. Release boost to recharge.
-Fly around the pillars or climb above them, keeping below the 56 m ceiling.
+Use W/S or left stick up/down to climb or dive. The right-hand gauge shows
+local canyon rim elevation at the top and current altitude above the river
+at the bottom. Climb authority tapers off near the rim. The flight envelope
+leaves 5 m for banked wings and follows falling terrain. You can clear
+the 32 m pillars by climbing or bank around them. The river is a crash hazard.
 Recover places you slightly back above the course with a speed penalty.
 
 Aim at a rival ahead and fire. Guns have narrow aim assistance and missiles
@@ -54,8 +58,10 @@ when all humans finish.
 2. One winit window and glutin context serve all cameras. src/render.rs bins
    up to 32 nearby lights per view into an 8 x 5 x 12 logarithmic grid for
    the glow forward shader with GGX highlights. Geometry is streamed per
-   view. First-pass limitations include simple AI, no shadows or reflections,
-   no audio, and no controller remapping. Menus use keyboard or gamepad.
+   view. A depth map handles sun shadows. A lower-resolution mirrored pass
+   provides water reflections. Generated sandstone and aircraft skin maps
+   in assets/ supply surface detail. First-pass limitations include simple
+   AI, no audio and no controller remapping. Menus use keyboard or gamepad.
 3. Each model in art/ has its own editable Blender master. Keep geometry in
    mesh objects with material slots, X right, Y forward and Z up. Save the
    .blend, then regenerate the corresponding asset, for example

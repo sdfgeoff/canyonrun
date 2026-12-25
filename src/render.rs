@@ -12,6 +12,7 @@ pub struct Gfx {
     widths: [f32; 128],
     pub mesh: Vec<f32>,
     hud: Vec<f32>,
+    pub plume: Vec<f32>,
     pub rect: Rect,
     pub size: Vec2,
     pub models: Vec<Vec<f32>>,
@@ -112,6 +113,7 @@ impl Gfx {
             models,
             mesh: vec![],
             hud: vec![],
+            plume: vec![],
             rect: [0; 4],
             size: Vec2::ONE,
             lamps: vec![],
@@ -195,10 +197,19 @@ impl Gfx {
             g.uniform_4_u32_slice(u("bins[0]").as_ref(), &bins);
             g.uniform_4_f32_slice(u("lights[0]").as_ref(), &lights);
             g.uniform_3_f32_slice(u("power[0]").as_ref(), &power);
-            let count = self.upload(&self.mesh, &[3, 3, 3, 2]);
+            let count = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
             self.light.passes(g, self.world, eye, look, p * v, count);
             g.viewport(x, y, w, h);
             g.draw_arrays(glow::TRIANGLES, 0, count);
+            if !self.plume.is_empty() {
+                let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
+                g.enable(glow::BLEND);
+                g.blend_func(glow::SRC_ALPHA, glow::ONE);
+                g.depth_mask(false);
+                g.draw_arrays(glow::TRIANGLES, 0, n);
+                g.depth_mask(true);
+                self.plume.clear();
+            }
         }
         self.mesh.clear();
         self.lamps.clear();
@@ -263,6 +274,7 @@ impl Gfx {
                 .extend((pos + q * Vec3::from_slice(v) * scale).to_array());
             self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
             self.mesh.extend_from_slice(&v[6..]);
+            self.mesh.extend_from_slice(&v[..3]);
         }
     }
     pub fn face(&mut self, pts: [Vec3; 4], c: Vec3, m: f32, e: f32) {
@@ -270,7 +282,7 @@ impl Gfx {
         for i in [0, 1, 2, 0, 2, 3] {
             self.mesh.extend(pts[i].to_array());
             self.mesh.extend(n.to_array());
-            self.mesh.extend([c.x, c.y, c.z, m, e]);
+            self.mesh.extend([c.x, c.y, c.z, m, e, 0., 0., 0.]);
         }
     }
     pub fn line(&mut self, a: Vec3, b: Vec3, r: f32, c: Vec3, e: f32) {

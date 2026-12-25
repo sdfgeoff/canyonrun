@@ -11,15 +11,59 @@ pub fn sky(k: usize) -> Vec3 {
     rgb([0x8ed8f5, 0xb5dbfa, 0x9fdfdf, 0x796895][k])
 }
 fn rand(i: i32) -> f32 {
-    let x = (i as u32).wrapping_mul(2654435769);
+    let mut x = i as u32;
+    x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
+    x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
     (x ^ (x >> 16)) as f32 / u32::MAX as f32
 }
 impl Gfx {
+    fn outcrop(&mut self, p: Vec3, r: f32, h: f32, c: Vec3, key: i32) {
+        let ring = |j: i32| {
+            let u = (j % 6) as f32 * std::f32::consts::TAU / 6.;
+            let w = r * (0.72 + rand(key + j % 6) * 0.53);
+            p + vec3(w * u.cos(), 0., w * u.sin())
+        };
+        let peak = p + Vec3::Y * h;
+        for j in 0..6 {
+            let a = ring(j);
+            let b = ring(j + 1);
+            self.face([a, b, b.lerp(peak, 0.8), a.lerp(peak, 0.8)], c, 0., 0.);
+            self.face(
+                [a.lerp(peak, 0.8), b.lerp(peak, 0.8), peak, peak],
+                c,
+                0.,
+                0.,
+            );
+        }
+    }
     pub fn canyon(&mut self, k: usize, s: f32) {
+        self.terrain(k, s, false);
+    }
+    fn terrain(&mut self, k: usize, s: f32, reverse: bool) {
         let stone = rgb([0xd9370e, 0x4898ef, 0x183925, 0x191327][k]);
         let water = rgb([0x012324, 0x021532, 0x001c12, 0xfe1600][k]);
+        let origin = point(k, s, 0., 0.);
+        let corners = [
+            vec3(-868., 0., -868.),
+            vec3(868., 0., -868.),
+            vec3(868., 0., 868.),
+            vec3(-868., 0., 868.),
+        ];
+        let top = Vec3::Y * 690.;
+        for n in 0..4 {
+            let a = origin + corners[n] - Vec3::Y * 120.;
+            let b = origin + corners[(n + 1) % 4] - Vec3::Y * 120.;
+            self.face([a, b, b + top, a + top], Vec3::ONE, -2., 0.);
+        }
+        self.face(
+            corners.map(|p| origin + p + top - Vec3::Y * 120.),
+            Vec3::ONE,
+            -2.,
+            0.,
+        );
         let j = (s / 12.).floor() as i32;
-        for i in j - 6..j + 65 {
+        for step in -7..52 {
+            let i = j + if reverse { -step } else { step };
             let dist = i as f32 * 12.;
             let pt = |x, y, z| point(k, dist + z, x, y);
             self.face(
@@ -38,27 +82,30 @@ impl Gfx {
                 let edge = |l: i32, z: i32| {
                     let t = dist + z as f32 * 12.;
                     let m = seed + z;
-                    let x = width(k, t)
-                        + (if l == 0 {
-                            0.
-                        } else {
-                            rand(m * 97 + l * 37) * 4.
-                        })
-                        + (l / 3) as f32 * 1.6;
+                    // Recessed seams and buttresses, with stepped strata near the rim.
+                    let band = l / 3;
+                    let base = rand(m * 17 + band) * 3. + rand(m.div_euclid(3) + band) * 4.;
+                    let inset = if l % 3 == 1 {
+                        rand(m.div_euclid(3) * 73 + band) * 1.9
+                    } else {
+                        0.
+                    };
+                    let x = width(k, t) + base * 0.66 + inset + band as f32 * 0.31;
                     let h = if l == 0 {
                         -1.
                     } else {
-                        rim(k, t) * l as f32 / 10. + rand(m * 23 + l) * 3.
+                        (band as f32 + [0., 0.12, 0.26][(l % 3) as usize]) * rim(k, t) / 5.
+                            + rand(m * 13 + band) * 1.3
                     };
                     point(k, t, x * side, h)
                 };
-                for l in 0..10 {
-                    let mut color = stone * (0.67 + 0.31 * rand(seed + l) + 0.17 * (l % 3) as f32);
-                    if k == 1 && l >= 7 {
+                for l in 0..15 {
+                    let mut color = stone * (0.89 + 0.26 * rand(l * 91 + seed.div_euclid(9)));
+                    if k == 1 && l >= 12 {
                         color = Vec3::ONE
                     }
-                    if k == 2 && (l > 5 || l % 3 == 1) {
-                        color = rgb(0x429323) * (0.65 + rand(seed))
+                    if k == 2 && (l > 10 || l % 3 == 1) {
+                        color = rgb(0x43791b) * (0.5 + rand(seed))
                     }
                     self.face(
                         [edge(l, 0), edge(l, 1), edge(l + 1, 1), edge(l + 1, 0)],
@@ -67,30 +114,117 @@ impl Gfx {
                         0.,
                     );
                 }
-                let a = edge(10, 0);
-                let b = edge(10, 1);
-                let up = vec3(side * 40., 28. * rand(seed), 0.);
+                let ridge = |z: i32| {
+                    let m = seed + z;
+                    edge(15, z)
+                        + vec3(
+                            side * (13. + rand(m) * 18.),
+                            6. + rand(m.div_euclid(5)) * 39. + rand(m) * 5.,
+                            0.,
+                        )
+                };
                 self.face(
-                    [a, b, b + vec3(side * 40., 28. * rand(seed + 1), 0.), a + up],
+                    [edge(15, 0), edge(15, 1), ridge(1), ridge(0)],
                     stone,
                     -0.1,
                     0.,
                 );
-                if i % 40 == 12 {
-                    // A high stone bridge above the legal flight ceiling.
-                    let edge = |z: f32| point(k, dist + z, side * 65., rim(k, dist) + 3.);
-                    let top = vec3(0., 14., 0.);
-                    let mid = pt(0., rim(k, dist) + 3., 0.);
-                    self.face([edge(0.), mid, mid + top, edge(0.) + top], stone, -0.1, 0.);
-                    self.face(
-                        [edge(0.), mid, pt(0., rim(k, dist) + 3., 14.), edge(14.)],
-                        stone * 0.45,
-                        -0.1,
-                        0.,
-                    );
+                // Sloping gravel shelves narrow the water visually without hiding the wall.
+                let bank = |z: i32| {
+                    let t = dist + z as f32 * 12.;
+                    point(
+                        k,
+                        t,
+                        side * (width(k, t) - 5. - rand(seed + z) * 13.),
+                        -0.25,
+                    )
+                };
+                self.face(
+                    [bank(0), bank(1), edge(1, 1), edge(1, 0)],
+                    stone * 1.48,
+                    -0.1,
+                    0.,
+                );
+                for b in 0..(4 - (step.max(0) / 5)).max(0) {
+                    let key = seed * 47 + b * 7;
+                    let p = bank(0).lerp(bank(1), rand(key))
+                        + Vec3::X * side * (1. + rand(key + 1) * 7.);
+                    let r = 0.45 + rand(key + 2) * 1.5;
+                    self.outcrop(p, r, r * 0.92, stone * 0.63, key);
+                    if k == 0 || k == 2 {
+                        self.outcrop(
+                            p + Vec3::Y * r * 0.82 + Vec3::X * side,
+                            r * 0.76,
+                            r * if k == 2 { 1.85 } else { 0.49 },
+                            rgb(if k == 2 { 0x315614 } else { 0x493f12 }),
+                            key + 3,
+                        );
+                    }
                 }
-                if i % 6 == 0 {
-                    let x = (width(k, dist) - 4.) * side;
+                if i % 40 == 18 {
+                    let root = pt(side * 69., rim(k, dist) - 1., 6.);
+                    for step in 0..9 {
+                        let a = step as f32 * std::f32::consts::TAU / 9.;
+                        let b = (step + 1) as f32 * std::f32::consts::TAU / 9.;
+                        let p = |u: f32, h: f32| {
+                            let w = if h < 0. { 22. } else { 14. };
+                            root + vec3(u.sin() * w, h + 3. * (u * 4.).sin(), u.cos() * w * 1.4)
+                        };
+                        self.face(
+                            [p(a, -69.), p(b, -69.), p(b, 31.), p(a, 31.)],
+                            stone,
+                            -0.1,
+                            0.,
+                        );
+                    }
+                    // Sculpt a broad natural arch with its underside above the flight envelope.
+                    let arch = |l: i32, z: f32, top: bool| {
+                        let u = l as f32 / 14.;
+                        let h = if top {
+                            27. + rand(l * 71) * 3. + u * 4.
+                        } else {
+                            3. + 16. * (1. - u * u).sqrt() + rand(l) * 1.6
+                        };
+                        pt(side * u * 67., rim(k, dist + z) + h, z)
+                    };
+                    for l in 0..14 {
+                        for z in [0., 13.] {
+                            self.face(
+                                [
+                                    arch(l, z, false),
+                                    arch(l + 1, z, false),
+                                    arch(l + 1, z, true),
+                                    arch(l, z, true),
+                                ],
+                                stone,
+                                -0.1,
+                                0.,
+                            );
+                        }
+                        self.face(
+                            [
+                                arch(l, 0., false),
+                                arch(l + 1, 0., false),
+                                arch(l + 1, 13., false),
+                                arch(l, 13., false),
+                            ],
+                            stone,
+                            -0.1,
+                            0.,
+                        );
+                    }
+                }
+                if i % 8 == 0 {
+                    let x = (width(k, dist) - 2.) * side;
+                    for y in [15., 19.] {
+                        self.line(
+                            pt(x, y, 0.),
+                            pt(x + side * 12., y, 0.),
+                            0.22,
+                            rgb(0x2f302d),
+                            0.,
+                        );
+                    }
                     let sign = |u: f32, y: f32| pt(x + u, y + 17., 0.);
                     self.face(
                         [sign(-4., -3.), sign(4., -3.), sign(4., 3.), sign(-4., 3.)],
@@ -116,8 +250,15 @@ impl Gfx {
                 for l in 0..9 {
                     let a = l as f32 * std::f32::consts::TAU / 9.;
                     let b = a + std::f32::consts::TAU / 9.;
-                    let v = |a: f32, h: f32| p + vec3(a.sin() * 6., h, a.cos() * 6.);
-                    self.face([v(a, 0.), v(b, 0.), v(b, 32.), v(a, 32.)], stone, -0.1, 0.);
+                    let v = |a: f32, h: f32| {
+                        let w = 5.95 + 0.61 * (h * 0.67 + a * 3.).sin() + 2.8 * (-0.25 * h).exp();
+                        p + vec3(a.sin() * w, h, a.cos() * w)
+                    };
+                    for n in 0..12 {
+                        let lo = n as f32 * 32. / 12.;
+                        let hi = (n + 1) as f32 * 32. / 12.;
+                        self.face([v(a, lo), v(b, lo), v(b, hi), v(a, hi)], stone, -0.1, 0.);
+                    }
                     self.face(
                         [v(a, 32.), v(b, 32.), p + Vec3::Y * 32., p + Vec3::Y * 32.],
                         stone,
@@ -147,7 +288,7 @@ impl Gfx {
         let a = &r.pilots[id];
         let s = -a.p.z;
         let k = r.k;
-        self.canyon(k, if a.velocity.z > 0. { s - 635. } else { s });
+        self.terrain(k, s, a.velocity.z > 0.);
         let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
         let aspect = self.size.x / self.size.y;
         let pitch = (a.velocity.y / a.speed.max(52.)).clamp(-0.45, 0.45);
@@ -194,18 +335,28 @@ impl Gfx {
                     3.25,
                 );
                 let mut last = b.p + q * engine;
+                let mut prev_side = q * Vec3::X;
                 let wing = vec3(side * 3.6, 0., [2.45, 1.68, 2.45, -1.8][b.ship]);
                 let mut tip = b.p + q * wing;
                 for (j, &(pos, rot, burn, hard)) in b.trail.iter().enumerate() {
                     let next = pos + rot * engine;
                     let w = 1. - j as f32 / 36.;
-                    self.line(
-                        last,
-                        next,
-                        w * if burn { 0.29 } else { 0.14 },
-                        tint(burn) * w,
-                        2.,
-                    );
+                    let across = rot * Vec3::X;
+                    let rad = if burn { 0.82 } else { 0.49 };
+                    let c = tint(burn);
+                    for (p, axis, u) in [
+                        (last, prev_side, -1.),
+                        (next, across, -1.),
+                        (next, across, 1.),
+                        (last, prev_side, -1.),
+                        (next, across, 1.),
+                        (last, prev_side, 1.),
+                    ] {
+                        self.plume.extend((p + axis * (u * rad)).to_array());
+                        self.plume
+                            .extend([0., 1., 0., c.x, c.y, c.z, -3., 0., u, w * w, 0.]);
+                    }
+                    prev_side = across;
                     let edge = pos + rot * wing;
                     if hard && j < 16 {
                         self.line(tip, edge, 0.042 * w, Vec3::ONE, 0.45)

@@ -250,11 +250,12 @@ impl Game {
                 } else {
                     let r = &self.race;
                     g.race(r, i);
+                    let panel = vec4(0.01, 0.024, 0.046, 0.68);
                     let a = &r.pilots[i];
                     if a.flash > 0. {
                         g.panel(0., 0., sw, sh, vec4(1., 0.1, 0., a.flash))
                     }
-                    g.panel(20., 20., 166., 57., INK);
+                    g.panel(20., 20., 166., 57., panel);
                     g.text(
                         33.,
                         34.,
@@ -262,9 +263,9 @@ impl Game {
                         &format!("P{}   {}/{}", i + 1, r.rank(i), r.pilots.len()),
                         WHITE,
                     );
-                    g.panel(sw - 190., 20., 170., 57., INK);
+                    g.panel(sw - 190., 20., 170., 57., panel);
                     g.text(sw - 175., 38., 17., &format!("{:03.0} M/S", a.speed), ICE);
-                    g.panel(sw * 0.26, 36., sw * 0.48, 6., INK);
+                    g.panel(sw * 0.26, 36., sw * 0.48, 6., panel);
                     for (j, b) in r.pilots.iter().enumerate() {
                         g.panel(
                             sw * 0.26 + sw * 0.48 * (-b.p.z / LENGTH[k]) - 3.,
@@ -274,7 +275,7 @@ impl Game {
                             if j == i { ICE } else { GOLD },
                         )
                     }
-                    g.panel(20., sh - 90., 262., 70., INK);
+                    g.panel(20., sh - 90., 262., 70., panel);
                     for (j, (label, amount, c)) in [
                         ("BOOST", a.fuel, ICE),
                         ("HULL", a.hull, vec4(0.53, 1., 0.4, 1.)),
@@ -287,7 +288,7 @@ impl Game {
                         g.panel(112., y + 2., 154., 11., DIM * 0.4);
                         g.panel(112., y + 2., 1.54 * amount, 11., c)
                     }
-                    g.panel(sw - 288., sh - 90., 268., 70., INK);
+                    g.panel(sw - 288., sh - 90., 268., 70., panel);
                     g.text(
                         sw - 275.,
                         sh - 76.,
@@ -309,7 +310,7 @@ impl Game {
                     let limit = rim(k, -a.p.z);
                     let alt = a.p.y;
                     let gauge_y = sh * 0.5 - 70.;
-                    g.panel(sw - 88., gauge_y - 25., 68., 190., INK);
+                    g.panel(sw - 88., gauge_y - 25., 68., 190., panel);
                     g.text(
                         sw - 80.,
                         gauge_y - 14.,

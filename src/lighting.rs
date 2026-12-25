@@ -8,6 +8,7 @@ const RH: i32 = 288;
 
 pub struct Lighting {
     rock: Texture,
+    skin: Texture,
     depth: Texture,
     water: Texture,
     depth_fb: Framebuffer,
@@ -39,26 +40,29 @@ unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -
 }
 impl Lighting {
     pub unsafe fn new(g: &Context) -> Self {
-        let mut img = png::Decoder::new(&include_bytes!("../assets/sandstone.png")[..])
-            .read_info()
-            .unwrap();
-        let mut bytes = vec![0; img.output_buffer_size()];
-        let info = img.next_frame(&mut bytes).unwrap();
-        if info.color_type == png::ColorType::Rgb {
-            bytes = bytes
-                .chunks_exact(3)
-                .flat_map(|p| [p[0], p[1], p[2], 255])
-                .collect();
-        }
-        let rock = texture(
-            g,
-            SRGB8_ALPHA8,
-            info.width as i32,
-            info.height as i32,
-            Some(&bytes),
-        );
-        g.generate_mipmap(TEXTURE_2D);
-        g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
+        let load = |data: &[u8]| {
+            let mut img = png::Decoder::new(data).read_info().unwrap();
+            let mut bytes = vec![0; img.output_buffer_size()];
+            let info = img.next_frame(&mut bytes).unwrap();
+            if info.color_type == png::ColorType::Rgb {
+                bytes = bytes
+                    .chunks_exact(3)
+                    .flat_map(|p| [p[0], p[1], p[2], 255])
+                    .collect();
+            }
+            let rock = texture(
+                g,
+                SRGB8_ALPHA8,
+                info.width as i32,
+                info.height as i32,
+                Some(&bytes),
+            );
+            g.generate_mipmap(TEXTURE_2D);
+            g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
+            rock
+        };
+        let rock = load(include_bytes!("../assets/sandstone.png"));
+        let skin = load(include_bytes!("../assets/skin.png"));
         let depth = texture(g, DEPTH_COMPONENT24, RES, RES, None);
         g.tex_parameter_i32(
             TEXTURE_2D,
@@ -94,6 +98,7 @@ impl Lighting {
         );
         Self {
             rock,
+            skin,
             depth,
             water,
             depth_fb,
@@ -137,6 +142,7 @@ impl Lighting {
         let u = |s| g.get_uniform_location(world, s);
         for (i, name, t) in [
             (1, "rock", Some(self.rock)),
+            (4, "skin", Some(self.skin)),
             (2, "depthMap", Some(self.depth)),
             (3, "river", None),
         ] {

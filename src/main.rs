@@ -196,6 +196,16 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         game.race.step([Input::default(); 4]);
     }
     snap(&game, g, "solo");
+    for _ in 0..118 {
+        game.race.step(
+            [Input {
+                y: 1.,
+                x: 0.28,
+                ..Default::default()
+            }; 4],
+        );
+    }
+    snap(&game, g, "climb");
     game.page = Page::Help;
     snap(&game, g, "help");
     game.n = 4;
