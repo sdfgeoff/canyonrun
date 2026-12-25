@@ -273,6 +273,7 @@ pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
         || p.y > rim(k, s) - r
         || (p.x - center(k, s)).abs() > width(k, s) - r
         || (i > 0 && s < LENGTH[k] - 40. && (p - q).xz().length() < 6. + r && p.y < 32. + r)
+        || crate::ground::hit(k, p, r).is_some()
 }
 impl Shot {
     fn guide(&mut self, target: &Pilot, dt: f32) {

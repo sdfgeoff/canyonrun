@@ -1,3 +1,4 @@
+use crate::ground::Shore;
 // Course landmarks use the same world-space stone materials as the slopes.
 use crate::{
     render::Gfx,

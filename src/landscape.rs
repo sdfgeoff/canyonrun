@@ -1,3 +1,4 @@
+use crate::ground::Shore;
 // All distances are world metres. Sample by absolute course station so the
 // same ledges meet at chunk boundaries in every player's view.
 use crate::{
@@ -210,94 +211,7 @@ impl Gfx {
                     0.,
                 ]);
             }
-            for (index, side) in [-1., 1.].into_iter().enumerate() {
-                let seed = j * 811 + index as i32 * 59;
-                let beach = rgb([0x91572e, 0xadb5bc, 0x293a28, 0x25192b][k]);
-                let shelf = |l: i32, p: Vec3, u: f32| {
-                    let t = l as f32 * 6.;
-                    let wall = point(k, t, side * (width(k, t) + 8.), 0.);
-                    let h = (u * 4.).min(1.) * (0.26 + 0.46 * rand(l * 733 + index as i32))
-                        + u * u * 1.35;
-                    p.lerp(wall, u) + Vec3::Y * h
-                };
-                let mut last = [a[index], b[index]];
-                for u in [0.12, 0.52, 1.] {
-                    let next = [shelf(j, a[index], u), shelf(j + 1, b[index], u)];
-                    self.face(
-                        [last[0], last[1], next[1], next[0]],
-                        beach * (0.58 + 0.42 * u),
-                        -0.23,
-                        0.,
-                    );
-                    last = next;
-                }
-                if step > 34 {
-                    continue;
-                }
-                let cluster = rand(seed);
-                let count = if cluster > 0.75 { 5 } else { 2 };
-                let s = j as f32 * 6.;
-                let crest = point(k, s, side * (width(k, s) + 3.), -3.);
-                let size = 6. + rand(seed + 61) * 9.;
-                let rock = if k == 0 { rgb(0xad5730) } else { stone(k) };
-                self.boulder(crest, size, rock * (0.51 + 0.33 * cluster), seed + 64);
-                if (k == 0 || k == 2) && cluster > 0.66 {
-                    // Scatter groups out into the current, with low flat tops.
-                    for n in 0..4 {
-                        let key = seed + 71 * n;
-                        let r = 1.15 + rand(key + 3) * 2.14;
-                        let p = a[index]
-                            + vec3(-side * rand(key + 4) * 6., -0.38 * r, rand(key + 2) * 6.);
-                        self.boulder(p, r, rock * 0.54, key);
-                    }
-                }
-                for n in 0..count {
-                    let key = seed + n * 37 + 6;
-                    let u = if n == 0 {
-                        rand(key) * 0.32 - 0.075
-                    } else {
-                        rand(key) * 0.85
-                    };
-                    let p = shelf(j, a[index], u).lerp(shelf(j + 1, b[index], u), rand(key + 1));
-                    let r = 0.4 + rand(key + 2).powi(2) * (1.24 + cluster * 3.01);
-
-                    self.boulder(
-                        p - Vec3::Y * r * 0.21,
-                        r,
-                        rock * (0.35 + 0.56 * rand(key + 5)),
-                        key,
-                    );
-                }
-            }
-        }
-    }
-    pub fn boulder(&mut self, p: Vec3, r: f32, c: Vec3, key: i32) {
-        let h = r * (0.56 + rand(key + 11) * 0.54);
-        let mut last = [Vec3::ZERO; 5];
-        for (l, (w, y)) in [(1., -0.32), (0.94, 0.5), (0.56, 0.91)]
-            .into_iter()
-            .enumerate()
-        {
-            let ring = std::array::from_fn(|j| {
-                let seed = key + j as i32;
-                let a = j as f32 * 1.256637 + rand(key) * 6.;
-                let d = r * w * (0.72 + 0.59 * rand(seed));
-                p + vec3(
-                    d * a.cos() + 0.26 * r * y,
-                    h * (y + rand(seed + 81) * 0.18),
-                    d * a.sin() * 0.82,
-                )
-            });
-            if l > 0 {
-                for j in 0..5 {
-                    let b = (j + 1) % 5;
-                    self.face([last[j], last[b], ring[b], ring[j]], c, -0.16, 0.);
-                }
-            }
-            last = ring;
-        }
-        for j in 1..4 {
-            self.face([last[0], last[j], last[j + 1], last[0]], c, -0.16, 0.);
+            self.shore(k, j, step);
         }
     }
 }

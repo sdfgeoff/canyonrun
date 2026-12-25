@@ -81,6 +81,8 @@ pub fn sweep(k: usize, start: Vec3, q: Quat, a: &Pilot) -> Option<(f32, Cause)> 
                 } else if (p.x - center(k, s)).abs() >= width(k, s) - radius {
                     let slope = tangent(k, s) + side * (width(k, s + 1.) - width(k, s - 1.)) * 0.5;
                     vec3(-side, 0., -side * slope).normalize()
+                } else if let Some(n) = crate::ground::hit(k, p, radius) {
+                    n
                 } else {
                     let d = p - pillar(k, (s / PILLAR_GAP).round() as i32);
                     if d.y > 32. + radius - 0.05 {

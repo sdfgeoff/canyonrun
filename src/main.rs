@@ -3,6 +3,7 @@ mod caldera;
 mod effects;
 mod foliage;
 mod game;
+mod ground;
 mod hud;
 mod landmarks;
 mod landscape;
