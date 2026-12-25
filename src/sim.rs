@@ -37,7 +37,8 @@ pub fn rim(k: usize, s: f32) -> f32 {
     60. + 9. * (s / 153. + k as f32).sin() + 4. * (s / 85.).sin()
 }
 pub fn width(k: usize, s: f32) -> f32 {
-    46. + 6. * (s / 70. + k as f32).cos()
+    let basin = ((s - 190.) / 93. + k as f32 * 0.56).cos() * 0.5 + 0.5;
+    46. + 6. * (s / 70. + k as f32).cos() + basin.powi(3) * 34. * ((s - 55.) / 85.).clamp(0., 1.)
 }
 pub fn point(k: usize, s: f32, x: f32, y: f32) -> Vec3 {
     vec3(center(k, s) + x, y, -s)

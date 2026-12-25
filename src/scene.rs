@@ -48,14 +48,14 @@ impl Gfx {
         self.terrain(k, s, false);
     }
     fn terrain(&mut self, k: usize, s: f32, reverse: bool) {
-        let stone = rgb([0xd9370e, 0x4898ef, 0x183925, 0x191327][k]);
+        let stone = crate::landscape::stone(k);
         let water = rgb([0x012324, 0x021532, 0x001c12, 0xfe1600][k]);
         let origin = point(k, s, 0., 0.);
         let corners = [
-            vec3(-868., 0., -868.),
-            vec3(868., 0., -868.),
-            vec3(868., 0., 868.),
-            vec3(-868., 0., 868.),
+            vec3(-1160., 0., -1160.),
+            vec3(1160., 0., -1160.),
+            vec3(1160., 0., 1160.),
+            vec3(-1160., 0., 1160.),
         ];
         let top = Vec3::Y * 690.;
         for n in 0..4 {
@@ -69,8 +69,9 @@ impl Gfx {
             -2.,
             0.,
         );
+        self.horizon(k, s, reverse);
         let j = (s / 12.).floor() as i32;
-        for step in -7..52 {
+        for step in -7..94 {
             let i = j + if reverse { -step } else { step };
             let dist = i as f32 * 12.;
             let pt = |x, y, z| point(k, dist + z, x, y);
@@ -87,56 +88,13 @@ impl Gfx {
             );
             for side in [-1., 1.] {
                 let seed = i + side as i32 * 3124;
-                let edge = |l: i32, z: i32| {
-                    let t = dist + z as f32 * 12.;
-                    let m = seed + z;
-                    // Recessed seams and buttresses, with stepped strata near the rim.
-                    let band = l / 3;
-                    let base = rand(m * 17 + band) * 3. + rand(m.div_euclid(3) + band) * 4.;
-                    let inset = if l % 3 == 1 {
-                        rand(m.div_euclid(3) * 73 + band) * 1.9
-                    } else {
-                        0.
-                    };
-                    let x = width(k, t) + base * 0.66 + inset + band as f32 * 0.31;
-                    let h = if l == 0 {
-                        -1.
-                    } else {
-                        (band as f32 + [0., 0.12, 0.26][(l % 3) as usize]) * rim(k, t) / 5.
-                            + rand(m * 13 + band) * 1.3
-                    };
-                    point(k, t, x * side, h)
-                };
-                for l in 0..15 {
-                    let mut color = stone * (0.89 + 0.26 * rand(l * 91 + seed.div_euclid(9)));
-                    if k == 1 && l >= 12 {
-                        color = Vec3::ONE
-                    }
-                    if k == 2 && (l > 10 || l % 3 == 1) {
-                        color = rgb(0x43791b) * (0.5 + rand(seed))
-                    }
-                    self.face(
-                        [edge(l, 0), edge(l, 1), edge(l + 1, 1), edge(l + 1, 0)],
-                        color,
-                        -0.1,
-                        0.,
-                    );
+                if step > 51 {
+                    let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
+                    self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
+                    continue;
                 }
-                let ridge = |z: i32| {
-                    let m = seed + z;
-                    edge(15, z)
-                        + vec3(
-                            side * (13. + rand(m) * 18.),
-                            6. + rand(m.div_euclid(5)) * 39. + rand(m) * 5.,
-                            0.,
-                        )
-                };
-                self.face(
-                    [edge(15, 0), edge(15, 1), ridge(1), ridge(0)],
-                    stone,
-                    -0.1,
-                    0.,
-                );
+                self.cliff(k, i, side);
+                let edge = |l, z| crate::landscape::edge(k, i + z, side, l);
                 // Sloping gravel shelves narrow the water visually without hiding the wall.
                 let bank = |z: i32| {
                     let t = dist + z as f32 * 12.;
@@ -170,7 +128,7 @@ impl Gfx {
                     }
                 }
                 if i % 40 == 18 {
-                    let root = pt(side * 69., rim(k, dist) - 1., 6.);
+                    let root = pt(side * (width(k, dist) + 23.), rim(k, dist) - 1., 6.);
                     for step in 0..9 {
                         let a = step as f32 * std::f32::consts::TAU / 9.;
                         let b = (step + 1) as f32 * std::f32::consts::TAU / 9.;
@@ -193,7 +151,7 @@ impl Gfx {
                         } else {
                             3. + 16. * (1. - u * u).sqrt() + rand(l) * 1.6
                         };
-                        pt(side * u * 67., rim(k, dist + z) + h, z)
+                        pt(side * u * (width(k, dist) + 22.), rim(k, dist + z) + h, z)
                     };
                     for l in 0..14 {
                         for z in [0., 13.] {

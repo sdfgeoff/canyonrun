@@ -2,6 +2,7 @@ mod audio;
 mod effects;
 mod game;
 mod hud;
+mod landscape;
 mod lighting;
 mod render;
 mod scene;
@@ -189,6 +190,30 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         enc.set_color(png::ColorType::Rgba);
         enc.write_header().unwrap().write_image_data(&img).unwrap();
     };
+    // Repeatable chase-camera samples for landscape comparisons.
+    if std::env::var_os("CANYON_VIEWS").is_some() {
+        for k in 0..4 {
+            let mut race = sim::Race::new(k, 1, [0, 1, 2, 3]);
+            race.time = 3.;
+            race.pilots.truncate(1);
+            for (label, s, x, y, heading) in [
+                ("", 74., -17., 34., 0.11),
+                ("bend", 570., 10., 24., sim::tangent(k, 570.)),
+                ("low", 1365., -4., 10., sim::tangent(k, 1365.)),
+            ] {
+                let a = &mut race.pilots[0];
+                a.p = sim::point(k, s, x, y);
+                a.speed = sim::CRUISE;
+                a.velocity = glam::vec3(heading, 0., -1.).normalize() * a.speed;
+                a.roll = -0.28;
+                g.begin([0, 0, w, h], scene::sky(k));
+                g.race(&race, 0);
+                g.flush();
+                save(g, &format!("view{k}{label}"));
+            }
+        }
+        return;
+    }
     g.begin([0, 0, w, h], scene::rgb(0x182433));
     g.missile_preview();
     save(g, "missiles");

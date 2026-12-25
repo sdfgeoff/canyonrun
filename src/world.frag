@@ -93,12 +93,23 @@ void main() {
     return;
   }
   if (M.x < -1.5) {
-    vec2 plane = v.xz * 3. / max(.08, -v.y);
-    float clouds =
-        noise(plane) + .47 * noise(plane * 2.5) + .21 * noise(plane * 6.);
-    vec3 sky = mix(vec3(1., .91, .78), fog * vec3(.53, .85, 1.),
-                   smoothstep(-.03, .55, -v.y));
-    sky = mix(sky, vec3(1., .98, .95), smoothstep(.95, 1.38, clouds) * .7);
+    vec3 ray = -v;
+    vec2 plane = ray.xz * 2. / max(.08, ray.y);
+    float clouds = noise(plane) + .47 * noise(plane * 2.5) + .21 * noise(plane * 6.) + .1 * noise(plane * 15.);
+    vec3 sky = mix(vec3(1., .91, .78), fog * vec3(.36, .83, 1.),
+                   smoothstep(.02, .45, ray.y));
+    sky = mix(sky, vec3(1., .98, .95), smoothstep(.91, 1.33, clouds) * .88);
+    // The far basin continues past the last visible mesh. Sample a unit
+    // circle so distant silhouettes stay fixed under camera translation.
+    vec2 d=normalize(ray.xz);
+    for(int l=0;l<3;l++){
+        vec2 q=d*9.+float(l)*39.;
+        float ridge=.06+.15*noise(q)+.059*noise(q*3.)+.019*noise(q*13.)+.009*noise(q*48.);
+        ridge-=float(l)*.058;
+        float relief=noise(q*61.+ray.y*3.)*.05;
+        vec3 layer=mix(vec3(.85,.78,.73),vec3(.57,.52,.54),float(l)*.4)+relief;
+        sky=mix(sky,layer,1.-smoothstep(ridge-.002,ridge+.002,ray.y));
+    }
     color = vec4(sky, 1.);
     return;
   }
@@ -191,8 +202,8 @@ void main() {
     return;
   }
   rgb = mix(rgb, reflected, fresnel);
-  float haze = 1. - exp(-pow(length(eye - P) / 515., 1.72));
-  rgb = mix(rgb, mix(fog, vec3(.88, .79, .69), .48), haze);
+  float haze = 1. - exp(-pow(length(eye - P) / 735., 1.55)*mix(1.21,.64,smoothstep(0.,140.,P.y)));
+  rgb = mix(rgb, mix(vec3(.23,.28,.38),vec3(.6,.43,.31),haze), haze);
   color = vec4(
       pow(clamp((rgb * (2.51 * rgb + .03)) / (rgb * (2.43 * rgb + .59) + .14),
                 0., 1.),
