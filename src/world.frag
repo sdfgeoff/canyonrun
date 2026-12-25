@@ -598,7 +598,7 @@ void main() {
   }
   if (aircraft) {
     rgb *= surfaceAO;
-    rgb += max(0., C.z) * vec3(.08,1.9,5.5);
+    rgb += C.z < 0. ? -C.z * vec3(5.,1.28,.11) : C.z * vec3(.08,1.9,5.5);
     if (M.y < 0.) rgb = rgb * .36 + vec3(2.,.28,.012)*max(0.,-M.y-1.);
   }
   rgb += base * max(0., M.y);

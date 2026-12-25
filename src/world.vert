@@ -48,7 +48,10 @@ void main() {
   if (useFrame) {
     P = (airframe*vec4(P,1.)).xyz;
     N = mat3(airframe)*N;
-    if (M.x == 4.) C.z *= max(flight.z,0.);
+    if (M.x == 4.) {
+      if (C.z < 0.) C.z = -C.z;
+      else C.z *= flight.z > 1. ? -1.6 : max(flight.z,0.);
+    }
     if (flight.z < 0.) {
       M = vec2(4.,flight.z);
       C.z = 0.;

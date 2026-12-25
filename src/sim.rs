@@ -743,6 +743,27 @@ impl Race {
 mod tests {
     use super::*;
     #[test]
+    fn elevons_mix_pitch_and_roll_with_servo_lag() {
+        let demand = |x, y| {
+            let mut race = Race::new(0, 1, [0; 4]);
+            race.time = 0.;
+            let mut u = [Input::default(); 4];
+            u[0].x = x;
+            u[0].y = y;
+            race.step(u);
+            race.pilots[0].surfaces
+        };
+        let pitch = demand(0., 1.);
+        assert!(pitch.x > 0. && pitch.x < 0.23);
+        assert_eq!(pitch.x, pitch.y);
+        let bank = demand(1., 0.);
+        assert!(bank.x < 0.);
+        assert_eq!(bank.x, -bank.y);
+        assert_eq!(bank, -demand(-1., 0.));
+        assert!(demand(1., 1.).abs().max_element() <= 0.314 * DT * 17.);
+    }
+
+    #[test]
     fn cannon_clock_and_first_frame() {
         let mut r = Race::new(0, 2, [0; 4]);
         r.time = 0.;

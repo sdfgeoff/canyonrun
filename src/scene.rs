@@ -124,6 +124,50 @@ impl Gfx {
             self.needle(k, p, i);
         }
     }
+    // Cross-sections of the hot gas column. The first slices sit inside
+    // the petals, so the near lip masks them naturally at oblique angles.
+    fn exhaust_light(&mut self, root: Vec3, q: Quat, burner: bool, time: f32) {
+        let tint = if burner {
+            vec3(1., 0.29, 0.046)
+        } else {
+            vec3(0.068, 0.36, 1.)
+        };
+        let flicker = 1. + 0.035 * (time * 92. + root.x).sin();
+        for (offset, radius, power) in [
+            (-0.146, 0.65, 0.62),
+            (0.005, 0.64, 0.88),
+            (0.139, 0.71, 0.65),
+            (0.24, 1.04, 0.21),
+            (0.391, 0.68, 0.23),
+        ] {
+            let p = root + q * Vec3::Z * offset;
+            let extent = radius * if burner { 1.14 } else { 1. };
+            for (x, y) in [
+                (-1., -1.),
+                (1., -1.),
+                (1., 1.),
+                (-1., -1.),
+                (1., 1.),
+                (-1., 1.),
+            ] {
+                self.plume
+                    .extend((p + q * vec3(x * extent, y * extent, 0.)).to_array());
+                self.plume.extend([
+                    0.,
+                    1.,
+                    0.,
+                    tint.x,
+                    tint.y,
+                    tint.z,
+                    -5.,
+                    0.,
+                    x,
+                    y,
+                    power * flicker,
+                ]);
+            }
+        }
+    }
     fn tracer(&mut self, eye: Vec3, start: Vec3, end: Vec3) {
         let ray = end - start;
         let length = ray.length();
@@ -261,6 +305,9 @@ impl Gfx {
                     self.engine_fire(b, engine, r.time, i == id);
                 }
                 let mut last = b.p + q * engine;
+                if b.ship == 0 {
+                    self.exhaust_light(last, q, b.burn, r.time);
+                }
                 let mut prev_side = q * Vec3::X;
                 let wing = vec3(side * 3.6, 0., [2.45, 1.68, 2.45, -1.8][b.ship]);
                 let mut tip = b.p + q * wing;

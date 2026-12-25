@@ -96,8 +96,9 @@ when all humans finish.
    mesh objects with material slots, X right, Y forward and Z up. Save the
    .blend, then regenerate the corresponding asset, for example
    `blender -b art/arrow.blend --python-exit-code 1 -P art/export.py`.
-   Commit both files. The exporter writes triangle lists with 11 little-endian
-   floats per vertex (position, normal, RGB, metallic, glow). Exhaust and
+   Commit the master, mesh and any exported texture maps together. The
+   exporter writes triangle lists with 11 little-endian floats per vertex.
+   The default layout is position, normal, RGB, metallic and glow. Exhaust and
    wingtip offsets in src/scene.rs should follow edits to the geometry.
 4. Run `cargo test`, `cargo fmt --check` and
    `cargo clippy --all-targets -- -D warnings`. With a graphical display,
@@ -106,6 +107,32 @@ when all humans finish.
    timed race frames in a hidden window after five warm-up frames, without
    presenting. The results screenshot uses example finish times.
 5. The UI uses DejaVu Sans Bold. See assets/font-license.txt.
+
+## Arrow workshop
+
+1. Edit `art/arrow.blend`. Its hidden LAYOUT collection contains the volume
+   study and proposed access points. Toggle the Outliner eye to see them.
+   Boolean tools and layout shapes are hidden from export with `hide_render`.
+   Keep render and viewport modifier settings in sync for the game export.
+2. In Blender, rotate **Hinged retaining hoop** on local X to lift the glazing,
+   and **Rudder L/R** on local Z to turn a rudder. The doors, louvres, inlet
+   lips, exhaust leaves and covers are separate parts. Save in the flight
+   pose. Only the elevons move under flight controls. Their local X axes
+   pass through the hinge pins. Both respond to pitch and oppose one
+   another for bank. This is a visual response to the existing controls.
+3. The three packed images export as `assets/arrow_{base,orm,normal}.png`.
+   Base colour uses sRGB. Occlusion, roughness and metalness occupy R, G
+   and B in the linear ORM map. The tangent normal map is linear. The
+   fragment shader derives its frame from position and UV derivatives.
+   Canopy transparency uses a separate blended pass. Reflections use an
+   approximation of the sky and ground.
+4. Textured vertices reuse the last five floats for UV, emission, surface
+   tag and auxiliary data. Tag 4 identifies opaque skin and 5 glazing.
+   Negative emission marks steady position lights. For tags 4.1 and 4.2
+   (left and right elevons), the emission and auxiliary slots instead hold
+   the Blender Z and Y coordinates of the hinge. Changing the origin moves
+   the pivot after export. The draw path indexes the intact mesh once and
+   reuses the same vertices for the individual breakaway regions.
 
 ## Landscape checks
 
