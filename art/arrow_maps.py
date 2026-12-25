@@ -36,4 +36,7 @@ slopes = [Image.fromarray(np.clip(128-127*v,0,255).astype('uint8')) for v in (dx
 Image.merge("RGBA", (*inks,*slopes)).save(out/"arrow_detail.png")
 for channel in ["base","normal","orm"]:
     image = base if channel=="base" else Image.open(source/(channel+".png"))
+    # Dedicated satin grey elastomer in the unused margin beyond the wing.
+    swatch = dict(base=(104,110,115), orm=(231,172,1), normal=(128,128,255))
+    image.paste(swatch[channel], (4032,976,4096,1072))
     image.resize((2048,1024),Image.Resampling.LANCZOS).save(out/f"arrow_{channel}.png")

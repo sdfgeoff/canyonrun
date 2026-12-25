@@ -18,16 +18,58 @@ def ratio(name,n,far):
         return min(1,max(10/n,.038)) if far and n>=200 else (0 if far else .145)
     if far and key not in ('Helmet','Visor','Ejection','Outboard','Pressure','Power','Rail','Edge','Vent'):return 0
     return min(1,max(12/n,.028)) if far else min(1,max(18/n,.22))
+# Keep the exposed band of each cover seal. Collapsing all four rim loops
+# together left gaps through to the dark bay underneath the panel.
+from mathutils import Vector
+def seal_surface(mesh, axis):
+    n = len(mesh.vertices) // 4
+    assert len(mesh.polygons) == 3*n
+    coords = []
+    for j in range(n):
+        outside, inside = (mesh.vertices[j+i*n].co for i in (1,2))
+        # Extend slightly beneath both lips to tolerate the simplified cutout.
+        edge = (outside-inside).normalized()
+        for p in (outside + edge*.0014, inside - edge*.001):
+            coords.append(p + axis*.00165)
+    faces = []
+    for i in range(0,2*n,2):
+        k = (i+2)%(2*n)
+        face = (i,k,k+1,i+1)
+        if (coords[k]-coords[i]).cross(coords[i+1]-coords[i]).dot(axis)<0:
+            face = face[::-1]
+        faces.append(face)
+    band = bpy.data.meshes.new("Seal face")
+    band.from_pydata(coords,[],faces)
+    band.materials.append(mesh.materials[0])
+    layer = band.uv_layers.new()
+    for loop in layer.data:
+        loop.uv = (4064/4096, .5)
+    return band
+
+bands={}
 original=[]
 for obj in bpy.context.scene.objects:
     if obj.hide_render or obj.type!='MESH': continue
     ob=obj.evaluated_get(dg)
     m=bpy.data.meshes.new_from_object(ob)
+    if obj.name.startswith(("Seal ","Rebate ")) and not obj.name.startswith("Seal strip"):
+        cover = bpy.data.objects.get(obj.name.split(" ",1)[1]+" • cover")
+        if cover and "removal_axis" in cover:
+            if obj.name.startswith("Rebate "):
+                bands[obj.name] = None
+            else:
+                axis = ob.matrix_world.to_3x3().inverted() @ Vector(cover["removal_axis"])
+                bands[obj.name] = seal_surface(m, axis)
     original.append((obj.name,m,ob.matrix_world.copy(),obj.get('control')))
 for far in (False,True):
     parts=[]
     for name,m,mat,control in original:
         r=ratio(name,len(m.loop_triangles),far)
+        if not far and name in bands:
+            m = bands[name]
+            if m is None:
+                continue
+            r = 1
         if not r:continue
         o=bpy.data.objects.new('LOD '+name,m)
         bpy.context.scene.collection.objects.link(o)
