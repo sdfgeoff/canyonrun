@@ -101,3 +101,18 @@ CPAL plays the Sound-generated art/audio/cannon.wav (48 kHz stereo PCM16).
 The matching .dat is the source latent. A 35 ms scheduling buffer absorbs
 render jitter. Late voices start partway into the sample. The game continues
 silently if no supported output opens. Capture and smoke modes are silent.
+
+## Missile art
+
+Edit `art/missile.blend` and export with
+`blender -b art/missile.blend --python-exit-code 1 -P art/export.py`.
+Pack the updated **Missile paint** image before saving. The exporter copies
+its packed PNG to `assets/missile.png`. The red stripe and fin tips are the
+team-colour mask. Player slots 1 through 4 use orange-red, cyan, lime and
+magenta, independent of ship choice. The missile vertex stream uses the
+three colour fields for UV and the material's flare flag. The engine draws
+the flagged geometry additively while the motor burns.
+
+The export has 800 solid triangles and 120 flare triangles. The wake adds
+up to 30 camera-facing quads, for 980 triangles total per burning missile.
+Use `--capture` to check all four liveries in `captures/missiles.png`.

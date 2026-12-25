@@ -8,7 +8,7 @@ uniform uvec4 bins[120];
 uniform vec4 lights[32];
 uniform vec3 power[32];
 uniform float time;
-uniform sampler2D rock, river, skin;
+uniform sampler2D rock, river, skin, missilePaint;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform bool reflection;
@@ -62,6 +62,12 @@ void main() {
   if (dot(n, v) < 0.)
     n = -n;
   float metal = max(M.x, 0.), rough = mix(.78, .22, sqrt(metal));
+  if (M.x < -3.5) {
+    float heat = 1. - clamp(Q.x, 0., 1.);
+    float core = smoothstep(.56, .98, heat) * smoothstep(.0, .45, dot(n, v));
+    color = vec4(C + vec3(1., .94, .8) * core, heat * .68);
+    return;
+  }
   if (M.x < -2.5) {
     float core = exp(-Q.x * Q.x * 31.);
     float aura = exp(-Q.x * Q.x * 4.);
@@ -80,7 +86,14 @@ void main() {
   }
   if (reflection && (P.y < .05 || M.x < -.5))
     discard;
-  if (metal > .01 && metal < .7) {
+  if (M.x > 1.5) {
+    metal = M.x - 2.;
+    vec3 paint = texture(missilePaint, Q.xy).rgb;
+    // Isolate the red livery without tinting the white ceramic or dark nozzle.
+    float mask = smoothstep(.03, .55, paint.r - max(paint.g, paint.b));
+    base = mix(paint, C * paint.r, mask);
+    rough = mix(.38, .21, metal);
+  } else if (metal > .01 && metal < .7) {
     vec2 uv = vec2(abs(Q.x) + .75 * Q.y, Q.z + Q.y * .37) / 2.85;
     float panels = texture(skin, uv, -0.65).r;
     float seam = abs(fract(uv.y * 2. + .08) - .5);

@@ -7,6 +7,14 @@ pub fn rgb(hex: u32) -> Vec3 {
         (hex & 255) as f32,
     ) / 255.
 }
+pub fn missile_color(owner: usize) -> Vec3 {
+    [
+        vec3(1., 0.073, 0.009),
+        vec3(0.012, 0.61, 1.),
+        vec3(0.31, 1., 0.019),
+        vec3(0.84, 0.025, 0.94),
+    ][owner]
+}
 pub fn sky(k: usize) -> Vec3 {
     rgb([0x8ed8f5, 0xb5dbfa, 0x9fdfdf, 0x796895][k])
 }
@@ -309,6 +317,20 @@ impl Gfx {
                 .extend([0., 1., 0., 1., 0.54, 0.09, -3., 0., u, alpha, 0.]);
         }
     }
+    pub fn missile_preview(&mut self) {
+        let mid = vec3(0., 27., -56.);
+        for i in 0..4 {
+            let pos = mid + vec3(0., (1.5 - i as f32) * 0.81, 0.);
+            self.missile(pos, Vec3::NEG_Z, missile_color(i), true);
+        }
+        self.world(
+            mid + vec3(-5., 0.25, 2.6),
+            mid + Vec3::Z * 0.55,
+            sky(0),
+            0.,
+            0.66,
+        );
+    }
     pub fn race(&mut self, r: &Race, id: usize) -> Mat4 {
         let a = &r.pilots[id];
         let s = -a.p.z;
@@ -409,19 +431,53 @@ impl Gfx {
                 self.tracer(eye, b.start, b.p);
                 continue;
             }
-            let color = vec3(1., 0.12, 0.025);
-            self.line(
-                b.p,
-                b.p - b.v.normalize_or_zero() * 1.6,
-                0.19,
-                Vec3::splat(0.35),
-                0.,
-            );
-            if r.tick * STEP - b.born < MOTOR {
-                self.line(b.p, b.p - b.v * 0.024, 0.25, color, 4.);
-                self.lamps.push((b.p, color * 14., 14.));
+            let color = missile_color(b.owner);
+            let burning = r.tick * STEP - b.born < MOTOR;
+            let dir = b.v.normalize_or_zero();
+            self.missile(b.p, dir, color, burning);
+            if burning {
+                self.lamps.push((b.p - dir * 1.65, color * 5., 7.));
+            }
+        }
+        // World-space exhaust persists briefly after impact or burnout.
+        for e in &r.exhaust {
+            let color = missile_color(e.owner);
+            let across = (e.to - e.from).cross(eye - e.from).normalize_or(Vec3::X);
+            let age = (r.tick - e.tick) as f32;
+            for (p, u, t) in [
+                (e.from, -1., 1.),
+                (e.from, 1., 1.),
+                (e.to, 1., 0.),
+                (e.to, 1., 0.),
+                (e.to, -1., 0.),
+                (e.from, -1., 1.),
+            ] {
+                let life = 1. - (age + t) / WAKE_TICKS as f32;
+                self.plume
+                    .extend((p + across * u * (0.8 - 0.48 * life)).to_array());
+                self.plume.extend([
+                    0.,
+                    1.,
+                    0.,
+                    color.x,
+                    color.y,
+                    color.z,
+                    -3.,
+                    0.,
+                    u,
+                    life * life * 0.72,
+                    0.,
+                ]);
             }
         }
         self.world(eye, look, sky(k), r.time, if a.burn { 1.25 } else { 1.1 })
     }
+}
+
+#[test]
+fn missile_budget_including_wake() {
+    let bytes = include_bytes!("../assets/missile.mesh");
+    assert_eq!(bytes.len() % (11 * 4 * 3), 0);
+    let model = bytes.len() / (11 * 4 * 3);
+    assert!(model + 2 * WAKE_TICKS as usize <= 1000);
 }

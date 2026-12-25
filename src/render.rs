@@ -92,15 +92,17 @@ impl Gfx {
             glow::TEXTURE_MIN_FILTER,
             glow::LINEAR_MIPMAP_LINEAR as i32,
         );
-        let models = ["arrow", "volt", "comet", "swift", "repair", "ammo"]
-            .map(|s| {
-                std::fs::read(format!("{}/assets/{s}.mesh", env!("CARGO_MANIFEST_DIR")))
-                    .unwrap()
-                    .chunks_exact(4)
-                    .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-                    .collect()
-            })
-            .into();
+        let models = [
+            "arrow", "volt", "comet", "swift", "repair", "ammo", "missile",
+        ]
+        .map(|s| {
+            std::fs::read(format!("{}/assets/{s}.mesh", env!("CARGO_MANIFEST_DIR")))
+                .unwrap()
+                .chunks_exact(4)
+                .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+                .collect()
+        })
+        .into();
         Self {
             light: crate::lighting::Lighting::new(&gl),
             gl,
@@ -285,6 +287,24 @@ impl Gfx {
             self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
             self.mesh.extend_from_slice(&v[6..]);
             self.mesh.extend_from_slice(&v[..3]);
+        }
+    }
+    pub fn missile(&mut self, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {
+        let q = Quat::from_rotation_arc(Vec3::NEG_Z, dir);
+        for v in self.models[6].chunks_exact(11) {
+            let flare = v[8] > 0.5;
+            if flare && !burning {
+                continue;
+            }
+            let out = if flare {
+                &mut self.plume
+            } else {
+                &mut self.mesh
+            };
+            out.extend((pos + q * Vec3::from_slice(v)).to_array());
+            out.extend((q * Vec3::from_slice(&v[3..])).to_array());
+            out.extend(tint.to_array());
+            out.extend([if flare { -4. } else { 2. + v[9] }, 0., v[6], v[7], 0.]);
         }
     }
     pub fn face(&mut self, pts: [Vec3; 4], c: Vec3, m: f32, e: f32) {

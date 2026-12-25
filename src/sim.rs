@@ -113,9 +113,17 @@ pub struct Pickup {
     pub ammo: bool,
     pub delay: f32,
 }
+pub const WAKE_TICKS: u64 = 30;
+pub struct Exhaust {
+    pub tick: u64,
+    pub owner: usize,
+    pub from: Vec3,
+    pub to: Vec3,
+}
 pub struct Race {
     pub pilots: Vec<Pilot>,
     pub shots: Vec<Shot>,
+    pub exhaust: VecDeque<Exhaust>,
     pub gun_events: Vec<u64>,
     pub impacts: Vec<(Vec3, Vec3)>,
     pub drops: Vec<Pickup>,
@@ -252,6 +260,7 @@ impl Race {
                 })
                 .collect(),
             shots: vec![],
+            exhaust: VecDeque::new(),
             gun_events: vec![],
             impacts: vec![],
             drops,
@@ -504,9 +513,17 @@ impl Race {
                 v: dir * if missile { 205. } else { BULLET_SPEED },
             });
         }
+        while self
+            .exhaust
+            .front()
+            .is_some_and(|e| self.tick - e.tick >= WAKE_TICKS)
+        {
+            self.exhaust.pop_front();
+        }
         self.shots.retain_mut(|b| {
             let age = (now + STEP) - b.born;
             let dt = age.min(STEP) as f32 / CLOCK as f32;
+            let tail = b.p - b.v.normalize_or_zero() * 1.25;
             if b.missile && age > MOTOR {
                 b.target = None;
                 b.v *= 1. - 0.25 * dt;
@@ -527,6 +544,14 @@ impl Race {
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let ray = travel * hit.map_or(1., |h| h.0);
             let wall = terrain_hit(k, b.p, ray);
+            if b.missile && age <= MOTOR {
+                self.exhaust.push_back(Exhaust {
+                    tick: self.tick,
+                    owner: b.owner,
+                    from: tail,
+                    to: b.p + ray * wall.unwrap_or(1.) - b.v.normalize_or_zero() * 1.25,
+                });
+            }
             if !b.missile && (wall.is_some() || hit.is_some() || age >= 2 * CLOCK) {
                 self.impacts.push((b.start, b.p + ray * wall.unwrap_or(1.)));
             }
@@ -616,6 +641,26 @@ mod tests {
         r.pilots[1].flare = 0.;
         r.pilots[0].rockets = 0;
         assert_eq!(r.missile_lock(0), None);
+    }
+    #[test]
+    fn missile_wake_preserves_owner_and_fades_after_burnout() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.time = 0.;
+        let mut input = [Input::default(); 4];
+        input[1].missile = true;
+        r.step(input);
+        let first = r.exhaust[0].from;
+        r.step([Input::default(); 4]);
+        assert_eq!(r.exhaust[0].owner, 1);
+        assert_eq!(r.exhaust[0].from, first);
+        assert_eq!(r.exhaust[0].to, r.exhaust[1].from);
+        r.tick = MOTOR / STEP - 1;
+        r.step([Input::default(); 4]);
+        assert_eq!(r.exhaust.len(), 1);
+        for _ in 0..WAKE_TICKS {
+            r.step([Input::default(); 4]);
+        }
+        assert!(r.exhaust.is_empty());
     }
     #[test]
     fn finish() {

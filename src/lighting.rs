@@ -9,6 +9,7 @@ const RH: i32 = 288;
 pub struct Lighting {
     rock: Texture,
     skin: Texture,
+    missile: Texture,
     depth: Texture,
     water: Texture,
     depth_fb: Framebuffer,
@@ -62,6 +63,7 @@ impl Lighting {
             rock
         };
         let rock = load(include_bytes!("../assets/sandstone.png"));
+        let missile = load(include_bytes!("../assets/missile.png"));
         let skin = load(include_bytes!("../assets/skin.png"));
         let depth = texture(g, DEPTH_COMPONENT24, RES, RES, None);
         g.tex_parameter_i32(
@@ -99,6 +101,7 @@ impl Lighting {
         Self {
             rock,
             skin,
+            missile,
             depth,
             water,
             depth_fb,
@@ -143,6 +146,7 @@ impl Lighting {
         for (i, name, t) in [
             (1, "rock", Some(self.rock)),
             (4, "skin", Some(self.skin)),
+            (5, "missilePaint", Some(self.missile)),
             (2, "depthMap", Some(self.depth)),
             (3, "river", None),
         ] {

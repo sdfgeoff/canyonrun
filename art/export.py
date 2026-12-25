@@ -3,6 +3,10 @@ import bpy, struct, pathlib
 source = pathlib.Path(bpy.data.filepath)
 dest = source.parent.parent/'assets'/source.with_suffix('.mesh').name
 deps = bpy.context.evaluated_depsgraph_get()
+missile = source.stem == 'missile'
+if missile:
+    # UV colour atlas is packed into the editable master.
+    dest.with_suffix('.png').write_bytes(bpy.data.images['Missile paint'].packed_file.data)
 with dest.open('wb') as out:
     for obj in bpy.context.scene.objects:
         if obj.hide_render or obj.type != 'MESH':
@@ -14,10 +18,13 @@ with dest.open('wb') as out:
         norm = mat.to_3x3().inverted_safe().transposed()
         for tri in mesh.loop_triangles:
             material = mesh.materials[tri.material_index]
-            for i in tri.vertices:
+            for i, loop in zip(tri.vertices, tri.loops):
                 v = mesh.vertices[i]
                 x,y,z = mat @ v.co
                 a,b,c = (norm @ (v.normal if tri.use_smooth else tri.normal)).normalized()
-                out.write(struct.pack('<11f', x,z,-y,a,c,-b,*material.diffuse_color[:3],
-                                      material.metallic,material.get('glow',0.)))
+                data = (*material.diffuse_color[:3], material.metallic, material.get('glow', 0.))
+                if missile:
+                    u, v = mesh.uv_layers.active.data[loop].uv
+                    data = (u, 1-v, float(material.get('flare', False)), material.metallic, 0.)
+                out.write(struct.pack('<11f', x,z,-y,a,c,-b,*data))
         ob.to_mesh_clear()

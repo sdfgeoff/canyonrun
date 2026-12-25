@@ -159,8 +159,7 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
     std::fs::create_dir_all("captures").unwrap();
     let mut game = Game::new();
     game.clock = 0.3;
-    let snap = |game: &Game, g: &mut Gfx, name: &str| {
-        game.draw(g, w, h);
+    let save = |g: &Gfx, name: &str| {
         let mut bytes = vec![0; (w * h * 4) as usize];
         unsafe {
             g.gl.read_pixels(
@@ -187,6 +186,13 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         );
         enc.set_color(png::ColorType::Rgba);
         enc.write_header().unwrap().write_image_data(&img).unwrap();
+    };
+    g.begin([0, 0, w, h], scene::rgb(0x182433));
+    g.missile_preview();
+    save(g, "missiles");
+    let snap = |game: &Game, g: &mut Gfx, name: &str| {
+        game.draw(g, w, h);
+        save(g, name);
     };
     snap(&game, g, "home");
     game.action(0, Action::Ok);
