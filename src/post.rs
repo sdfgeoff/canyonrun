@@ -78,7 +78,7 @@ impl Post {
         g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
         index
     }
-    pub unsafe fn finish(&self, g: &Context, index: usize, [x, y, w, h]: Rect, motion: glam::Vec3) {
+    pub unsafe fn finish(&self, g: &Context, index: usize, [x, y, w, h]: Rect) {
         let view = &self.targets[index];
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.viewport(x, y, w, h);
@@ -86,10 +86,6 @@ impl Post {
         g.disable(DEPTH_TEST);
         g.disable(BLEND);
         g.use_program(Some(self.shader));
-        g.uniform_3_f32_slice(
-            g.get_uniform_location(self.shader, "motion").as_ref(),
-            &motion.to_array(),
-        );
         for (i, name, t) in [(0, "frame", view.color), (1, "depth", view.depth)] {
             g.active_texture(TEXTURE0 + i);
             g.bind_texture(TEXTURE_2D, Some(t));

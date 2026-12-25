@@ -139,7 +139,7 @@ separated players. Distant strips omit foliage and small rocks and
 preserve the silhouette of large bridges. Redrock and Canopy use the
 sandstone texture as a height proxy for 12-step parallax occlusion up
 close. This fades out between 36 and 119 m. The final camera pass uses
-scene depth and velocity for shutter blur, contact shading and edge
+current-frame colour and depth for contact shading and edge
 smoothing. Each viewport has its own sampling bounds. The HUD is drawn
 after the camera pass.
 

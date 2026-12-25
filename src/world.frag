@@ -600,11 +600,10 @@ void main() {
     mist += vec3(.105, .051, .014) * smoothstep(.25, .91, haze);
   }
   rgb = mix(rgb, mist, haze) + sunlight[biome] * scatter * .14;
-  // Opaque scene alpha stores eligibility for the camera shutter pass.
   if (biome == 3 && M.x < 0.) {
     float dust = exp(-abs(P.y - 10.) * .078) * (1. - exp(-dist * .007));
     rgb += vec3(.078, .026, .026) * dust *
            (.6 + .68 * noise(P.xz * .059 + time * .034));
   }
-  color = vec4(tonemap(rgb), M.x < 0. || M.x > .78 ? 1. : 0.);
+  color = vec4(tonemap(rgb), 1.);
 }

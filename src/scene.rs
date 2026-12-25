@@ -344,9 +344,6 @@ impl Gfx {
             }
         }
         self.explosions(r, eye);
-        if !a.grounded() {
-            self.chase_velocity = a.velocity;
-        }
         self.world(eye, look, sky(k), r.time, if a.burn { 1.25 } else { 1.1 })
     }
 }

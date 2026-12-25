@@ -1,7 +1,6 @@
 #version 330 core
 in vec2 uv;
 uniform sampler2D frame, depth;
-uniform vec3 motion;
 out vec4 color;
 float rangeAt(vec2 p) {
   return .2 / (1. - texture(depth, p).r * (1. - .2 / 1500.));
@@ -32,32 +31,8 @@ vec3 smoothEdge(vec3 center, vec2 px) {
 }
 void main() {
   vec2 pixels = vec2(textureSize(frame, 0));
-  vec4 src = texture(frame, uv);
-  vec3 c = src.rgb;
+  vec3 c = smoothEdge(texture(frame, uv).rgb, 1. / pixels);
   float z = rangeAt(uv);
-  // Project camera translation into the local viewport for a 1/145 s
-  // exposure. Reject aircraft and the opposite side of depth breaks.
-  vec2 streak = ((uv - .5) * motion.z - motion.xy * .5) / (145. * max(z, 1.));
-  float speed = length(streak * pixels);
-  if (src.a > .9 && speed > 1. && z < 142.) {
-    streak *= min(1., pixels.y * .038 / speed);
-    vec3 sum = c;
-    float total = 1.;
-    int taps = pixels.y < 500. ? 3 : 5;
-    for (int i = -taps; i <= taps; i++) {
-      if (i == 0)
-        continue;
-      vec2 pos = uv + streak * (float(i) * .5 / float(taps));
-      vec4 sampleColor = texture(frame, pos);
-      float w = sampleColor.a *
-                (1. - smoothstep(.05, .28, abs(rangeAt(pos) - z) / z));
-      sum += sampleColor.rgb * w;
-      total += w;
-    }
-    c = mix(c, sum / total, smoothstep(1., 4., speed));
-  }
-  if (src.a < .9 || speed < 3. || z >= 142.)
-    c = smoothEdge(c, 1. / pixels);
   // Pair opposite samples to reject slopes and distant silhouettes.
   if (z < 210.) {
     float sum = 0.;
