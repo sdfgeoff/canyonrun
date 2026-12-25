@@ -1,0 +1,86 @@
+// Deterministic steering for a view of each course. No time, camera or
+// simulation overrides in the game itself. stdout is reserved for RGBA.
+use crate::{game::Game, render::Gfx, scene::sky, sim::*};
+use glam::*;
+use glow::HasContext;
+use std::io::Write;
+
+pub fn course() -> Option<usize> {
+    std::env::var("CANYON_COURSE").ok().map(|s| {
+        s.parse()
+            .ok()
+            .filter(|&k| k < COURSES.len())
+            .expect("CANYON_COURSE must be 0, 1, 2 or 3")
+    })
+}
+
+fn setup(k: usize, n: usize) -> Game {
+    let mut game = Game::new();
+    game.n = n;
+    game.k = k;
+    game.ships = [0, 2, 1, 3];
+    game.ships.rotate_left(k);
+    game.start();
+    game.race.time = 1.;
+    for (i, a) in game.race.pilots.iter_mut().enumerate() {
+        a.p = point(k, 64. * i as f32, [26., -10., 5., -16.][i], 33.);
+        a.velocity = Vec3::NEG_Z * CRUISE;
+        a.speed = CRUISE;
+    }
+    game
+}
+fn advance(game: &mut Game) {
+    let mut inputs = [Input::default(); 4];
+    for (i, (a, b)) in game.race.pilots.iter().zip(&mut inputs).enumerate() {
+        let phase = game.race.time * 1.38 + i as f32 * 2.4;
+        let angle = (center(game.k, -a.p.z + 147.) + phase.cos() * 13. - a.p.x).atan2(147.);
+        b.x = (angle - a.velocity.x.atan2(-a.velocity.z)) * 6.8 + a.roll * 0.32;
+        b.y = (39. + 3. * phase.sin() - a.p.y) * 0.08;
+    }
+    game.update(1. / 60., inputs);
+}
+pub fn record(g: &mut Gfx, w: i32, h: i32) {
+    let split = std::env::var_os("CANYON_SPLIT").is_some();
+    let mut game = setup(course().unwrap_or(0), if split { 4 } else { 2 });
+    let mut buf = vec![0; (w * h * 4) as usize];
+    let mut out = std::io::stdout().lock();
+    for _ in 0..450 {
+        advance(&mut game);
+        if split {
+            game.draw(g, w, h);
+        } else {
+            g.begin([0, 0, w, h], sky(game.k));
+            g.race(&game.race, 0);
+            g.flush();
+        }
+        unsafe {
+            g.gl.read_pixels(
+                0,
+                0,
+                w,
+                h,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut buf)),
+            );
+            assert_eq!(g.gl.get_error(), glow::NO_ERROR);
+        }
+        out.write_all(&buf).unwrap();
+    }
+}
+
+#[test]
+fn flight_checks_cover_two_kilometres_without_respawn() {
+    for k in 0..COURSES.len() {
+        for n in [2, 4] {
+            let mut game = setup(k, n);
+            for _ in 0..450 {
+                advance(&mut game);
+                for a in &game.race.pilots {
+                    assert!(a.wreck.is_none(), "course {k} at {:?}", a.p);
+                }
+            }
+            assert!(game.race.pilots[0].progress() > 2000.);
+        }
+    }
+}

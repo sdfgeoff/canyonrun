@@ -80,13 +80,16 @@ when all humans finish.
 1. The 120 Hz simulation in src/sim.rs integrates velocity under banked lift,
    thrust, quadratic drag, gravity and active vertical trim. It is an arcade
    model. The corridor uses a longitudinal finish coordinate and analytic
-   walls with wing probes. Decorative rock relief and signs have no separate
-   collision. Terrain and props along the course are procedurally placed.
+   walls with seven swept airframe probes. Bank and boulder heights come
+   from the same triangles used for drawing. The main walls and pillars
+   retain simplified collision shapes. Surface relief, foliage, ice floes
+   and signs have no separate collision. Terrain and props are procedural.
 2. One winit window and glutin context serve all cameras. src/render.rs bins
    up to 32 nearby lights per view into an 8 x 5 x 12 logarithmic grid for
-   the glow forward shader with GGX highlights. Geometry is streamed per
-   view. A depth map handles sun shadows. A lower-resolution mirrored pass
-   provides water reflections. Generated sandstone and aircraft skin maps
+   the glow forward shader with GGX highlights. Cameras share static
+   terrain buffers. Dynamic geometry is streamed per view. A depth map
+   handles sun shadows. A lower-resolution mirrored pass provides water
+   reflections on the three water courses. Generated sandstone and aircraft skin maps
    in assets/ supply surface detail. First-pass limitations include simple
    AI, audio limited to guns and explosions and no controller remapping. Menus use keyboard or gamepad.
 3. Each model in art/ has its own editable Blender master. Keep geometry in
@@ -103,6 +106,42 @@ when all humans finish.
    timed race frames in a hidden window after five warm-up frames, without
    presenting. The results screenshot uses example finish times.
 5. The UI uses DejaVu Sans Bold. See assets/font-license.txt.
+
+## Landscape checks
+
+Course indices run from 0 to 3 in menu order (Redrock, Glacier, Canopy,
+Caldera). Run these checks from the checkout on a graphical display.
+
+1. `CANYON_VIEWS=1 cargo run --locked -- --capture` writes five repeatable
+   chase views per course to `captures/view*.png`. The samples cover an
+   open stretch, an elevated approach, a bend, a low pass and a close wall.
+2. `CANYON_COURSE=2 cargo run --release --locked -- --blast-test` runs the
+   four-player crash benchmark on Canopy. Change the index to compare
+   courses. The reported time is an average over 120 frames with audio
+   and presentation disabled. It excludes five warm-up frames.
+3. The following records a silent 7.5-second Redrock flight. Set
+   `CANYON_SPLIT=1` alongside the course to record all four players with
+   the HUD. The default is the trailing player's camera. The
+   recorder writes bottom-up RGBA to standard output at 1280×720.
+   It advances the game by two 120 Hz ticks per frame, independently
+   of the time taken to encode the video.
+
+```sh
+cargo build --release --locked
+CANYON_COURSE=0 target/release/canyonrun --flyby | \
+  ffmpeg -f rawvideo -pixel_format rgba -video_size 1280x720 -framerate 60 \
+  -i - -vf vflip -c:v libx264 -pix_fmt yuv420p -crf 17 redrock.mp4
+```
+
+The terrain cache groups eight 12 m stations into each 96 m strip.
+Absolute station indices keep the procedural geometry aligned for
+separated players. Distant strips omit foliage and small rocks and
+preserve the silhouette of large bridges. Redrock and Canopy use the
+sandstone texture as a height proxy for 12-step parallax occlusion up
+close. This fades out between 36 and 119 m. The final camera pass uses
+scene depth and velocity for shutter blur, contact shading and edge
+smoothing. Each viewport has its own sampling bounds. The HUD is drawn
+after the camera pass.
 
 ## Firing and audio
 

@@ -1,6 +1,7 @@
 mod audio;
 mod caldera;
 mod effects;
+mod flyby;
 mod foliage;
 mod game;
 mod ground;
@@ -337,10 +338,11 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
 fn main() {
     let stress = std::env::args().any(|a| a == "--blast-test");
     let smoke = stress || std::env::args().any(|a| a == "--smoke");
+    let flight = std::env::args().any(|a| a == "--flyby");
     let test = std::env::args().any(|s| s == "--capture");
     let el = EventLoop::new().unwrap();
     let attrs = Window::default_attributes()
-        .with_visible(!(smoke || test))
+        .with_visible(!(smoke || test || flight))
         .with_title("CanyonRun")
         .with_inner_size(winit::dpi::PhysicalSize::new(1280, 720));
     let (win, cfg) = DisplayBuilder::new()
@@ -380,6 +382,9 @@ fn main() {
             d.get_proc_address(&std::ffi::CString::new(s).unwrap())
         }))
     };
+    if flight {
+        return flyby::record(&mut g, sz.width as i32, sz.height as i32);
+    }
     if test {
         return capture(&mut g, sz.width as i32, sz.height as i32);
     }
@@ -418,9 +423,8 @@ fn main() {
         }
         assert_eq!(game.page, Page::Fly);
         assert_eq!(game.n, 4);
-        if let Ok(k) = std::env::var("CANYON_COURSE") {
-            game.k = k.parse().unwrap();
-            assert!(game.k < 4);
+        if let Some(k) = flyby::course() {
+            game.k = k;
             game.start();
         }
         game.race.time = 0.;
