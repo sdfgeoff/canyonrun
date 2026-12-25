@@ -4,6 +4,10 @@ source = pathlib.Path(bpy.data.filepath)
 dest = source.parent.parent/'assets'/source.with_suffix('.mesh').name
 deps = bpy.context.evaluated_depsgraph_get()
 missile = source.stem == 'missile'
+if source.stem == 'arrow':
+    for channel in ('base', 'orm', 'normal'):
+        image = bpy.data.images['Arrow ' + channel]
+        dest.with_name('arrow_' + channel + '.png').write_bytes(image.packed_file.data)
 if missile:
     # UV colour atlas is packed into the editable master.
     dest.with_suffix('.png').write_bytes(bpy.data.images['Missile paint'].packed_file.data)
@@ -23,6 +27,11 @@ with dest.open('wb') as out:
                 x,y,z = mat @ v.co
                 a,b,c = (norm @ (v.normal if tri.use_smooth else tri.normal)).normalized()
                 data = (*material.diffuse_color[:3], material.metallic, material.get('glow', 0.))
+                if material.get('arrow_pbr'):
+                    # Preserve the 11-float vertex stride used by the wreck splitter.
+                    u, v = mesh.uv_layers.active.data[loop].uv
+                    a,b,c = (norm @ mesh.corner_normals[loop].vector).normalized()
+                    data = (u, 1-v, material.get('radiance', 0.), material['arrow_pbr'], 0.)
                 if missile:
                     u, v = mesh.uv_layers.active.data[loop].uv
                     data = (u, 1-v, float(material.get('flare', False)), material.metallic, 0.)

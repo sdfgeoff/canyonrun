@@ -235,7 +235,7 @@ impl Gfx {
                 self.engine_fire(b, socket, r.time, i == id);
                 continue;
             }
-            self.model(b.ship, b.p, q, 1.);
+            self.powered_model(b.ship, b.p, q, 1., if b.burn { 2. } else { 1. });
             let tint = |on| {
                 if on {
                     vec3(1., 0.21, 0.018)

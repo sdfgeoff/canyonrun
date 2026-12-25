@@ -9,6 +9,7 @@ uniform vec4 lights[32];
 uniform vec3 power[32];
 uniform float time;
 uniform sampler2D randomField, leaves, rock, river, skin, missilePaint;
+uniform sampler2D arrowBase, arrowOrm, arrowNormal;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform float shadowScale;
@@ -333,7 +334,29 @@ void main() {
   }
   if (reflection && (P.y < .05 || M.x < -.5))
     discard;
-  if (M.x > 1.5) {
+  float surfaceAO = 1.;
+  bool aircraft = M.x > 3.5;
+  bool glass = M.x > 4.5;
+  if (aircraft) {
+    vec2 uv = C.xy;
+    base = texture(arrowBase, uv).rgb;
+    vec3 orm = texture(arrowOrm, uv).rgb;
+    surfaceAO = orm.r;
+    rough = clamp(orm.g, .105, 1.);
+    metal = orm.b;
+    // Build the tangent frame after rigid rotation, including mirrored UVs.
+    vec3 dx = dFdx(P), dy = dFdy(P);
+    vec2 a = dFdx(uv), b = dFdy(uv);
+    float det = a.x*b.y-a.y*b.x;
+    vec3 bump = texture(arrowNormal, uv).xyz * 2. - 1.;
+    if (abs(det) > 1.e-12) {
+      vec3 t = (dx*b.y - dy*a.y)*sign(det);
+      vec3 bitan = (dy*a.x - dx*b.x)*sign(det);
+      t = normalize(t - n*dot(n,t));
+      vec3 bit = cross(n,t);
+      n = normalize(n*bump.z + t*bump.x - bit*sign(dot(bit,bitan))*bump.y);
+    }
+  } else if (M.x > 1.5) {
     metal = M.x - 2.;
     vec3 paint = texture(missilePaint, Q.xy).rgb;
     // Isolate the red livery without tinting the white ceramic or dark nozzle.
@@ -503,6 +526,7 @@ void main() {
   }
   if (M.x >= 0.)
     occlusion = 1.;
+  if (aircraft) occlusion *= surfaceAO * (1. - metal);
   vec3 rgb = base * skyLight * occlusion +
              shade(n, v, sun, base, metal, rough) * sunlight[biome] * vis;
   if (biome != 3 && M.x >= -.5) {
@@ -541,7 +565,14 @@ void main() {
   }
   if (M.x >= 0.) {
     vec3 refl = reflect(-v, n);
-    rgb += metal *
+    if (aircraft) {
+      float h = smoothstep(-.08 - rough*.52, .12 + rough*.52, refl.y);
+      vec3 env = mix(vec3(.12,.085,.069), fog*1.5, h);
+      float fres = pow(1.-clamp(dot(n,v),0.,1.),5.);
+      vec3 f0 = mix(vec3(.04), base, metal);
+      vec3 fr = mix(f0, max(f0, vec3(1.-rough)), fres);
+      rgb += surfaceAO * env * fr * (1. - .75*rough);
+    } else rgb += metal *
            mix(vec3(.085, .044, .03), fog * .7, smoothstep(-.15, .35, refl.y)) *
            (.05 + pow(1. - abs(dot(n, v)), 3.));
   }
@@ -560,6 +591,11 @@ void main() {
       rgb += shade(n, v, normalize(delta), base, metal, rough) * power[j] *
              att * att;
     }
+  }
+  if (aircraft) {
+    rgb *= surfaceAO;
+    rgb += max(0., C.z) * vec3(.08,1.9,5.5);
+    if (M.y < 0.) rgb = rgb * .36 + vec3(2.,.28,.012)*max(0.,-M.y-1.);
   }
   rgb += base * max(0., M.y);
   rgb = mix(rgb, vec3(.61, .87, .91) * (.46 + .7 * vis), clamp(foam, 0., 1.));
@@ -605,5 +641,5 @@ void main() {
     rgb += vec3(.078, .026, .026) * dust *
            (.6 + .68 * noise(P.xz * .059 + time * .034));
   }
-  color = vec4(tonemap(rgb), 1.);
+  color = vec4(tonemap(rgb), glass ? .35+.59*pow(1.-abs(dot(n,v)),3.) : 1.);
 }

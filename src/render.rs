@@ -303,12 +303,23 @@ impl Gfx {
         self.text((self.size.x - w) * 0.5, y, h, s, c)
     }
     pub fn model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32) {
+        self.powered_model(id, pos, q, scale, 0.);
+    }
+    pub fn powered_model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32, thrust: f32) {
         for v in self.models[id].chunks_exact(11) {
-            self.mesh
-                .extend((pos + q * Vec3::from_slice(v) * scale).to_array());
-            self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
-            self.mesh.extend_from_slice(&v[6..]);
-            self.mesh.extend_from_slice(&v[..3]);
+            let out = if v[9] == 5. {
+                &mut self.translucent
+            } else {
+                &mut self.mesh
+            };
+            out.extend((pos + q * Vec3::from_slice(v) * scale).to_array());
+            out.extend((q * Vec3::from_slice(&v[3..])).to_array());
+            out.extend_from_slice(&v[6..]);
+            if v[9] == 4. {
+                let emission = out.len() - 3;
+                out[emission] *= thrust;
+            }
+            out.extend_from_slice(&v[..3]);
         }
     }
     pub fn missile(&mut self, eye: Vec3, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {

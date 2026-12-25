@@ -209,6 +209,12 @@ impl Gfx {
                         .extend((pos + spin * (p - panel.pivot)).to_array());
                     self.mesh
                         .extend((spin * Vec3::from_slice(&v[3..])).to_array());
+                    if v[9] >= 4. {
+                        // Preserve the texture coordinates as debris cools.
+                        self.mesh
+                            .extend([v[6], v[7], 0., 4., -1. - heat, p.x, p.y, p.z]);
+                        continue;
+                    }
                     let charred = Vec3::from_slice(&v[6..]) * 0.48 + vec3(1., 0.15, 0.006) * heat;
                     self.mesh.extend(charred.to_array());
                     self.mesh.extend([v[9], heat * 2., p.x, p.y, p.z]);

@@ -13,6 +13,7 @@ pub struct Lighting {
     foliage: Texture,
     noise: Texture,
     skin: Texture,
+    arrow: [Texture; 3],
     missile: Texture,
     depth: Texture,
     water: Texture,
@@ -45,7 +46,7 @@ unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -
 }
 impl Lighting {
     pub unsafe fn new(g: &Context) -> Self {
-        let load = |data: &[u8]| {
+        let decode = |data: &[u8], format| {
             let mut img = png::Decoder::new(data).read_info().unwrap();
             let mut bytes = vec![0; img.output_buffer_size()];
             let info = img.next_frame(&mut bytes).unwrap();
@@ -57,7 +58,7 @@ impl Lighting {
             }
             let rock = texture(
                 g,
-                SRGB8_ALPHA8,
+                format,
                 info.width as i32,
                 info.height as i32,
                 Some(&bytes),
@@ -66,6 +67,12 @@ impl Lighting {
             g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
             rock
         };
+        let load = |bytes: &[u8]| decode(bytes, SRGB8_ALPHA8);
+        let arrow = [
+            load(include_bytes!("../assets/arrow_base.png")),
+            decode(include_bytes!("../assets/arrow_orm.png"), RGBA8),
+            decode(include_bytes!("../assets/arrow_normal.png"), RGBA8),
+        ];
         let rock = load(include_bytes!("../assets/sandstone.png"));
         let missile = load(include_bytes!("../assets/missile.png"));
         let skin = load(include_bytes!("../assets/skin.png"));
@@ -119,6 +126,7 @@ impl Lighting {
             foliage,
             noise,
             skin,
+            arrow,
             missile,
             depth,
             water,
@@ -191,6 +199,9 @@ impl Lighting {
         g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [
+            (8, "arrowBase", Some(self.arrow[0])),
+            (9, "arrowOrm", Some(self.arrow[1])),
+            (10, "arrowNormal", Some(self.arrow[2])),
             (7, "randomField", Some(self.noise)),
             (1, "rock", Some(self.rock)),
             (4, "skin", Some(self.skin)),
