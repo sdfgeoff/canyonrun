@@ -30,6 +30,7 @@ impl Gfx {
     }
     fn terrain(&mut self, k: usize, s: f32, reverse: bool) {
         self.light.biome = k;
+        self.light.station = s;
 
         let origin = point(k, s, 0., 0.);
         let corners = [
@@ -72,6 +73,9 @@ impl Gfx {
         let dist = i as f32 * 12.;
 
         self.channel(k, i, step);
+        if i >= 0 && step >= 52 && ((k == 0 && i % 40 == 18) || (k == 2 && i % 40 == 20)) {
+            self.far_span(k, dist);
+        }
         if i >= 0 && step < 52 {
             if k == 0 && i % 40 == 18 {
                 self.rock_bridge(dist);

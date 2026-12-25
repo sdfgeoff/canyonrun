@@ -58,7 +58,7 @@ impl Gfx {
         let origin = (s / 96.).floor() as i32;
         for ahead in -1..=12 {
             let group = origin + if reverse { -ahead } else { ahead };
-            let lod = if ahead <= 2 {
+            let lod = if ahead <= 3 {
                 0
             } else if ahead <= 5 {
                 40
@@ -116,7 +116,7 @@ impl Gfx {
             }
             let c = self.cache.chunks.get_mut(&key).unwrap();
             c.used = now;
-            self.cache.draws.push((c.draw, ahead <= 2));
+            self.cache.draws.push((c.draw, ahead <= 3));
             self.plume.extend_from_slice(&c.glow);
             self.lamps.extend_from_slice(&c.lamps);
             self.translucent.extend_from_slice(&c.translucent);

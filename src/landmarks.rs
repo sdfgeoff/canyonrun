@@ -8,6 +8,46 @@ use crate::{
 use glam::*;
 
 impl Gfx {
+    // Keep the negative space under the span readable well beyond the
+    // detailed masonry and buttresses. This avoids a bridge-sized pop.
+    pub fn far_span(&mut self, k: usize, s: f32) {
+        let r = width(k, s) + if k == 2 { 6. } else { 10. };
+        let base = rim(k, s);
+        for j in 0..24 {
+            let v = |i: i32, top: bool| {
+                let u = i as f32 / 12. - 1.;
+                let arch = (1. - u * u).sqrt();
+                let h = if k == 2 {
+                    if top {
+                        40.
+                    } else {
+                        3. + arch * 22.
+                    }
+                } else if top {
+                    24. + rand(i) * 2.
+                } else {
+                    13. * arch
+                };
+                point(k, s, u * r, base + h)
+            };
+            self.face(
+                [v(j, false), v(j + 1, false), v(j + 1, true), v(j, true)],
+                crate::landscape::stone(k),
+                -0.1,
+                0.,
+            );
+        }
+        for side in [-1., 1.] {
+            let p = point(k, s, side * r, 0.);
+            self.masonry(
+                p - Vec3::X * 7.,
+                p + Vec3::X * 7.,
+                base + 33.,
+                14.,
+                crate::landscape::stone(k),
+            );
+        }
+    }
     pub fn rock_bridge(&mut self, s: f32) {
         let key = s as i32 * 19;
         let sandstone = rgb(0xcc421d);

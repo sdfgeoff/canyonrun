@@ -8,6 +8,7 @@ const RH: i32 = 288;
 
 pub struct Lighting {
     pub biome: usize,
+    pub station: f32,
     rock: Texture,
     foliage: Texture,
     noise: Texture,
@@ -113,6 +114,7 @@ impl Lighting {
         );
         Self {
             biome: 0,
+            station: 0.,
             rock,
             foliage,
             noise,
@@ -172,11 +174,17 @@ impl Lighting {
             g.get_uniform_location(self.depth_program, "time").as_ref(),
             batch.time,
         );
+        g.uniform_1_f32(
+            g.get_uniform_location(self.depth_program, "station")
+                .as_ref(),
+            self.station,
+        );
         batch.draw(g, true);
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
         g.uniform_1_i32(u("leaves").as_ref(), 6);
+        g.uniform_1_f32(u("station").as_ref(), self.station);
         g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [
