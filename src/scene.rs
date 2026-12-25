@@ -72,6 +72,9 @@ impl Gfx {
                     continue;
                 }
                 self.cliff(k, i, side);
+                if step < 39 {
+                    self.plant(k, i, side);
+                }
                 if i % 8 == 0 {
                     let x = (width(k, dist) - 2.) * side;
                     for y in [15., 19.] {

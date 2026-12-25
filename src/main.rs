@@ -1,5 +1,6 @@
 mod audio;
 mod effects;
+mod foliage;
 mod game;
 mod hud;
 mod landmarks;

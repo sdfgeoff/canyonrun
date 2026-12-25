@@ -9,6 +9,7 @@ const RH: i32 = 288;
 pub struct Lighting {
     pub biome: usize,
     rock: Texture,
+    foliage: Texture,
     skin: Texture,
     missile: Texture,
     depth: Texture,
@@ -66,6 +67,10 @@ impl Lighting {
         let rock = load(include_bytes!("../assets/sandstone.png"));
         let missile = load(include_bytes!("../assets/missile.png"));
         let skin = load(include_bytes!("../assets/skin.png"));
+        let size = crate::foliage::SIZE;
+        let foliage = texture(g, RGBA8, size * 2, size, Some(&crate::foliage::atlas()));
+        g.generate_mipmap(TEXTURE_2D);
+        g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
         let depth = texture(g, DEPTH_COMPONENT24, RES, RES, None);
         g.tex_parameter_i32(
             TEXTURE_2D,
@@ -97,11 +102,12 @@ impl Lighting {
         let depth_program = program(
             g,
             include_str!("world.vert"),
-            "#version 330 core\nin vec2 M;void main(){if(M.y>0.||M.x<-.5)discard;}",
+            "#version 330 core\nin vec2 M; in vec3 Q; uniform sampler2D leaves; void main(){if(M.y>0.||M.x<-.5)discard;if(M.x<-.4 && texture(leaves,Q.xy).a<.4)discard;}",
         );
         Self {
             biome: 0,
             rock,
+            foliage,
             skin,
             missile,
             depth,
@@ -137,6 +143,13 @@ impl Lighting {
             * light;
         g.disable(SCISSOR_TEST);
         g.use_program(Some(self.depth_program));
+        g.active_texture(TEXTURE0 + 6);
+        g.bind_texture(TEXTURE_2D, Some(self.foliage));
+        g.uniform_1_i32(
+            g.get_uniform_location(self.depth_program, "leaves")
+                .as_ref(),
+            6,
+        );
         g.uniform_matrix_4_f32_slice(
             g.get_uniform_location(self.depth_program, "vp").as_ref(),
             false,
@@ -151,6 +164,7 @@ impl Lighting {
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
+        g.uniform_1_i32(u("leaves").as_ref(), 6);
         g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [

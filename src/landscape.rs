@@ -159,7 +159,7 @@ impl Gfx {
 
 // Shoreline samples also provide a signed distance to the water shader.
 // Offsetting the channel independently of the course leaves alternating bars.
-fn banks(k: usize, j: i32) -> [Vec3; 2] {
+pub fn banks(k: usize, j: i32) -> [Vec3; 2] {
     let t = j as f32 * 6.;
     let w = width(k, t);
     let phase = t / 42. + k as f32;

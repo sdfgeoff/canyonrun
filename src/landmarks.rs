@@ -128,6 +128,7 @@ impl Gfx {
         let base = rim(2, s) + 3.;
         let top = base + 29.;
         let center = point(2, s, 0., 0.);
+        self.overgrown(center, r, top, base);
         for j in 0..44 {
             let section = |n: i32, offset: f32| {
                 let u = (n as f32 / 44. - 0.5) * std::f32::consts::PI;

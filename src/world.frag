@@ -8,7 +8,7 @@ uniform uvec4 bins[120];
 uniform vec4 lights[32];
 uniform vec3 power[32];
 uniform float time;
-uniform sampler2D rock, river, skin, missilePaint;
+uniform sampler2D leaves, rock, river, skin, missilePaint;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform bool reflection;
@@ -115,7 +115,7 @@ vec3 atmosphere(vec3 ray) {
                  (.97 + relief - float(l) * .14);
     sky = mix(sky, layer, 1. - smoothstep(ridge - .002, ridge + .002, ray.y));
   }
-  return sky;
+  return mix(air[biome],sky,smoothstep(-.012,.091,ray.y));
 }
 void main() {
   vec3 v = normalize(eye - P), n = normalize(N), base = C;
@@ -205,6 +205,12 @@ void main() {
       fresnel *= .1;
     }
     rough = .16;
+  } else if(M.x<-.4){
+    vec4 foliage=texture(leaves,Q.xy,-.5);
+    if(foliage.a<.39)discard;
+    base=C*foliage.rgb/max(.55,foliage.a);
+    n=normalize(n+vec3(0.,.64,0.));
+    rough=.95;
   } else if (M.x < 0.) {
     vec3 albedo = stone(P, n);
     vec3 grain = stone(P * 2.41 + 15., n);
@@ -237,6 +243,11 @@ void main() {
     else
       base *= .22 + 2.15 * h;
     base *= .55 + .45 * smoothstep(0., 8., P.y);
+    if(biome==2){
+      float moisture = noise(P.xz*.21+P.y*.029)+.58*noise(P.xy*.47)+.13*grain.r;
+      float moss=smoothstep(.82,1.14,moisture+.54*n.y);
+      base=mix(base,vec3(.044,.127,.017)*(.16+h+grain.r)*.64,moss);
+    }
     rough = .89;
   }
   vec3 skyLight =
@@ -246,6 +257,7 @@ void main() {
     occlusion = 1.;
   vec3 rgb = base * skyLight * occlusion +
              shade(n, v, sun, base, metal, rough) * sunlight[biome] * vis;
+  if(M.x<-.4 && M.x>-.5)rgb+=base*(.064+.21*vis)*vec3(.81,1.,.49);
   if (biome == 3 && M.x >= -.5)
     rgb += base * vec3(1., .12, .018) * exp(-max(0., P.y) * .084) *
            (.7 - .5 * n.y);
