@@ -13,6 +13,7 @@ pub struct Lighting {
     foliage: Texture,
     noise: Texture,
     skin: Texture,
+    detail: Texture,
     aircraft: [[Texture; 3]; 4],
     missile: Texture,
     depth: Texture,
@@ -135,6 +136,7 @@ impl Lighting {
             foliage,
             noise,
             skin,
+            detail: decode(include_bytes!("../assets/arrow_detail.png"), RGBA8),
             aircraft,
             missile,
             depth,
@@ -198,7 +200,7 @@ impl Lighting {
                 .as_ref(),
             self.station,
         );
-        batch.draw(g, self.depth_program, None);
+        batch.draw(g, self.depth_program, None, true);
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
@@ -208,6 +210,7 @@ impl Lighting {
         g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [
+            (11, "detailAtlas", Some(self.detail)),
             (8, "aircraftBase", None),
             (9, "aircraftOrm", None),
             (10, "aircraftNormal", None),
@@ -241,7 +244,7 @@ impl Lighting {
             &(vp * Mat4::from_scale(mirror)).to_cols_array(),
         );
         g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
-        batch.draw(g, world, Some(self));
+        batch.draw(g, world, Some(self), true);
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
@@ -262,11 +265,23 @@ pub struct Batch<'a> {
     pub time: f32,
 }
 impl Batch<'_> {
-    pub unsafe fn draw(&self, g: &Context, program: Program, lighting: Option<&Lighting>) {
+    pub unsafe fn draw(
+        &self,
+        g: &Context,
+        program: Program,
+        lighting: Option<&Lighting>,
+        auxiliary: bool,
+    ) {
         let shadow = lighting.is_none();
         let fighters = |glass| {
             for (i, frame) in self.frames.iter().enumerate() {
-                frame.draw(g, program, glass, lighting.map(|l| l.aircraft[i]));
+                frame.draw(
+                    g,
+                    program,
+                    glass,
+                    lighting.map(|l| l.aircraft[i]),
+                    auxiliary,
+                );
             }
             // Restore the unit used by the reflection target before returning.
             g.active_texture(if shadow { TEXTURE6 } else { TEXTURE3 });

@@ -13,7 +13,8 @@ uniform sampler2D aircraftBase, aircraftOrm, aircraftNormal;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform float shadowScale;
-uniform bool reflection;
+uniform bool reflection, arrowDetail;
+uniform sampler2D detailAtlas;
 uniform vec3 sun;
 uniform int biome;
 const vec3 sunlight[4] = vec3[4](vec3(6.8, 5.16, 3.58), vec3(4.1, 4.6, 5.35),
@@ -349,6 +350,27 @@ void main() {
     vec2 a = dFdx(uv), b = dFdy(uv);
     float det = a.x*b.y-a.y*b.x;
     vec3 bump = texture(aircraftNormal, uv).xyz * 2. - 1.;
+    if (arrowDetail) {
+      // Reuse the native wing projection. The opposite skin has reversed lettering.
+      vec2 px = uv*vec2(4096.,2048.);
+      bool mirrored = px.x >= 3072.;
+      if (mirrored) px.x -= 3072.;
+      vec2 decal = (px-vec2(368.,1616.))/256.;
+      vec2 ink = textureGrad(detailAtlas,decal,a*vec2(16,8),b*vec2(16,8)).rg;
+      if (all(lessThan(abs(decal-.5),vec2(.5))))
+        base = mix(base,vec3(.037,.05,.063),mirrored ? ink.g : ink.r);
+
+      // Tile the same fastener strip along both legs of the spar on both skins.
+      if (px.x >= 960.) px.x -= 960.;
+      vec2 d = px-vec2(354.,1522.);
+      bool vertical = abs(d.x)<abs(d.y);
+      vec2 line = vertical ? d.yx : d;
+      vec2 tex = vec2(line.x/304.,.5+line.y/304.);
+      vec2 du = a*vec2(4096.,2048.)/304., dv = b*vec2(4096.,2048.)/304.;
+      vec2 slope = (textureGrad(detailAtlas,tex,vertical ? du.yx : du,vertical ? dv.yx : dv).ba*255.-128.)/127.;
+      if (abs(line.y)<8. && (vertical ? line.x >= -323. && line.x<=0. : line.x>=0. && line.x<=298.))
+        bump.xy += vertical ? slope.yx : slope;
+    }
     if (abs(det) > 1.e-12) {
       vec3 t = (dx*b.y - dy*a.y)*sign(det);
       vec3 bitan = (dy*a.x - dx*b.x)*sign(det);

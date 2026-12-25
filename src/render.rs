@@ -4,6 +4,7 @@ pub type Rect = [i32; 4];
 pub const AIRFRAMES: [&str; 4] = ["arrow", "volt", "comet", "swift"];
 pub struct Gfx {
     post: crate::post::Post,
+    pub(crate) distant: [[bool; 4]; 4],
     pub(crate) frames: [Airframe; 4],
     pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
@@ -111,7 +112,11 @@ impl Gfx {
         let frames = AIRFRAMES.map(|name| {
             let mesh = read_mesh(name);
             let mut parts = crate::effects::Effects::fracture(&mesh);
-            let frame = Airframe::new(&gl, &mesh, &parts, name);
+            let mut frame = Airframe::new(&gl, &mesh, &parts, name);
+            if name == "arrow" {
+                let low = read_mesh("arrow_far");
+                frame.far = Some(Box::new(Airframe::new(&gl, &low, &[], name)));
+            }
             for part in &mut parts {
                 part.tris = Vec::new();
             }
@@ -119,6 +124,7 @@ impl Gfx {
             frame
         });
         Self {
+            distant: [[false; 4]; 4],
             frames,
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
@@ -238,7 +244,7 @@ impl Gfx {
             self.light.passes(g, self.world, eye, look, p * v, &batch);
             let view = self.post.begin(g, w, h);
             g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
-            batch.draw(g, self.world, Some(&self.light));
+            batch.draw(g, self.world, Some(&self.light), false);
             g.active_texture(glow::TEXTURE0);
             if !self.plume.is_empty() {
                 let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
@@ -328,6 +334,7 @@ impl Gfx {
                 Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
                 pose,
                 None,
+                false,
             ));
             return;
         }
@@ -419,12 +426,17 @@ pub struct Airframe {
     glass: i32,
     panels: Vec<(i32, i32)>,
     hinges: Vec<(Vec3, Vec3)>,
-    instances: Vec<(Mat4, Vec3, Option<usize>)>,
+    far: Option<Box<Airframe>>,
+    instances: Vec<(Mat4, Vec3, Option<usize>, bool)>,
 }
 impl Airframe {
+    pub(crate) fn use_low(&mut self) {
+        self.instances.last_mut().unwrap().3 = true;
+    }
+
     pub(crate) fn piece(&mut self, index: usize, transform: Mat4, heat: f32) {
         self.instances
-            .push((transform, vec3(0., 0., -1. - heat), Some(index)));
+            .push((transform, vec3(0., 0., -1. - heat), Some(index), false));
     }
     unsafe fn new(g: &Context, mesh: &[f32], parts: &[crate::effects::Panel], name: &str) -> Self {
         let hinges = if name == "arrow" {
@@ -479,7 +491,10 @@ impl Airframe {
                 ((indices.len() - offset) as i32, offset as i32 * 4)
             })
             .collect();
-        debug_assert_eq!(indices.len(), original.len() * 2);
+        debug_assert_eq!(
+            indices.len(),
+            original.len() * if parts.is_empty() { 1 } else { 2 }
+        );
         for (target, bytes) in [
             (glow::ARRAY_BUFFER, bytemuck::cast_slice(&vertices)),
             (glow::ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(&indices)),
@@ -498,6 +513,7 @@ impl Airframe {
             glass: glass.len() as i32,
             panels,
             hinges,
+            far: None,
             instances: Vec::new(),
         }
     }
@@ -507,6 +523,7 @@ impl Airframe {
         program: glow::Program,
         glass: bool,
         maps: Option<[glow::Texture; 3]>,
+        auxiliary: bool,
     ) {
         if self.instances.is_empty() {
             return;
@@ -523,8 +540,15 @@ impl Airframe {
         let matrix = u("airframe");
         let settings = u("flight");
         g.uniform_1_i32(active.as_ref(), 1);
-        g.bind_vertex_array(Some(self.vao));
-        for (m, pose, part) in &self.instances {
+        g.uniform_1_i32(u("arrowDetail").as_ref(), self.far.is_some() as i32);
+        for (m, pose, part, low) in &self.instances {
+            // Broken panels index the close mesh even in auxiliary passes.
+            let geo = if (auxiliary || *low) && part.is_none() {
+                self.far.as_deref().unwrap_or(self)
+            } else {
+                self
+            };
+            g.bind_vertex_array(Some(geo.vao));
             if glass && part.is_some() {
                 continue;
             }
@@ -551,12 +575,13 @@ impl Airframe {
             let (n, off) = if let Some(i) = part {
                 self.panels[*i]
             } else if glass {
-                (self.glass, self.opaque * 4)
+                (geo.glass, geo.opaque * 4)
             } else {
-                (self.opaque, 0)
+                (geo.opaque, 0)
             };
             g.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, off);
         }
+        g.uniform_1_i32(u("arrowDetail").as_ref(), 0);
         g.uniform_1_i32(active.as_ref(), 0);
     }
 }

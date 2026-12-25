@@ -34,7 +34,11 @@ if fleet:
             records.append(struct.pack('<6f', x,z,-y, axis.x,axis.z,-axis.y))
     dest.with_suffix('.hinges').write_bytes(b''.join(records))
 
-if source.stem == 'arrow' or fleet:
+if source.stem == 'arrow':
+    import runpy
+    runpy.run_path(str(source.with_name("arrow_lods.py")))
+    raise SystemExit(0)
+if fleet:
     for channel in ('base', 'orm', 'normal'):
         image = bpy.data.images[source.stem.title() + ' ' + channel]
         dest.with_name(source.stem + '_' + channel + '.png').write_bytes(image.packed_file.data)

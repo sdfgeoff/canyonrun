@@ -296,6 +296,16 @@ impl Gfx {
                 1.,
                 b.surfaces.extend(if b.burn { 2. } else { 1. }),
             );
+            if i != id && b.ship == 0 {
+                let fov: f32 = if a.burn { 1.25 } else { 1.1 };
+                let depth = (b.p - eye).dot((look - eye).normalize()).max(1.);
+                let pixels = 7.415 * self.rect[3] as f32 / (2. * depth * (fov * 0.5).tan());
+                let low = &mut self.distant[id][i];
+                *low = pixels < if *low { 150. } else { 120. };
+                if *low {
+                    self.frames[0].use_low();
+                }
+            }
             self.mounted_missiles(b.ship, eye, b.p, q, i, b.rockets);
             let tint = |on| {
                 if on {
