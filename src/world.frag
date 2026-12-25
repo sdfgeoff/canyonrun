@@ -31,14 +31,51 @@ float lightVisibility(vec3 p) {
       lit += texture(depthMap, uv + vec3(vec2(x, y) / 1536., -.00012));
   return mix(lit / 9., 1., fade);
 }
+vec3 strata(vec3 p) {
+  p.y += .45 * sin(.087 * p.z + .06 * p.x) + .03 * p.z;
+  return p / 24.;
+}
 vec3 stone(vec3 p, vec3 n) {
   vec3 w = pow(abs(n), vec3(5.));
   w /= max(dot(w, vec3(1.)), .001);
-  p.y += .45 * sin(.087 * p.z + .06 * p.x) + .03 * p.z;
-  p /= 24.;
+  p = strata(p);
   return w.x * texture(rock, vec2(p.z, -p.y)).rgb +
          w.z * texture(rock, vec2(p.x, -p.y)).rgb +
          w.y * texture(rock, p.xz).rgb;
+}
+// Parallax occlusion on the most exposed rock projection. March a short
+// tangent-space ray and interpolate the first crossing to avoid stair steps.
+// The warm channel tracks the recessed seams in the sandstone scan.
+vec3 relief(vec3 p, vec3 n, vec3 v, out float cavity) {
+  vec3 coords = strata(p);
+  vec3 a = abs(n);
+  vec3 projected = a.x > a.z ? vec3(coords.z, -coords.y, a.x)
+                             : vec3(coords.x, -coords.y, a.z);
+  vec2 uv = projected.xy;
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  float influence = (1. - smoothstep(36., 119., length(p - eye))) *
+                    smoothstep(.62, .91, projected.z);
+  cavity = 1.;
+  if (reflection || influence < .001 || M.x < -.19)
+    return p;
+  float nv = max(.18, dot(n, v));
+  vec3 view = v - n * dot(v, n);
+  vec3 ray = view * (.61 * influence / nv);
+  vec2 offset = vec2(a.x > a.z ? ray.z : ray.x, -ray.y) / 24.;
+  float depth = 0., previous = 0.;
+  float stride = 1. / 12.;
+  for (int i = 0; i <= 12; i++) {
+    float height = textureGrad(rock, uv - offset * depth, dx, dy).r;
+    float diff = 1. - smoothstep(.26, .91, height) - depth;
+    if (diff <= 0.) {
+      depth -= stride * (-diff) / max(.0001, previous - diff);
+      break;
+    }
+    previous = diff;
+    depth += stride;
+  }
+  cavity = 1. - influence * .56 * smoothstep(.34, .85, depth);
+  return p - ray * depth;
 }
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545);
@@ -331,8 +368,12 @@ void main() {
     n = normalize(n + vec3(0., .64, 0.));
     rough = .95;
   } else if (M.x < 0.) {
-    vec3 albedo = stone(P, n);
-    vec3 grain = stone(P * 2.41 + 15., n);
+    float cavity = 1.;
+    vec3 surface = P;
+    if (biome == 0 || biome == 2)
+      surface = relief(P, n, v, cavity);
+    vec3 albedo = stone(surface, n);
+    vec3 grain = stone(surface * 2.41 + 15., n);
     float h = dot(albedo, vec3(.4, .5, .1)) + .25 * grain.r;
     vec3 dx = dFdx(P), dy = dFdy(P);
     vec3 a = cross(dy, n), b = cross(n, dx);
@@ -380,7 +421,19 @@ void main() {
       base = albedo * (.64 + grain.r) * C.r;
     else
       base *= .22 + 2.15 * h;
-    base *= .55 + .45 * smoothstep(0., 8., P.y);
+    if (biome == 0 && M.x > -.2) {
+      float strataY =
+          surface.y * .49 + .34 * noise(surface.xz * .067) + surface.z * .012;
+      float layers =
+          noise(vec2(strataY * .64, 0.)) + .38 * noise(vec2(strataY * 4., 1.));
+      float patina = noise(surface.xz * .142 + surface.y * .006);
+      float stain = smoothstep(.57, .93, patina + .12 * grain.r);
+      base *= mix(vec3(.45, .29, .31), vec3(1.07, .97, .94),
+                  smoothstep(.31, 1.08, layers));
+      base *= mix(vec3(1.), vec3(.44, .37, .39), stain);
+      base += vec3(.14, .093, .052) * smoothstep(.95, 1.1, layers);
+    }
+    base *= cavity * (.55 + .45 * smoothstep(0., 8., P.y));
     if (biome == 2) {
       float moisture = noise(P.xz * .21 + P.y * .029) +
                        .58 * noise(P.xy * .47) + .13 * grain.r;

@@ -184,7 +184,12 @@ impl Gfx {
                 } else {
                     1.65 + rand(key + 2).powi(2) * if l == 15 { 10. } else { 5.8 }
                 };
-                self.bush(p - Vec3::X * side * 0.78, size, key, dry);
+                self.bush(
+                    p - Vec3::X * side * if dry { 0.03 } else { 0.72 },
+                    size,
+                    key,
+                    dry,
+                );
                 if !dry && n == 0 {
                     let d = Vec3::Y * (2. + rand(key + 3) * 6.);
                     self.spray(p - d, Vec3::Z * 3., d, rgb(0x285007), true);
