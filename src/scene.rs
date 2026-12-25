@@ -30,7 +30,7 @@ impl Gfx {
     }
     fn terrain(&mut self, k: usize, s: f32, reverse: bool) {
         self.light.biome = k;
-        let stone = crate::landscape::stone(k);
+
         let origin = point(k, s, 0., 0.);
         let corners = [
             vec3(-1160., 0., -1160.),
@@ -51,109 +51,7 @@ impl Gfx {
             0.,
         );
         self.horizon(k, s, reverse);
-        let j = (s / 12.).floor() as i32;
-        for step in -7..94 {
-            let i = j + if reverse { -step } else { step };
-            let dist = i as f32 * 12.;
-            let pt = |x, y, z| point(k, dist + z, x, y);
-            self.channel(k, i, step);
-            if i >= 0 && step < 52 {
-                if k == 0 && i % 40 == 18 {
-                    self.rock_bridge(dist);
-                }
-                if k == 2 && i % 40 == 20 {
-                    self.aqueduct(dist);
-                }
-            }
-            for side in [-1., 1.] {
-                if step > 51 {
-                    let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
-                    self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
-                    continue;
-                }
-                if k == 3 {
-                    self.colonnade(i, side);
-                    if i.rem_euclid(17) == if side < 0. { 13 } else { 6 } {
-                        self.overflow(i, side);
-                    }
-                } else if k == 1 {
-                    self.glacier(i, side);
-                } else {
-                    self.cliff(k, i, side);
-                }
-                if k == 2 && i.rem_euclid(24) == if side > 0. { 15 } else { 5 } {
-                    self.falls(i, side);
-                }
-                if step < 39 {
-                    self.plant(k, i, side);
-                }
-                if i % 8 == 0 {
-                    let x = (width(k, dist) - 2.) * side;
-                    for y in [15., 19.] {
-                        self.line(
-                            pt(x, y, 0.),
-                            pt(x + side * 12., y, 0.),
-                            0.22,
-                            rgb(0x2f302d),
-                            0.,
-                        );
-                    }
-                    let sign = |u: f32, y: f32| pt(x + u, y + 17., 0.);
-                    self.face(
-                        [sign(-4., -3.), sign(4., -3.), sign(4., 3.), sign(-4., 3.)],
-                        rgb(0x0b1016),
-                        0.,
-                        0.,
-                    );
-                    for a in [-1.6, 1.6] {
-                        for b in [-1., 1.] {
-                            self.line(
-                                sign(a + side, 2.3 * b) + Vec3::Z * 0.2,
-                                sign(a - side, 0.) + Vec3::Z * 0.2,
-                                0.46,
-                                rgb(0xffa000),
-                                1.6,
-                            );
-                        }
-                    }
-                }
-            }
-            if i > 0 && i % PILLAR_STEPS == 0 && dist < LENGTH[k] - 40. {
-                let p = pillar(k, i / PILLAR_STEPS);
-                if k == 3 {
-                    self.spire(p, i);
-                    continue;
-                }
-                if k == 2 {
-                    for l in 0..15 {
-                        let angle = l as f32 * 2.4;
-                        let top = p + vec3(4. * angle.sin(), 32., 4. * angle.cos());
-                        self.bush(top, 1.1 + rand(i + l) * 2.7, i + l, false);
-                        self.vines(top + Vec3::Z * 2., 1.7, 4. + rand(i + 3 * l) * 11., l + i);
-                    }
-                }
-                for l in 0..9 {
-                    let a = l as f32 * std::f32::consts::TAU / 9.;
-                    let b = a + std::f32::consts::TAU / 9.;
-                    let v = |a: f32, h: f32| {
-                        let w = 5.95 + 0.61 * (h * 0.67 + a * 3.).sin() + 2.8 * (-0.25 * h).exp();
-                        p + vec3(a.sin() * w, h, a.cos() * w)
-                    };
-                    for n in 0..12 {
-                        let lo = n as f32 * 32. / 12.;
-                        let hi = (n + 1) as f32 * 32. / 12.;
-                        self.face([v(a, lo), v(b, lo), v(b, hi), v(a, hi)], stone, -0.1, 0.);
-                    }
-                    self.face(
-                        [v(a, 32.), v(b, 32.), p + Vec3::Y * 32., p + Vec3::Y * 32.],
-                        stone,
-                        -0.1,
-                        0.,
-                    );
-                    self.line(v(a, 31.), v(b, 31.), 0.35, rgb(0xff6415), 2.);
-                }
-            }
-        }
+        self.strips(k, s, reverse);
         let f = LENGTH[k];
         for i in 0..20 {
             for h in 0..2 {
@@ -166,6 +64,108 @@ impl Gfx {
                     0.,
                     0.4,
                 )
+            }
+        }
+    }
+    pub fn station(&mut self, k: usize, i: i32, step: i32) {
+        let stone = crate::landscape::stone(k);
+        let dist = i as f32 * 12.;
+        let pt = |x, y, z| point(k, dist + z, x, y);
+        self.channel(k, i, step);
+        if i >= 0 && step < 52 {
+            if k == 0 && i % 40 == 18 {
+                self.rock_bridge(dist);
+            }
+            if k == 2 && i % 40 == 20 {
+                self.aqueduct(dist);
+            }
+        }
+        for side in [-1., 1.] {
+            if step > 51 {
+                let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
+                self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
+                continue;
+            }
+            if k == 3 {
+                self.colonnade(i, side);
+                if i.rem_euclid(17) == if side < 0. { 13 } else { 6 } {
+                    self.overflow(i, side);
+                }
+            } else if k == 1 {
+                self.glacier(i, side);
+            } else {
+                self.cliff(k, i, side);
+            }
+            if k == 2 && i.rem_euclid(24) == if side > 0. { 15 } else { 5 } {
+                self.falls(i, side);
+            }
+            if step < 39 {
+                self.plant(k, i, side);
+            }
+            if i % 8 == 0 {
+                let x = (width(k, dist) - 2.) * side;
+                for y in [15., 19.] {
+                    self.line(
+                        pt(x, y, 0.),
+                        pt(x + side * 12., y, 0.),
+                        0.22,
+                        rgb(0x2f302d),
+                        0.,
+                    );
+                }
+                let sign = |u: f32, y: f32| pt(x + u, y + 17., 0.);
+                self.face(
+                    [sign(-4., -3.), sign(4., -3.), sign(4., 3.), sign(-4., 3.)],
+                    rgb(0x0b1016),
+                    0.,
+                    0.,
+                );
+                for a in [-1.6, 1.6] {
+                    for b in [-1., 1.] {
+                        self.line(
+                            sign(a + side, 2.3 * b) + Vec3::Z * 0.2,
+                            sign(a - side, 0.) + Vec3::Z * 0.2,
+                            0.46,
+                            rgb(0xffa000),
+                            1.6,
+                        );
+                    }
+                }
+            }
+        }
+        if i > 0 && i % PILLAR_STEPS == 0 && dist < LENGTH[k] - 40. {
+            let p = pillar(k, i / PILLAR_STEPS);
+            if k == 3 {
+                self.spire(p, i);
+                return;
+            }
+            if k == 2 {
+                for l in 0..15 {
+                    let angle = l as f32 * 2.4;
+                    let top = p + vec3(4. * angle.sin(), 32., 4. * angle.cos());
+                    self.bush(top, 1.1 + rand(i + l) * 2.7, i + l, false);
+                    self.vines(top + Vec3::Z * 2., 1.7, 4. + rand(i + 3 * l) * 11., l + i);
+                }
+            }
+            for l in 0..9 {
+                let a = l as f32 * std::f32::consts::TAU / 9.;
+                let b = a + std::f32::consts::TAU / 9.;
+                let v = |a: f32, h: f32| {
+                    let w = 5.95 + 0.61 * (h * 0.67 + a * 3.).sin() + 2.8 * (-0.25 * h).exp();
+                    p + vec3(a.sin() * w, h, a.cos() * w)
+                };
+                for n in 0..12 {
+                    let lo = n as f32 * 32. / 12.;
+                    let hi = (n + 1) as f32 * 32. / 12.;
+                    self.face([v(a, lo), v(b, lo), v(b, hi), v(a, hi)], stone, -0.1, 0.);
+                }
+                self.face(
+                    [v(a, 32.), v(b, 32.), p + Vec3::Y * 32., p + Vec3::Y * 32.],
+                    stone,
+                    -0.1,
+                    0.,
+                );
+                self.line(v(a, 31.), v(b, 31.), 0.35, rgb(0xff6415), 2.);
             }
         }
     }

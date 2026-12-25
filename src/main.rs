@@ -10,6 +10,7 @@ mod lighting;
 mod render;
 mod scene;
 mod sim;
+mod terrain_cache;
 mod wreck;
 use game::{Action, Game, Page};
 use gilrs::{Axis, Button as B, EventType, GamepadId, Gilrs};

@@ -2,6 +2,7 @@ use glam::*;
 use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
 pub struct Gfx {
+    pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
     pub gl: Context,
     world: glow::Program,
@@ -106,6 +107,7 @@ impl Gfx {
         })
         .into();
         Self {
+            cache: Default::default(),
             effects: crate::effects::Effects::new(&gl, &models),
             light: crate::lighting::Lighting::new(&gl),
             gl,
@@ -128,6 +130,7 @@ impl Gfx {
     pub fn begin(&mut self, rect: Rect, sky: Vec3) {
         self.rect = rect;
         self.light.biome = 0;
+        self.cache.clear_view();
         let [x, y, w, h] = rect;
         let scale = (w as f32 / 950.).min(h as f32 / 540.);
         self.size = vec2(w as f32, h as f32) / scale;
@@ -207,11 +210,15 @@ impl Gfx {
             let solids = (self.mesh.len() / 14) as i32;
             self.mesh.append(&mut self.translucent);
             let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
-            let count = solids..total;
-            self.light
-                .passes(g, self.world, eye, look, p * v, count.clone());
+            let batch = crate::lighting::Batch {
+                vao: self.vao,
+                cache: &self.cache,
+                alpha: solids..total,
+                time,
+            };
+            self.light.passes(g, self.world, eye, look, p * v, &batch);
             g.viewport(x, y, w, h);
-            crate::lighting::draw_scene(g, count);
+            batch.draw(g, false);
             if !self.plume.is_empty() {
                 let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
                 g.enable(glow::BLEND);

@@ -124,7 +124,7 @@ impl Lighting {
         eye: Vec3,
         look: Vec3,
         vp: Mat4,
-        count: std::ops::Range<i32>,
+        batch: &Batch,
     ) {
         let center = eye + (look - eye).normalize() * 84.;
         let dir = [
@@ -160,7 +160,11 @@ impl Lighting {
         g.clear(DEPTH_BUFFER_BIT);
         g.enable(POLYGON_OFFSET_FILL);
         g.polygon_offset(1.6, 2.);
-        g.draw_arrays(TRIANGLES, 0, count.start);
+        g.uniform_1_f32(
+            g.get_uniform_location(self.depth_program, "time").as_ref(),
+            batch.time,
+        );
+        batch.draw(g, true);
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
@@ -179,6 +183,13 @@ impl Lighting {
             g.uniform_1_i32(u(name).as_ref(), i as i32);
         }
         g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
+        // Molten crust is emissive and never samples the reflected view.
+        if self.biome == 3 {
+            g.bind_framebuffer(FRAMEBUFFER, None);
+            g.active_texture(TEXTURE0);
+            g.enable(SCISSOR_TEST);
+            return;
+        }
         g.bind_framebuffer(FRAMEBUFFER, Some(self.reflection_fb));
         g.viewport(0, 0, RW, RH);
         g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
@@ -190,7 +201,7 @@ impl Lighting {
             &(vp * Mat4::from_scale(mirror)).to_cols_array(),
         );
         g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
-        draw_scene(g, count);
+        batch.draw(g, false);
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
@@ -202,18 +213,29 @@ impl Lighting {
 }
 
 // Alpha-blended water sheets and mist must also appear in the river reflection.
-pub unsafe fn draw_scene(g: &Context, transparent: std::ops::Range<i32>) {
-    g.draw_arrays(TRIANGLES, 0, transparent.start);
-    if !transparent.is_empty() {
-        g.enable(BLEND);
-        g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
-        g.depth_mask(false);
-        g.draw_arrays(
-            TRIANGLES,
-            transparent.start,
-            transparent.end - transparent.start,
-        );
-        g.depth_mask(true);
-        g.disable(BLEND);
+pub struct Batch<'a> {
+    pub vao: VertexArray,
+    pub cache: &'a crate::terrain_cache::Cache,
+    pub alpha: std::ops::Range<i32>,
+    pub time: f32,
+}
+impl Batch<'_> {
+    pub unsafe fn draw(&self, g: &Context, shadow: bool) {
+        self.cache.draw(g, shadow);
+        g.bind_vertex_array(Some(self.vao));
+        let transparent = &self.alpha;
+        g.draw_arrays(TRIANGLES, 0, transparent.start);
+        if !shadow && !transparent.is_empty() {
+            g.enable(BLEND);
+            g.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
+            g.depth_mask(false);
+            g.draw_arrays(
+                TRIANGLES,
+                transparent.start,
+                transparent.end - transparent.start,
+            );
+            g.depth_mask(true);
+            g.disable(BLEND);
+        }
     }
 }
