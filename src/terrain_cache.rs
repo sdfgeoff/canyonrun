@@ -75,6 +75,7 @@ impl Gfx {
                     self.station(k, i, lod);
                 }
                 self.horizon(k, group);
+                crate::erosion::shade(&mut self.mesh);
                 let (vao, buffer) = unsafe {
                     let g = &self.gl;
                     let vao = g.create_vertex_array().unwrap();

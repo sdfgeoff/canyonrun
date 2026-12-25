@@ -1,6 +1,7 @@
 mod audio;
 mod caldera;
 mod effects;
+mod erosion;
 mod flyby;
 mod foliage;
 mod game;
