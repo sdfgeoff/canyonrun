@@ -1,4 +1,312 @@
+mod game;
 mod render;
 mod scene;
 mod sim;
-fn main() {}
+use game::{Action, Game, Page};
+use gilrs::{Axis, Button as B, EventType, GamepadId, Gilrs};
+use glow::HasContext;
+use glutin::{
+    config::ConfigTemplateBuilder,
+    context::{ContextApi, ContextAttributesBuilder, Version},
+    display::GetGlDisplay,
+    prelude::*,
+    surface::{SurfaceAttributesBuilder, SwapInterval, WindowSurface},
+};
+use glutin_winit::DisplayBuilder;
+use render::Gfx;
+use sim::Input;
+use std::{collections::HashSet, num::NonZeroU32, time::Instant};
+use winit::{
+    event::{ElementState, Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoop},
+    keyboard::{KeyCode::*, PhysicalKey},
+    raw_window_handle::HasWindowHandle,
+    window::{Fullscreen, Window},
+};
+const KEYS: [[winit::keyboard::KeyCode; 8]; 4] = [
+    [KeyA, KeyD, KeyW, KeyS, ShiftLeft, Space, KeyE, KeyQ],
+    [
+        ArrowLeft,
+        ArrowRight,
+        ArrowUp,
+        ArrowDown,
+        ShiftRight,
+        ControlRight,
+        Slash,
+        Period,
+    ],
+    [KeyJ, KeyL, KeyI, KeyK, KeyU, KeyO, KeyP, KeyH],
+    [
+        Numpad4, Numpad6, Numpad8, Numpad5, Numpad7, Numpad0, Numpad9, Numpad1,
+    ],
+];
+fn menu_key(key: winit::keyboard::KeyCode, game: &mut Game) {
+    if key == Escape {
+        game.action(0, Action::Back);
+        return;
+    }
+    if key == Enter {
+        game.action(0, Action::Ok);
+        return;
+    }
+    for (i, keys) in KEYS.iter().enumerate() {
+        if let Some(j) = keys.iter().position(|k| *k == key) {
+            let a = match j {
+                0 | 2 => Action::Prev,
+                1 | 3 => Action::Next,
+                5 => Action::Ok,
+                7 => Action::Back,
+                _ => return,
+            };
+            game.action(if game.n == 1 { 0 } else { i }, a);
+        }
+    }
+}
+struct Pads {
+    gil: Option<Gilrs>,
+    slots: [Option<GamepadId>; 4],
+}
+impl Pads {
+    fn inputs(&mut self, game: &mut Game, held: &HashSet<winit::keyboard::KeyCode>) -> [Input; 4] {
+        let mut inp = KEYS.map(|keys| {
+            let b = keys.map(|k| held.contains(&k));
+            Input {
+                x: b[1] as i32 as f32 - b[0] as i32 as f32,
+                y: b[2] as i32 as f32 - b[3] as i32 as f32,
+                boost: b[4],
+                gun: b[5],
+                missile: b[6],
+                chaff: b[7],
+            }
+        });
+        let Some(g) = &mut self.gil else { return inp };
+        while let Some(e) = g.next_event() {
+            if e.event == EventType::Disconnected {
+                if self.slots.contains(&Some(e.id)) && game.page == Page::Fly {
+                    game.action(0, Action::Back)
+                }
+                continue;
+            }
+            if let EventType::ButtonPressed(b, _) = e.event {
+                let mut slot = self.slots.iter().position(|s| *s == Some(e.id));
+                if slot.is_none() {
+                    slot = self
+                        .slots
+                        .iter()
+                        .position(|s| s.is_none_or(|id| !g.gamepad(id).is_connected()));
+                    if let Some(i) = slot {
+                        self.slots[i] = Some(e.id)
+                    }
+                }
+                let Some(i) = slot else { continue };
+                let a = match b {
+                    B::DPadLeft | B::DPadUp => Action::Prev,
+                    B::DPadRight | B::DPadDown => Action::Next,
+                    B::South => Action::Ok,
+                    B::East if game.page != Page::Fly => Action::Back,
+                    B::Start if matches!(game.page, Page::Fly | Page::Pause) => Action::Back,
+                    B::Start => Action::Ok,
+                    _ => continue,
+                };
+                game.action(i, a);
+            }
+        }
+        for (i, id) in self.slots.iter().enumerate() {
+            if let Some(id) = id {
+                let pad = g.gamepad(*id);
+                if !pad.is_connected() {
+                    continue;
+                }
+                let u = &mut inp[i];
+                let axis = |a| {
+                    let v = pad.value(a);
+                    if v.abs() < 0.14 {
+                        0.
+                    } else {
+                        v
+                    }
+                };
+                u.x += axis(Axis::LeftStickX);
+                u.y += axis(Axis::LeftStickY);
+                u.gun |= pad.is_pressed(B::South);
+                u.boost |= pad.is_pressed(B::RightTrigger2) || pad.is_pressed(B::RightTrigger);
+                u.missile |= pad.is_pressed(B::West);
+                u.chaff |= pad.is_pressed(B::East);
+            }
+        }
+        inp
+    }
+}
+fn nz(n: u32) -> NonZeroU32 {
+    NonZeroU32::new(n.max(1)).unwrap()
+}
+fn capture(g: &mut Gfx, w: i32, h: i32) {
+    std::fs::create_dir_all("captures").unwrap();
+    let mut game = Game::new();
+    game.clock = 0.3;
+    let snap = |game: &Game, g: &mut Gfx, name: &str| {
+        game.draw(g, w, h);
+        let mut bytes = vec![0; (w * h * 4) as usize];
+        unsafe {
+            g.gl.read_pixels(
+                0,
+                0,
+                w,
+                h,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut bytes)),
+            );
+            assert_eq!(g.gl.get_error(), glow::NO_ERROR)
+        }
+        let img: Vec<u8> = bytes
+            .chunks_exact(w as usize * 4)
+            .rev()
+            .flatten()
+            .copied()
+            .collect();
+        let mut enc = png::Encoder::new(
+            std::fs::File::create(format!("captures/{name}.png")).unwrap(),
+            w as u32,
+            h as u32,
+        );
+        enc.set_color(png::ColorType::Rgba);
+        enc.write_header().unwrap().write_image_data(&img).unwrap();
+    };
+    snap(&game, g, "home");
+    game.action(0, Action::Ok);
+    snap(&game, g, "course");
+    game.action(0, Action::Ok);
+    snap(&game, g, "ship");
+    game.action(0, Action::Ok);
+    for _ in 0..470 {
+        game.race.step([Input::default(); 4]);
+    }
+    snap(&game, g, "solo");
+    game.n = 4;
+    game.page = Page::Hangar;
+    snap(&game, g, "hangar");
+    game.k = 1;
+    game.start();
+    for _ in 0..535 {
+        game.race.step(
+            [Input {
+                boost: true,
+                ..Default::default()
+            }; 4],
+        );
+    }
+    snap(&game, g, "split");
+    game.action(0, Action::Back);
+    snap(&game, g, "pause");
+}
+#[allow(deprecated)]
+fn main() {
+    let test = std::env::args().any(|s| s == "--capture");
+    let el = EventLoop::new().unwrap();
+    let attrs = Window::default_attributes()
+        .with_visible(!test)
+        .with_title("CanyonRun")
+        .with_inner_size(winit::dpi::PhysicalSize::new(1280, 720));
+    let (win, cfg) = DisplayBuilder::new()
+        .with_window_attributes(Some(attrs))
+        .build(
+            &el,
+            ConfigTemplateBuilder::new()
+                .with_depth_size(24)
+                .with_alpha_size(8),
+            |cs| cs.min_by_key(|c| c.num_samples()).unwrap(),
+        )
+        .unwrap();
+    let win = win.unwrap();
+    let raw = win.window_handle().unwrap().as_raw();
+    let d = cfg.display();
+    let sz = win.inner_size();
+    let attr = ContextAttributesBuilder::new()
+        .with_context_api(ContextApi::OpenGl(Some(Version::new(3, 3))))
+        .build(Some(raw));
+    let surf = unsafe {
+        d.create_window_surface(
+            &cfg,
+            &SurfaceAttributesBuilder::<WindowSurface>::new().build(
+                raw,
+                nz(sz.width),
+                nz(sz.height),
+            ),
+        )
+        .unwrap()
+    };
+    let ctx = unsafe { d.create_context(&cfg, &attr).unwrap() }
+        .make_current(&surf)
+        .unwrap();
+    let _ = surf.set_swap_interval(&ctx, SwapInterval::Wait(nz(1)));
+    let mut g = unsafe {
+        Gfx::new(glow::Context::from_loader_function(|s| {
+            d.get_proc_address(&std::ffi::CString::new(s).unwrap())
+        }))
+    };
+    if test {
+        return capture(&mut g, sz.width as i32, sz.height as i32);
+    }
+    let mut game = Game::new();
+    let mut pads = Pads {
+        gil: Gilrs::new()
+            .map_err(|e| eprintln!("Gamepads unavailable: {e}"))
+            .ok(),
+        slots: [None; 4],
+    };
+    let mut held = HashSet::new();
+    let mut last = Instant::now();
+    el.set_control_flow(ControlFlow::Poll);
+    el.run(move |event, el| match event {
+        Event::AboutToWait => win.request_redraw(),
+        Event::WindowEvent { event, .. } => match event {
+            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::Focused(false) => {
+                held.clear();
+                if game.page == Page::Fly {
+                    game.action(0, Action::Back)
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    if event.state == ElementState::Pressed {
+                        if held.insert(key) {
+                            if key == F11 {
+                                win.set_fullscreen(if win.fullscreen().is_some() {
+                                    None
+                                } else {
+                                    Some(Fullscreen::Borderless(None))
+                                })
+                            } else {
+                                menu_key(key, &mut game)
+                            }
+                        }
+                    } else {
+                        held.remove(&key);
+                    }
+                }
+            }
+            WindowEvent::Resized(s) => surf.resize(&ctx, nz(s.width), nz(s.height)),
+            WindowEvent::RedrawRequested => {
+                let now = Instant::now();
+                let dt = (now - last).as_secs_f32();
+                last = now;
+                let inputs = pads.inputs(&mut game, &held);
+                if game.quit {
+                    el.exit();
+                    return;
+                }
+                game.update(dt, inputs);
+                let s = win.inner_size();
+                if s.width > 4 && s.height > 4 {
+                    game.draw(&mut g, s.width as i32, s.height as i32);
+                    surf.swap_buffers(&ctx).unwrap()
+                }
+            }
+            _ => {}
+        },
+        _ => {}
+    })
+    .unwrap()
+}
