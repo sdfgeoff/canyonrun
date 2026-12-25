@@ -120,15 +120,18 @@ when all humans finish.
    pose. Only the elevons move under flight controls. Their local X axes
    pass through the hinge pins. Both respond to pitch and oppose one
    another for bank. This is a visual response to the existing controls.
-3. Arrow's export uses system python3 with Pillow, NumPy and DejaVu Sans Bold.
+3. Arrow's export uses system python3 with Pillow.
    The master stays at full resolution. The exporter makes a close mesh and
    `arrow_far.mesh` for shadows, reflections and opponents below 120 pixels
    estimated span. Return to close above 150 pixels. Keep wrecks on close
    geometry so their panel indices remain consistent.
    The three packed images export as 2048 × 1024 `assets/arrow_{base,orm,normal}.png`.
-   `arrow_maps.py` uses the current wing UV layout to replace stencils and
-   generate a 1024² atlas. R/G hold mirrored ink masks, B/A hold slopes for
-   repeating spar joints. Update these coordinates and world.frag if rewrapping.
+   The packed Arrow detail image supplies the stencil and seam data in a
+   1024² atlas. R/G hold mirrored ink masks, B/A hold slopes for
+   repeating spar joints. If rewrapping, update the material and world.frag coordinates together.
+   Edit seals and paint in the master first. Keep the shared uncut skin
+   reference and its normal transfer modifiers when editing service covers.
+   The exporter reapplies that shading and the wing projection after collapse.
    Base colour uses sRGB. Occlusion, roughness and metalness occupy R, G
    and B in the linear ORM map. The tangent normal map is linear. The
    fragment shader derives its frame from position and UV derivatives.

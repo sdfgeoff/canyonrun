@@ -18,57 +18,34 @@ def ratio(name,n,far):
         return min(1,max(10/n,.038)) if far and n>=200 else (0 if far else .145)
     if far and key not in ('Helmet','Visor','Ejection','Outboard','Pressure','Power','Rail','Edge','Vent'):return 0
     return min(1,max(12/n,.028)) if far else min(1,max(18/n,.22))
-# Keep the exposed band of each cover seal. Collapsing all four rim loops
-# together left gaps through to the dark bay underneath the panel.
-from mathutils import Vector
-def seal_surface(mesh, axis):
-    n = len(mesh.vertices) // 4
-    assert len(mesh.polygons) == 3*n
-    coords = []
-    for j in range(n):
-        outside, inside = (mesh.vertices[j+i*n].co for i in (1,2))
-        # Extend slightly beneath both lips to tolerate the simplified cutout.
-        edge = (outside-inside).normalized()
-        for p in (outside + edge*.0014, inside - edge*.001):
-            coords.append(p + axis*.00165)
-    faces = []
-    for i in range(0,2*n,2):
-        k = (i+2)%(2*n)
-        face = (i,k,k+1,i+1)
-        if (coords[k]-coords[i]).cross(coords[i+1]-coords[i]).dot(axis)<0:
-            face = face[::-1]
-        faces.append(face)
-    band = bpy.data.meshes.new("Seal face")
-    band.from_pydata(coords,[],faces)
-    band.materials.append(mesh.materials[0])
-    layer = band.uv_layers.new()
-    for loop in layer.data:
-        loop.uv = (4064/4096, .5)
-    return band
+# Master-defined references survive simplification. Reapply the normal
+# transfer after collapse so newly joined vertices follow the clean skin.
+def transfer_normals(source, dest):
+    ref = source.modifiers.get("Continuous skin normals")
+    if not ref:
+        return
+    mod = dest.modifiers.new(ref.name, ref.type)
+    mod.object = ref.object
+    mod.use_loop_data = True
+    mod.data_types_loops = ref.data_types_loops
+    mod.loop_mapping = ref.loop_mapping
+    mod.use_max_distance = ref.use_max_distance
+    mod.max_distance = ref.max_distance
 
-bands={}
 original=[]
 for obj in bpy.context.scene.objects:
     if obj.hide_render or obj.type!='MESH': continue
     ob=obj.evaluated_get(dg)
     m=bpy.data.meshes.new_from_object(ob)
-    if obj.name.startswith(("Seal ","Rebate ")) and not obj.name.startswith("Seal strip"):
-        cover = bpy.data.objects.get(obj.name.split(" ",1)[1]+" • cover")
-        if cover and "removal_axis" in cover:
-            if obj.name.startswith("Rebate "):
-                bands[obj.name] = None
-            else:
-                axis = ob.matrix_world.to_3x3().inverted() @ Vector(cover["removal_axis"])
-                bands[obj.name] = seal_surface(m, axis)
     original.append((obj.name,m,ob.matrix_world.copy(),obj.get('control')))
 for far in (False,True):
     parts=[]
     for name,m,mat,control in original:
         r=ratio(name,len(m.loop_triangles),far)
-        if not far and name in bands:
-            m = bands[name]
-            if m is None:
-                continue
+        source = bpy.data.objects[name]
+        if not far and source.get("internal_rebate"):
+            continue
+        if not far and "exposed_band" in source:
             r = 1
         if not r:continue
         o=bpy.data.objects.new('LOD '+name,m)
@@ -77,7 +54,9 @@ for far in (False,True):
             mod=o.modifiers.new('Simplify','DECIMATE')
             mod.ratio=r
             mod.use_collapse_triangulate=True
-        parts.append((o,m,mat,control))
+        o.matrix_world = mat
+        transfer_normals(source, o)
+        parts.append((o,source,mat,control))
     bpy.context.view_layer.update()
     out=bytearray()
     for o,src,mat,control in parts:
@@ -86,13 +65,24 @@ for far in (False,True):
         norm=mat.to_3x3().inverted_safe().transposed()
         uv=mesh.uv_layers.active.data
         pivot=mat.translation
+        band = None if far else src.get("exposed_band")
+        paint = src.get("wing_projection")
         for tri in mesh.loop_triangles:
+            if band and not band[0] <= tri.polygon_index < band[1]:
+                continue
             if tri.area<1e-10: continue
             material=mesh.materials[tri.material_index]
             for i,loop in zip(tri.vertices,tri.loops):
                 x,y,z=mat@mesh.vertices[i].co
                 a,b,c=(norm@mesh.corner_normals[loop].vector).normalized()
                 u,v=uv[loop].uv
+                # Do not interpolate UVs across collapsed wing edges.
+                # Exclude the arc-length nose unwrap and interior materials.
+                if paint and abs(x)>1.32 and y<.7 and (u<1920/4096 or u>=.75):
+                    scale,left,top,mirror,belly = paint
+                    offset = belly if u>=960/4096 and u<1920/4096 else (mirror if x<0 else 0)
+                    u = (offset+left+scale*abs(x))/4096
+                    v = 1-(top-scale*y)/2048
                 data=(u,1-v,material.get('radiance',0.),material['arrow_pbr'],0.)
                 if control:data=(u,1-v,pivot.z,4.15+control*.05,pivot.y)
                 out.extend(struct.pack('<11f',x,z,-y,a,c,-b,*data))
@@ -101,6 +91,7 @@ for far in (False,True):
     for o,*_ in parts:bpy.data.objects.remove(o,do_unlink=True)
 
 import tempfile, subprocess
+(root/"assets"/"arrow_detail.png").write_bytes(bpy.data.images["Arrow detail"].packed_file.data)
 with tempfile.TemporaryDirectory(dir=root) as tmp:
     for channel in ("base","normal","orm"):
         packed=bpy.data.images["Arrow "+channel].packed_file

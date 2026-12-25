@@ -620,3 +620,31 @@ fn moving_surfaces_have_matching_hinges() {
         assert!(found.iter().all(|&b| b), "{name} missing control surface");
     }
 }
+
+#[test]
+fn arrow_wing_stencils_keep_the_master_projection() {
+    for name in ["arrow", "arrow_far"] {
+        let mesh =
+            std::fs::read(format!("{}/assets/{name}.mesh", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let mut sides = [0usize; 2];
+        for vertex in mesh.chunks_exact(44) {
+            let scalar =
+                |i: usize| f32::from_le_bytes(vertex[i * 4..i * 4 + 4].try_into().unwrap());
+            let (x, y, z) = (scalar(0), scalar(1), scalar(2));
+            let side = usize::from(x < 0.);
+            let u = scalar(6) * 4096. - 3072. * side as f32;
+            let v = scalar(7) * 2048.;
+            if (368.0..624.0).contains(&u)
+                && (1616.0..1872.0).contains(&v)
+                && x.abs() > 1.45
+                && y > 0.
+                && z > 1.4
+            {
+                assert!((u - 32. - 222. * x.abs()).abs() < 0.01, "{name} stencil U");
+                assert!((v - 1250. - 222. * z).abs() < 0.01, "{name} stencil V");
+                sides[side] += 1;
+            }
+        }
+        assert!(sides.iter().all(|n| *n > 0), "{name} missing wing marking");
+    }
+}
