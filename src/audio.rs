@@ -17,9 +17,9 @@ impl Cue {
     fn settings(self) -> (usize, f64, f32) {
         match self {
             Self::Gun => (0, 1., 1.),
-            Self::Explosion(Blast::Missile) => (1, 1.18, 0.86),
-            Self::Explosion(Blast::Aircraft) => (1, 0.82, 1.2),
-            Self::Explosion(Blast::Crash) => (1, 1.55, 0.48),
+            Self::Explosion(Blast::Missile) => (1, 0.96, 1.15),
+            Self::Explosion(Blast::Aircraft) => (1, 0.88, 1.4),
+            Self::Explosion(Blast::Wreck(..)) => (2, 0.94, 1.3),
         }
     }
 }
@@ -80,8 +80,8 @@ fn offset(now: Instant, due: Instant) -> f64 {
     }
 }
 
-// Both sources are stereo PCM16 at 48 kHz. Trim lead-ins and fade the tails.
-fn samples() -> [Vec<f32>; 2] {
+// Sources are stereo PCM16 at 48 kHz. Trim lead-ins and fade the tails.
+fn samples() -> [Vec<f32>; 3] {
     fn decode(wav: &[u8], skip: usize, len: usize) -> Vec<f32> {
         wav[44..]
             .chunks_exact(4)
@@ -98,6 +98,7 @@ fn samples() -> [Vec<f32>; 2] {
     [
         decode(include_bytes!("../art/audio/cannon.wav"), 1200, 14400),
         decode(include_bytes!("../art/audio/burst.wav"), 2100, 64000),
+        decode(include_bytes!("../art/audio/wreck.wav"), 1990, 110000),
     ]
 }
 fn output<T: SizedSample + FromSample<f32>>(
@@ -140,7 +141,7 @@ fn mix<T: SizedSample + FromSample<f32>>(
     data: &mut [T],
     channels: usize,
     step: f64,
-    samples: &[Vec<f32>; 2],
+    samples: &[Vec<f32>; 3],
     voices: &mut Vec<Voice>,
 ) {
     for frame in data.chunks_exact_mut(channels) {
@@ -177,6 +178,7 @@ fn late_and_queued_shots() {
         Cue::Gun,
         Cue::Explosion(Blast::Aircraft),
         Cue::Explosion(Blast::Missile),
+        Cue::Explosion(Blast::Wreck(0, glam::Quat::IDENTITY)),
     ] {
         let voice = |pos| Voice { pos, cue };
         mix(

@@ -93,7 +93,7 @@ impl Gfx {
             glow::TEXTURE_MIN_FILTER,
             glow::LINEAR_MIPMAP_LINEAR as i32,
         );
-        let models = [
+        let models: Vec<Vec<f32>> = [
             "arrow", "volt", "comet", "swift", "repair", "ammo", "missile",
         ]
         .map(|s| {
@@ -105,7 +105,7 @@ impl Gfx {
         })
         .into();
         Self {
-            effects: crate::effects::Effects::new(&gl),
+            effects: crate::effects::Effects::new(&gl, &models),
             light: crate::lighting::Lighting::new(&gl),
             gl,
             world,

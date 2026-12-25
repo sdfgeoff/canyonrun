@@ -447,13 +447,7 @@ fn main() {
                 if stress && frames == 6 {
                     let r = &mut game.race;
                     for a in &mut r.pilots {
-                        r.bursts.push(sim::Burst {
-                            kind: sim::Blast::Aircraft,
-                            tick: r.tick,
-                            p: a.p,
-                            velocity: a.velocity * 0.28,
-                        });
-                        a.fire_time = sim::ENGINE_FIRE;
+                        a.hit(100., r.tick, &mut r.bursts);
                     }
                 }
                 game.update(if smoke { 1. / 60. } else { dt }, inputs);

@@ -347,11 +347,26 @@ impl Gfx {
         };
         let mut eye =
             a.p - forward * (13. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * (4.7 - 7.8 * pitch);
+        // Pull back during the existing respawn countdown to frame the debris.
+        if let Some(at) = a.wreck.and_then(|w| w.impact) {
+            let t = (r.tick - at) as f32 * DT;
+            eye += (Vec3::Y * 6. - forward * 9.) * (1. - (-7. * t).exp());
+        }
         eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
         let c = center(k, -eye.z);
         let w = width(k, -eye.z) - 2.;
         eye.x = eye.x.clamp(c - w, c + w);
-        let look = a.p + forward * 15. + Vec3::Y * (1.8 + 8. * pitch);
+        let mut look = a.p + forward * 15. + Vec3::Y * (1.8 + 8. * pitch);
+        if a.grounded() {
+            look = a.p + Vec3::Y * 3.5;
+        }
+        for b in &r.bursts {
+            let age = b.age(r.tick);
+            if age < 0.3 {
+                let kick = (1. - eye.distance(b.p) / 70.).max(0.) * (-12. * age).exp();
+                look += vec3((age * 104.).sin(), (age * 78.).cos(), 0.) * kick * 0.58;
+            }
+        }
         for d in &r.drops {
             if d.delay <= 0. && d.p.distance(eye) < 450. {
                 self.model(4 + d.ammo as usize, d.p, Quat::IDENTITY, 3.4);

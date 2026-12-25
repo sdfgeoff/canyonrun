@@ -60,8 +60,9 @@ Without a lock the missile flies straight. Guided missiles
 steer towards a predicted intercept. After four seconds the motor cuts out
 and missiles coast for up to two more seconds under gravity and drag.
 Chaff defeats a lock for 1.2 seconds on a five-second
-cooldown. One missile or ten cannon hits deplete full hull. Physical
-collisions can still knock you off course and cost speed.
+cooldown. One missile or ten cannon hits deplete full hull. A wall, pillar
+or river strike destroys even a full-hull jet. A wingtip counts. Aircraft
+can still knock one another off course.
 
 On destruction, you lose control and spin down until you hit the river
 or terrain. Progress freezes at the point of destruction. One second
@@ -111,7 +112,7 @@ and sample the procedural canyon at intervals of at most 1.5 m, refining
 the first terrain crossing. Tracers cover the distance since the last draw
 through the last impact, with opacity reduced for longer stretches.
 
-CPAL plays the Sound-generated cannon.wav and burst.wav in art/audio/ (48 kHz stereo PCM16).
+CPAL plays the Sound-generated cannon.wav, burst.wav and wreck.wav in art/audio/ (48 kHz stereo PCM16).
 The matching .dat files are the source latents. A 35 ms scheduling buffer absorbs
 render jitter. Late voices start partway into the sample. The game continues
 silently if no supported output opens. Capture and smoke modes are silent.
@@ -135,7 +136,10 @@ Use `--capture` to check all four liveries in `captures/missiles.png`.
 
 Missile impacts, missile expiry and terrain crashes create short-lived burst
 records shared across cameras. Hull depletion replaces the impact with a
-larger burst and fire at the right engine until the wreck hits terrain. Flames and sparks are visual only.
+larger burst and fire at the right engine until the wreck hits terrain.
+At final impact the renderer scatters sections of the original ship mesh
+around a second, heavier explosion. A direct river hit goes straight to
+breakup. Fire, smoke, sparks and debris have no collision or damage effects.
 
 Following the Nightshift example, src/effects.rs draws depth-tested slices
 through a 3D noise field. The burst shader combines light emission with

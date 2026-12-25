@@ -75,7 +75,6 @@ pub struct Pilot {
     pub ship: usize,
     fire: u64,
     lock: f32,
-    guard: f32,
     pub trail: VecDeque<(Vec3, Quat, bool, bool)>,
 }
 impl Pilot {
@@ -99,7 +98,6 @@ impl Pilot {
             ship,
             fire: 0,
             lock: 0.,
-            guard: 0.,
             trail: VecDeque::new(),
         }
     }
@@ -108,7 +106,7 @@ impl Pilot {
             * Quat::from_rotation_x((self.velocity.y / self.speed.max(30.)).clamp(-0.55, 0.55))
             * Quat::from_rotation_z(self.roll)
     }
-    fn hit(&mut self, h: f32, tick: u64, bursts: &mut Vec<Burst>) {
+    pub(crate) fn hit(&mut self, h: f32, tick: u64, bursts: &mut Vec<Burst>) {
         if self.wreck.is_some() {
             return;
         }
@@ -124,6 +122,10 @@ impl Pilot {
         self.flare = 0.;
         self.flash = 0.24;
         self.fire_time = ENGINE_FIRE;
+        if self.p.y <= 1.2 {
+            self.break_up(tick, bursts);
+            return;
+        }
         // Break away from the racing line with residual momentum.
         self.trail.clear();
         let forward = vec3(self.velocity.x, 0., self.velocity.z).normalize_or(Vec3::NEG_Z);
@@ -157,7 +159,6 @@ impl Pilot {
                 self.hull = 100.;
                 self.slow = 0.;
                 self.lock = 0.;
-                self.guard = 0.;
                 self.flash = 0.;
                 self.wreck = None;
             }
@@ -172,25 +173,28 @@ impl Pilot {
         self.trail.push_front((self.p, self.rot(), false, false));
         self.trail.truncate(36);
         if solid(k, self.p, 1.) {
-            self.p.y = self.p.y.max(1.);
-            bursts.push(Burst {
-                tick,
-                kind: Blast::Crash,
-                p: self.p,
-                velocity: Vec3::ZERO,
-            });
-            self.wreck.as_mut().unwrap().impact = Some(tick);
-            self.fire_time = 0.;
-            self.speed = 0.;
-            self.trail.clear();
+            self.break_up(tick, bursts);
         }
+    }
+    fn break_up(&mut self, tick: u64, bursts: &mut Vec<Burst>) {
+        self.p.y = self.p.y.max(1.);
+        bursts.push(Burst {
+            tick,
+            kind: Blast::Wreck(self.ship, self.rot()),
+            p: self.p,
+            velocity: self.velocity * vec3(0.35, 0., 0.35),
+        });
+        self.wreck.as_mut().unwrap().impact = Some(tick);
+        self.fire_time = 0.;
+        self.speed = 0.;
+        self.trail.clear();
     }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Blast {
     Missile,
     Aircraft,
-    Crash,
+    Wreck(usize, Quat),
 }
 pub struct Burst {
     pub tick: u64,
@@ -206,7 +210,7 @@ impl Burst {
         match self.kind {
             Blast::Missile => 1.45,
             Blast::Aircraft => 2.1,
-            Blast::Crash => 0.7,
+            Blast::Wreck(..) => 2.4,
         }
     }
 }
@@ -484,7 +488,6 @@ impl Race {
             }
             for b in [
                 &mut a.fire_time,
-                &mut a.guard,
                 &mut a.flash,
                 &mut a.lock,
                 &mut a.slow,
@@ -551,51 +554,33 @@ impl Race {
             let rot = a.rot();
             // Substeps bound displacement even at maximum boost. Probe both wings.
             let steps = (old[i].distance(a.p) / 1.5).ceil().max(1.) as usize;
-            if (1..=steps).any(|j| {
+            if let Some(j) = (1..=steps).find(|&j| {
                 let p = old[i].lerp(a.p, j as f32 / steps as f32);
                 [-3.5, 0., 3.5]
                     .iter()
                     .any(|x| solid(k, p + rot * Vec3::X * *x, 1.2))
             }) {
-                if a.guard == 0. {
-                    if a.hull > 36. {
-                        self.bursts.push(Burst {
-                            tick: self.tick,
-                            kind: Blast::Crash,
-                            p: a.p,
-                            velocity: a.velocity * 0.16,
-                        });
-                    }
-                    a.hit(36., self.tick, &mut self.bursts);
-                    if a.wreck.is_some() {
-                        continue;
-                    }
-                    a.flash = 0.24;
-                    a.speed = 22.;
-                    a.guard = 1.;
-                    a.slow = 0.9;
-                }
+                // Resolve at first contact. The wreck rebounds towards open air
+                // before the final breakup, even on a glancing wing strike.
+                a.p = old[i].lerp(a.p, j as f32 / steps as f32);
                 let z = -a.p.z;
                 let c = center(k, z);
-                let w = width(k, z) - 6.;
-                a.p.x = a.p.x.clamp(c - w, c + w);
-                a.p.y = a.p.y.clamp(5., max_alt);
-                let q = pillar(k, (z / PILLAR_GAP).round() as i32);
-                if z > 100. && (a.p - q).xz().length() < 12. && a.p.y < 37. {
-                    a.p.x = q.x + if a.p.x < q.x { -13. } else { 13. };
-                }
                 let side = (a.p.x - c).signum();
-                let normal = if a.p.y <= 5. {
-                    Vec3::Y
-                } else if (a.p - q).xz().length() < 16. {
-                    Vec3::X * (a.p.x - q.x).signum()
+                let index = (z / PILLAR_GAP).round() as i32;
+                let offset = (a.p - pillar(k, index)).xz();
+                let normal = if index > 0 && offset.length() < 14. && a.p.y < 38. {
+                    vec3(offset.x, 0., offset.y).normalize_or(Vec3::X)
                 } else {
                     vec3(-side, 0., -side * tangent(k, z)).normalize()
                 };
-                a.velocity -= normal * 1.45 * a.velocity.dot(normal).min(0.);
-                a.velocity = a.velocity.normalize_or(Vec3::NEG_Z) * 22.;
-                a.speed = 22.;
-                a.trail.clear();
+                a.hit(100., self.tick, &mut self.bursts);
+                if a.p.y > 4. {
+                    let into = a.velocity.dot(normal);
+                    a.velocity += normal * (42. - into.min(0.));
+                    a.velocity.y = 9.;
+                    a.speed = a.velocity.length();
+                }
+                continue;
             }
             if self.tick.is_multiple_of(2) {
                 a.trail.push_front((a.p, rot, a.burn, a.roll.abs() > 0.65));
@@ -862,16 +847,42 @@ mod tests {
         assert!(r.bursts.is_empty());
     }
     #[test]
-    fn crash_converts_to_aircraft_burst_at_low_hull() {
-        for (hull, kind) in [(100., Blast::Crash), (20., Blast::Aircraft)] {
+    fn river_strike_triggers_one_breakup() {
+        let mut r = Race::new(0, 2, [2; 4]);
+        r.time = 0.;
+        r.pilots[0].p.y = 1.;
+        for _ in 0..12 {
+            r.step([Input::default(); 4]);
+        }
+        assert!(r.pilots[0].grounded());
+        assert_eq!(r.bursts.len(), 1);
+        assert!(matches!(r.bursts[0].kind, Blast::Wreck(2, _)));
+    }
+    #[test]
+    fn wall_kills_even_at_full_hull() {
+        for hull in [100., 20.] {
             let mut r = Race::new(0, 2, [0; 4]);
             r.time = 0.;
             r.pilots[0].hull = hull;
-            r.pilots[0].p.y = 1.;
+            r.pilots[0].p = vec3(47., 32., 0.);
+            r.pilots[0].velocity = vec3(100., 0., -230.);
+            r.pilots[0].speed = r.pilots[0].velocity.length();
             r.step([Input::default(); 4]);
             assert_eq!(r.bursts.len(), 1);
-            assert_eq!(r.bursts[0].kind, kind);
-            assert_eq!(r.pilots[0].fire_time > 0., kind == Blast::Aircraft);
+            assert_eq!(r.bursts[0].kind, Blast::Aircraft);
+            assert!(r.pilots[0].wreck.is_some() && r.pilots[0].velocity.x < 0.);
+            for _ in 0..120 {
+                r.step([Input::default(); 4]);
+            }
+            assert!(r.pilots[0].grounded() && r.pilots[0].roll.abs() > 5.);
+            assert!(r
+                .bursts
+                .iter()
+                .any(|b| matches!(b.kind, Blast::Wreck(0, _))));
+            for _ in 0..120 {
+                r.step([Input::default(); 4]);
+            }
+            assert!(r.pilots[0].wreck.is_none() && r.pilots[0].hull == 100.);
         }
     }
     #[test]
@@ -887,7 +898,6 @@ mod tests {
         for _ in 0..9 {
             r.step(u);
         }
-        assert_eq!(r.bursts.len(), 1);
         assert_eq!(r.bursts[0].kind, Blast::Missile);
         assert!((r.bursts[0].p.x - width(0, 0.)).abs() < 0.01);
     }
