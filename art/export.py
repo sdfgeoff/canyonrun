@@ -4,16 +4,19 @@ source = pathlib.Path(bpy.data.filepath)
 dest = source.parent.parent/'assets'/source.with_suffix('.mesh').name
 deps = bpy.context.evaluated_depsgraph_get()
 missile = source.stem == 'missile'
-if source.stem == 'arrow':
+fleet = source.stem in ('swift', 'volt', 'comet')
+if source.stem == 'arrow' or fleet:
     # Order by retained inventory. The highest occupied station releases first.
     names = ["Gun exit", "Inner R", "Inner L", "Outer R", "Outer L"]
+    if fleet:
+        names.extend(["Exhaust R", "Tip R"])
     mounts = []
     for name in names:
-        x, y, z = bpy.data.objects[name].matrix_world.translation
+        x, y, z = bpy.data.objects[name].evaluated_get(deps).matrix_world.translation
         mounts.append(f"    vec3({round(x, 6)}, {round(z, 6)}, {round(-y, 6)}), // {name}")
     dest.with_suffix(".mounts.rs").write_text("[\n" + "\n".join(mounts) + "\n]\n")
 hinges = {}
-if source.stem in ('swift','comet','volt'):
+if fleet:
     # Pair controls by side, keeping a consistent axis direction on mirrored parts.
     records = []
     for role in ('Elevon', 'Rudder', 'Root flap'):
@@ -31,7 +34,7 @@ if source.stem in ('swift','comet','volt'):
             records.append(struct.pack('<6f', x,z,-y, axis.x,axis.z,-axis.y))
     dest.with_suffix('.hinges').write_bytes(b''.join(records))
 
-if source.stem == 'arrow' or hinges and any(m.get('arrow_pbr') for m in bpy.data.materials):
+if source.stem == 'arrow' or fleet:
     for channel in ('base', 'orm', 'normal'):
         image = bpy.data.images[source.stem.title() + ' ' + channel]
         dest.with_name(source.stem + '_' + channel + '.png').write_bytes(image.packed_file.data)
@@ -49,6 +52,9 @@ with dest.open('wb') as out:
         norm = mat.to_3x3().inverted_safe().transposed()
         hinge = hinges.get(obj.name)
         for tri in mesh.loop_triangles:
+            # Tiny slivers left by recessed catches can collapse at float precision.
+            if fleet and tri.area <= 5e-11:
+                continue
             material = mesh.materials[tri.material_index]
             for i, loop in zip(tri.vertices, tri.loops):
                 v = mesh.vertices[i]

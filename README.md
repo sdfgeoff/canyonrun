@@ -147,7 +147,14 @@ when all humans finish.
    input and Volt's root flaps follow pitch. These are visual responses.
    Each airframe can pack its own base, ORM and normal PNGs in Blender.
    Use the aircraft name followed by a space and the lowercase channel.
-3. Run the following from the repository root to check for intersections
+3. Keep the empties named `Gun exit`, `Inner R`, `Inner L`, `Outer R`,
+   `Outer L`, `Exhaust R` and `Tip R` on the airframe. The exporter writes
+   their positions to `.mounts.rs` using game axes. The last two points
+   are mirrored to place the opposite exhaust and wingtip trail.
+4. The clearance check reads the solid triangles from `assets/missile.mesh`
+   and checks all four stores against each other, the skin and the moving
+   surfaces. It also casts a ray forward from the muzzle.
+   Run the following from the repository root to check for intersections
    at one-degree increments, including pairs of independently moving parts.
 
    ```sh

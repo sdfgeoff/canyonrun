@@ -2,9 +2,10 @@
 from itertools import combinations
 from math import radians
 from pathlib import Path
+from struct import iter_unpack
 
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 
@@ -34,6 +35,31 @@ def geometry(obj, graph):
     return tree
 
 
+def loaded_stores(graph, fixed):
+    # Use the game's solid triangles in Blender coordinates, omitting plume quads.
+    path = Path(__file__).resolve().parent.parent / "assets/missile.mesh"
+    vertices = [
+        Vector((x, -z, y))
+        for x, y, z, _, _, _, _, _, flare, _, _ in iter_unpack("<11f", path.read_bytes())
+        if flare < 0.5
+    ]
+    faces = [(i, i + 1, i + 2) for i in range(0, len(vertices), 3)]
+    for station in ("Inner R", "Inner L", "Outer R", "Outer L"):
+        mount = bpy.data.objects[station].evaluated_get(graph)
+        origin = mount.matrix_world.translation
+        store = BVHTree.FromPolygons(
+            [origin + p for p in vertices], faces, all_triangles=True
+        )
+        for name, other in fixed.items():
+            if store.overlap(other):
+                raise ValueError(f"Missile on {station} intersects {name}")
+        fixed[f"Missile {station}"] = store
+    exit_point = bpy.data.objects["Gun exit"].evaluated_get(graph).matrix_world.translation
+    for name, other in fixed.items():
+        if other.ray_cast(exit_point, (0, 1, 0))[0] is not None:
+            raise ValueError(f"Muzzle obstructed by {name}")
+
+
 def check():
     ship = Path(bpy.data.filepath).stem
     moving = {
@@ -51,6 +77,7 @@ def check():
     if missing:
         raise ValueError(f"Missing control surfaces {missing}")
     fixed = {n: build() for n, build in objects.items() if n not in moving}
+    loaded_stores(graph, fixed)
     contacts = {}
     poses = {}
     for name, (axis, limit) in moving.items():

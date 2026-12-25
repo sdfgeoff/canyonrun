@@ -25,8 +25,16 @@ pub(crate) fn rand(i: i32) -> f32 {
     (x ^ (x >> 16)) as f32 / u32::MAX as f32
 }
 impl Gfx {
-    pub fn arrow_stores(&mut self, eye: Vec3, p: Vec3, q: Quat, owner: usize, count: i32) {
-        for local in ARROW_MOUNTS.iter().skip(1).take(count.max(0) as usize) {
+    pub fn mounted_missiles(
+        &mut self,
+        ship: usize,
+        eye: Vec3,
+        p: Vec3,
+        q: Quat,
+        owner: usize,
+        count: i32,
+    ) {
+        for local in SOCKETS[ship][1..5].iter().take(count.max(0) as usize) {
             self.missile_pose(eye, p + q * *local, q, missile_color(owner), false);
         }
     }
@@ -276,11 +284,7 @@ impl Gfx {
                 let socket = if w.missing & (1 << 17) != 0 {
                     vec3(0., 0., 1.8)
                 } else {
-                    vec3(
-                        [0.56, 0.53, 0.69, 1.03][b.ship],
-                        if b.ship == 2 { 0.36 } else { 0. },
-                        3.25,
-                    )
+                    SOCKETS[b.ship][5]
                 };
                 self.engine_fire(b, socket, r.time, i == id);
                 continue;
@@ -292,9 +296,7 @@ impl Gfx {
                 1.,
                 b.surfaces.extend(if b.burn { 2. } else { 1. }),
             );
-            if b.ship == 0 {
-                self.arrow_stores(eye, b.p, q, i, b.rockets);
-            }
+            self.mounted_missiles(b.ship, eye, b.p, q, i, b.rockets);
             let tint = |on| {
                 if on {
                     vec3(1., 0.21, 0.018)
@@ -305,24 +307,15 @@ impl Gfx {
             self.lamps
                 .push((b.p + q * Vec3::Z * 4., tint(b.burn) * 9., 9.));
             for side in [-1., 1.] {
-                let engine = vec3(
-                    side * [0.56, 0.53, 0.69, 1.03][b.ship],
-                    if b.ship == 2 { 0.36 } else { 0. },
-                    3.25,
-                );
+                let mirror = vec3(side, 1., 1.);
+                let engine = SOCKETS[b.ship][5] * mirror;
                 if b.fire_time > 0. && side > 0. {
                     self.engine_fire(b, engine, r.time, i == id);
                 }
                 let mut last = b.p + q * engine;
-                if b.ship == 0 {
-                    self.exhaust_light(last, q, b.burn, r.time);
-                }
+                self.exhaust_light(last, q, b.burn, r.time);
                 let mut prev_side = q * Vec3::X;
-                let wing = if b.ship == 3 {
-                    vec3(side * 3.47, 0.20, -0.98)
-                } else {
-                    vec3(side * 3.6, 0., [2.45, 1.68, 2.45][b.ship])
-                };
+                let wing = SOCKETS[b.ship][6] * mirror;
                 let mut tip = b.p + q * wing;
                 for (j, &(pos, rot, burn, hard)) in b.trail.iter().enumerate() {
                     let next = pos + rot * engine;

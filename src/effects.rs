@@ -32,7 +32,7 @@ struct Cloud {
 impl Effects {
     // Split the actual fighter into panels once at load time, retaining its
     // local paint coordinates. Each section spins about its own centroid.
-    fn fracture(model: &[f32]) -> Vec<Panel> {
+    pub(crate) fn fracture(model: &[f32]) -> Vec<Panel> {
         let mut groups: [Vec<usize>; 20] = Default::default();
         for (i, tri) in model.chunks_exact(33).enumerate() {
             let p = (Vec3::from_slice(tri)
@@ -62,7 +62,7 @@ impl Effects {
             })
             .collect()
     }
-    pub unsafe fn new(g: &Context, models: &[Vec<f32>]) -> Self {
+    pub unsafe fn new(g: &Context) -> Self {
         let shader = program(g, include_str!("burst.vert"), include_str!("burst.frag"));
         let noise = g.create_texture().unwrap();
         g.bind_texture(TEXTURE_3D, Some(noise));
@@ -82,7 +82,7 @@ impl Effects {
         g.generate_mipmap(TEXTURE_3D);
         g.tex_parameter_i32(TEXTURE_3D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
         Self {
-            panels: models[..4].iter().map(|m| Self::fracture(m)).collect(),
+            panels: Vec::with_capacity(4),
             shader,
             noise,
             clouds: vec![],

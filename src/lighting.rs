@@ -13,7 +13,7 @@ pub struct Lighting {
     foliage: Texture,
     noise: Texture,
     skin: Texture,
-    aircraft: [Option<[Texture; 3]>; 4],
+    aircraft: [[Texture; 3]; 4],
     missile: Texture,
     depth: Texture,
     water: Texture,
@@ -45,7 +45,7 @@ unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -
     t
 }
 impl Lighting {
-    pub unsafe fn new(g: &Context, models: &[Vec<f32>]) -> Self {
+    pub unsafe fn new(g: &Context) -> Self {
         let decode = |data: &[u8], format| {
             let mut img = png::Decoder::new(data).read_info().unwrap();
             let mut bytes = vec![0; img.output_buffer_size()];
@@ -68,11 +68,7 @@ impl Lighting {
             rock
         };
         let load = |bytes: &[u8]| decode(bytes, SRGB8_ALPHA8);
-        let aircraft = std::array::from_fn(|i| {
-            if !models[i].chunks_exact(11).any(|v| v[9] >= 4.) {
-                return None;
-            }
-            let name = crate::render::AIRFRAMES[i];
+        let aircraft = crate::render::AIRFRAMES.map(|name| {
             let read = |channel| {
                 std::fs::read(format!(
                     "{}/assets/{name}_{channel}.png",
@@ -80,11 +76,11 @@ impl Lighting {
                 ))
                 .unwrap()
             };
-            Some([
+            [
                 load(&read("base")),
                 decode(&read("orm"), RGBA8),
                 decode(&read("normal"), RGBA8),
-            ])
+            ]
         });
         let rock = load(include_bytes!("../assets/sandstone.png"));
         let missile = load(include_bytes!("../assets/missile.png"));
@@ -270,7 +266,7 @@ impl Batch<'_> {
         let shadow = lighting.is_none();
         let fighters = |glass| {
             for (i, frame) in self.frames.iter().enumerate() {
-                frame.draw(g, program, glass, lighting.and_then(|l| l.aircraft[i]));
+                frame.draw(g, program, glass, lighting.map(|l| l.aircraft[i]));
             }
             // Restore the unit used by the reflection target before returning.
             g.active_texture(if shadow { TEXTURE6 } else { TEXTURE3 });

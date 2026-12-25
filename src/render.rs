@@ -21,7 +21,7 @@ pub struct Gfx {
     pub translucent: Vec<f32>,
     pub rect: Rect,
     pub size: Vec2,
-    pub models: Vec<Vec<f32>>,
+    props: [Vec<f32>; 3],
     pub lamps: Vec<(Vec3, Vec3, f32)>,
 }
 pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
@@ -98,26 +98,32 @@ impl Gfx {
             glow::TEXTURE_MIN_FILTER,
             glow::LINEAR_MIPMAP_LINEAR as i32,
         );
-        let models: Vec<Vec<f32>> = [
-            "arrow", "volt", "comet", "swift", "repair", "ammo", "missile",
-        ]
-        .map(|s| {
-            std::fs::read(format!("{}/assets/{s}.mesh", env!("CARGO_MANIFEST_DIR")))
+        let read_mesh = |name: &str| {
+            std::fs::read(format!("{}/assets/{name}.mesh", env!("CARGO_MANIFEST_DIR")))
                 .unwrap()
                 .chunks_exact(4)
                 .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-                .collect()
-        })
-        .into();
-        let effects = crate::effects::Effects::new(&gl, &models);
+                .collect::<Vec<f32>>()
+        };
+        // Upload one high-res airframe at a time. Wrecks only need panel
+        // transforms after the GPU has both sets of indices.
+        let mut effects = crate::effects::Effects::new(&gl);
+        let frames = AIRFRAMES.map(|name| {
+            let mesh = read_mesh(name);
+            let mut parts = crate::effects::Effects::fracture(&mesh);
+            let frame = Airframe::new(&gl, &mesh, &parts, name);
+            for part in &mut parts {
+                part.tris = Vec::new();
+            }
+            effects.panels.push(parts);
+            frame
+        });
         Self {
-            frames: std::array::from_fn(|i| {
-                Airframe::new(&gl, &models[i], &effects.panels[i], AIRFRAMES[i])
-            }),
+            frames,
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
             effects,
-            light: crate::lighting::Lighting::new(&gl, &models),
+            light: crate::lighting::Lighting::new(&gl),
             gl,
             world,
             ui,
@@ -125,7 +131,7 @@ impl Gfx {
             buf,
             font,
             widths,
-            models,
+            props: ["repair", "ammo", "missile"].map(read_mesh),
             mesh: vec![],
             hud: vec![],
             plume: vec![],
@@ -325,7 +331,7 @@ impl Gfx {
             ));
             return;
         }
-        for v in self.models[id].chunks_exact(11) {
+        for v in self.props[id - self.frames.len()].chunks_exact(11) {
             self.mesh
                 .extend((pos + q * Vec3::from_slice(v) * scale).to_array());
             self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
@@ -339,7 +345,7 @@ impl Gfx {
     }
     pub fn missile_pose(&mut self, eye: Vec3, pos: Vec3, q: Quat, tint: Vec3, burning: bool) {
         let dir = q * Vec3::NEG_Z;
-        for v in self.models[6].chunks_exact(11) {
+        for v in self.props[2].chunks_exact(11) {
             let flare = v[8] > 0.5;
             if flare && !burning {
                 continue;
