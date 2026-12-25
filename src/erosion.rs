@@ -51,3 +51,74 @@ pub fn shade(mesh: &mut [f32]) {
         }
     }
 }
+
+// Split each long edge independently. The new point depends only on the
+// two endpoints, so neighbouring triangles and separate strips meet.
+type Vertex = [f32; 14];
+fn midpoint(a: Vertex, b: Vertex, mountain: bool) -> Vertex {
+    let mut v: Vertex = std::array::from_fn(|i| (a[i] + b[i]) * 0.5);
+    let p = Vec3::from_slice(&v);
+    let d = Vec3::from_slice(&a).distance(Vec3::from_slice(&b));
+    let scale = if mountain { 5. } else { 1. };
+    let q = p / scale;
+    let phase = q.x * 0.42 + q.z * 0.63;
+    let shift = vec3(
+        (q.y * 0.82 + phase).sin() + 0.48 * (q.z * 1.8 - q.y * 0.65).cos(),
+        (q.x * 0.95 - q.z * 0.51).cos() + 0.54 * (phase * 2.51).sin(),
+        (q.y * 0.72 - phase).sin() + 0.46 * (q.x * 1.23 + q.y).cos(),
+    );
+    let amp = (d * 0.058).min(0.63 * scale);
+    let p = p + shift * amp;
+    v[..3].copy_from_slice(&p.to_array());
+    v
+}
+
+pub fn fracture(mesh: &mut Vec<f32>, horizon: usize) {
+    let mut out = Vec::with_capacity(mesh.len() * 2);
+    for (i, tri) in mesh.chunks_exact(42).enumerate() {
+        // Leave the collision triangles of the banks and boulders intact.
+        if !matches!(tri[9], -0.1 | -0.13) {
+            out.extend_from_slice(tri);
+            continue;
+        }
+        let mountain = i * 42 >= horizon;
+        let t: &[Vertex] = bytemuck::cast_slice(tri);
+        let p = [0, 1, 2].map(|j| Vec3::from_slice(&t[j]));
+        if p[0] == p[2] || p[1] == p[2] || p[0] == p[1] {
+            continue;
+        }
+        let limit = if mountain { 24. } else { 4.5 };
+        let edges = [0, 1, 2].map(|j| p[j].distance_squared(p[(j + 1) % 3]) > limit * limit);
+        let count = edges.iter().filter(|&&b| b).count();
+        if count == 0 {
+            out.extend_from_slice(tri);
+            continue;
+        }
+        let start = match count {
+            1 => edges.iter().position(|&v| v).unwrap(),
+            2 => (edges.iter().position(|&v| !v).unwrap() + 1) % 3,
+            _ => 0,
+        };
+        let [a, b, c] = [0, 1, 2].map(|j| t[(start + j) % 3]);
+        let mut emit =
+            |vertices: [Vertex; 3]| out.extend_from_slice(bytemuck::cast_slice(&vertices));
+        let ab = midpoint(a, b, mountain);
+        if count == 1 {
+            emit([a, ab, c]);
+            emit([ab, b, c]);
+            continue;
+        }
+        let bc = midpoint(b, c, mountain);
+        emit([ab, b, bc]);
+        if count == 2 {
+            emit([a, ab, bc]);
+            emit([a, bc, c]);
+        } else {
+            let ca = midpoint(c, a, mountain);
+            emit([a, ab, ca]);
+            emit([ab, bc, ca]);
+            emit([ca, bc, c]);
+        }
+    }
+    *mesh = out;
+}

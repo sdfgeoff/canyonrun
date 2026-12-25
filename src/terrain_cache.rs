@@ -74,8 +74,10 @@ impl Gfx {
                 for i in group * 8..group * 8 + 8 {
                     self.station(k, i, lod);
                 }
+                let horizon = self.mesh.len();
                 self.horizon(k, group);
                 crate::erosion::shade(&mut self.mesh);
+                crate::erosion::fracture(&mut self.mesh, horizon);
                 let (vao, buffer) = unsafe {
                     let g = &self.gl;
                     let vao = g.create_vertex_array().unwrap();
