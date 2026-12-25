@@ -8,13 +8,13 @@ use crate::{
 use glam::*;
 use glow::{HasContext, *};
 
-struct Panel {
+pub(crate) struct Panel {
     mask: u32,
     pivot: Vec3,
-    tris: Vec<usize>,
+    pub(crate) tris: Vec<usize>,
 }
 pub struct Effects {
-    panels: Vec<Vec<Panel>>,
+    pub(crate) panels: Vec<Vec<Panel>>,
     shader: Program,
     noise: Texture,
     clouds: Vec<Cloud>,
@@ -154,8 +154,13 @@ impl Gfx {
     }
     pub fn damaged(&mut self, a: &Pilot, missing: u32) {
         let q = a.rot();
-        for panel in &self.effects.panels[a.ship] {
+        for (part, panel) in self.effects.panels[a.ship].iter().enumerate() {
             if panel.mask & missing != 0 {
+                continue;
+            }
+            if a.ship == 0 {
+                self.frame
+                    .piece(part, Mat4::from_rotation_translation(q, a.p), -1.);
                 continue;
             }
             for &i in &panel.tris {
@@ -202,22 +207,25 @@ impl Gfx {
             let torque = outward.cross(v.normalize_or_zero()) * (7. + rand(k + 1) * 12.);
             let spin = Quat::from_scaled_axis(b.omega * drift + torque * (age - drift)) * b.rot;
             let heat = (1. - age * 1.6).max(0.) * rand(k + 8);
-            for &start in &panel.tris {
-                for v in model[start..start + 33].chunks_exact(11) {
-                    let p = Vec3::from_slice(v);
-                    self.mesh
-                        .extend((pos + spin * (p - panel.pivot)).to_array());
-                    self.mesh
-                        .extend((spin * Vec3::from_slice(&v[3..])).to_array());
-                    if v[9] >= 4. {
-                        // Preserve the texture coordinates as debris cools.
+            if b.ship == 0 {
+                self.frame.piece(
+                    i,
+                    Mat4::from_rotation_translation(spin, pos - spin * panel.pivot),
+                    heat,
+                );
+            } else {
+                for &start in &panel.tris {
+                    for v in model[start..start + 33].chunks_exact(11) {
+                        let p = Vec3::from_slice(v);
                         self.mesh
-                            .extend([v[6], v[7], 0., 4., -1. - heat, p.x, p.y, p.z]);
-                        continue;
+                            .extend((pos + spin * (p - panel.pivot)).to_array());
+                        self.mesh
+                            .extend((spin * Vec3::from_slice(&v[3..])).to_array());
+                        let charred =
+                            Vec3::from_slice(&v[6..]) * 0.48 + vec3(1., 0.15, 0.006) * heat;
+                        self.mesh.extend(charred.to_array());
+                        self.mesh.extend([v[9], heat * 2., p.x, p.y, p.z]);
                     }
-                    let charred = Vec3::from_slice(&v[6..]) * 0.48 + vec3(1., 0.15, 0.006) * heat;
-                    self.mesh.extend(charred.to_array());
-                    self.mesh.extend([v[9], heat * 2., p.x, p.y, p.z]);
                 }
             }
             if i % 3 == 0 && age < 1. {

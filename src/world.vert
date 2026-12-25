@@ -48,7 +48,11 @@ void main() {
   if (useFrame) {
     P = (airframe*vec4(P,1.)).xyz;
     N = mat3(airframe)*N;
-    if (M.x == 4.) C.z *= flight.z;
+    if (M.x == 4.) C.z *= max(flight.z,0.);
+    if (flight.z < 0.) {
+      M = vec2(4.,flight.z);
+      C.z = 0.;
+    }
   }
   gl_Position = vp * vec4(P, 1.);
 }

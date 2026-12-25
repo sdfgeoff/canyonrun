@@ -3,7 +3,7 @@ use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
 pub struct Gfx {
     post: crate::post::Post,
-    frame: Airframe,
+    pub(crate) frame: Airframe,
     pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
     pub gl: Context,
@@ -108,11 +108,12 @@ impl Gfx {
                 .collect()
         })
         .into();
+        let effects = crate::effects::Effects::new(&gl, &models);
         Self {
-            frame: Airframe::new(&gl, &models[0]),
+            frame: Airframe::new(&gl, &models[0], &effects.panels[0]),
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
-            effects: crate::effects::Effects::new(&gl, &models),
+            effects,
             light: crate::lighting::Lighting::new(&gl),
             gl,
             world,
@@ -314,6 +315,7 @@ impl Gfx {
             self.frame.instances.push((
                 Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
                 pose,
+                None,
             ));
             return;
         }
@@ -394,21 +396,27 @@ impl Gfx {
 }
 
 // The intact fighter shares one indexed mesh across players, mirrors and shadows.
-// Fractures still use the triangle list to detach individual regions.
+// A second index range per detachable panel references the same vertices.
 pub struct Airframe {
     vao: glow::VertexArray,
     opaque: i32,
     glass: i32,
-    instances: Vec<(Mat4, Vec3)>,
+    panels: Vec<(i32, i32)>,
+    instances: Vec<(Mat4, Vec3, Option<usize>)>,
 }
 impl Airframe {
-    unsafe fn new(g: &Context, mesh: &[f32]) -> Self {
+    pub(crate) fn piece(&mut self, index: usize, transform: Mat4, heat: f32) {
+        self.instances
+            .push((transform, vec3(0., 0., -1. - heat), Some(index)));
+    }
+    unsafe fn new(g: &Context, mesh: &[f32], parts: &[crate::effects::Panel]) -> Self {
         let vao = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(vao));
         let mut unique = std::collections::HashMap::<[u32; 11], u32>::new();
         let mut vertices = Vec::<f32>::new();
         let mut indices = Vec::<u32>::new();
         let mut glass = Vec::<u32>::new();
+        let mut original = Vec::with_capacity(mesh.len() / 11);
         for v in mesh.chunks_exact(11) {
             let key = std::array::from_fn(|i| v[i].to_bits());
             let id = *unique.entry(key).or_insert_with(|| {
@@ -416,6 +424,7 @@ impl Airframe {
                 vertices.extend_from_slice(v);
                 next as u32
             });
+            original.push(id);
             if v[9] == 5. {
                 glass.push(id)
             } else {
@@ -424,6 +433,18 @@ impl Airframe {
         }
         let opaque = indices.len() as i32;
         indices.extend_from_slice(&glass);
+        let panels = parts
+            .iter()
+            .map(|part| {
+                let offset = indices.len();
+                for &start in &part.tris {
+                    let i = start / 11;
+                    indices.extend_from_slice(&original[i..i + 3]);
+                }
+                ((indices.len() - offset) as i32, offset as i32 * 4)
+            })
+            .collect();
+        debug_assert_eq!(indices.len(), original.len() * 2);
         for (target, bytes) in [
             (glow::ARRAY_BUFFER, bytemuck::cast_slice(&vertices)),
             (glow::ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(&indices)),
@@ -440,6 +461,7 @@ impl Airframe {
             vao,
             opaque,
             glass: glass.len() as i32,
+            panels,
             instances: Vec::new(),
         }
     }
@@ -453,10 +475,15 @@ impl Airframe {
         let settings = u("flight");
         g.uniform_1_i32(active.as_ref(), 1);
         g.bind_vertex_array(Some(self.vao));
-        for (m, pose) in &self.instances {
+        for (m, pose, part) in &self.instances {
+            if glass && part.is_some() {
+                continue;
+            }
             g.uniform_matrix_4_f32_slice(matrix.as_ref(), false, &m.to_cols_array());
             g.uniform_3_f32_slice(settings.as_ref(), &pose.to_array());
-            let (n, off) = if glass {
+            let (n, off) = if let Some(i) = part {
+                self.panels[*i]
+            } else if glass {
                 (self.glass, self.opaque * 4)
             } else {
                 (self.opaque, 0)
