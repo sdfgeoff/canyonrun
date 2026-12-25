@@ -17,7 +17,7 @@ fn rand(i: i32) -> f32 {
 impl Gfx {
     pub fn canyon(&mut self, k: usize, s: f32) {
         let stone = rgb([0xd9370e, 0x4898ef, 0x183925, 0x191327][k]);
-        let water = rgb([0x004a53, 0x022463, 0x004538, 0xfe1600][k]);
+        let water = rgb([0x012324, 0x021532, 0x001c12, 0xfe1600][k]);
         let j = (s / 12.).floor() as i32;
         for i in j - 6..j + 65 {
             let dist = i as f32 * 12.;

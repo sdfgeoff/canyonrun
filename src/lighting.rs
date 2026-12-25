@@ -1,0 +1,168 @@
+//! Per-camera sunlight and river reflection. Both passes reuse the scene VBO.
+use crate::render::program;
+use glam::*;
+use glow::*;
+const RES: i32 = 1536;
+const RW: i32 = 512;
+const RH: i32 = 288;
+
+pub struct Lighting {
+    rock: Texture,
+    depth: Texture,
+    water: Texture,
+    depth_fb: Framebuffer,
+    reflection_fb: Framebuffer,
+    depth_program: Program,
+}
+unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -> Texture {
+    let t = g.create_texture().unwrap();
+    g.bind_texture(TEXTURE_2D, Some(t));
+    let depth = fmt == DEPTH_COMPONENT24;
+    g.tex_image_2d(
+        TEXTURE_2D,
+        0,
+        fmt as i32,
+        w,
+        h,
+        0,
+        if depth { DEPTH_COMPONENT } else { RGBA },
+        if depth { UNSIGNED_INT } else { UNSIGNED_BYTE },
+        PixelUnpackData::Slice(bytes),
+    );
+    g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR as i32);
+    if bytes.is_none() {
+        for p in [TEXTURE_WRAP_S, TEXTURE_WRAP_T] {
+            g.tex_parameter_i32(TEXTURE_2D, p, CLAMP_TO_EDGE as i32);
+        }
+    }
+    t
+}
+impl Lighting {
+    pub unsafe fn new(g: &Context) -> Self {
+        let mut img = png::Decoder::new(&include_bytes!("../assets/sandstone.png")[..])
+            .read_info()
+            .unwrap();
+        let mut bytes = vec![0; img.output_buffer_size()];
+        let info = img.next_frame(&mut bytes).unwrap();
+        if info.color_type == png::ColorType::Rgb {
+            bytes = bytes
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect();
+        }
+        let rock = texture(
+            g,
+            SRGB8_ALPHA8,
+            info.width as i32,
+            info.height as i32,
+            Some(&bytes),
+        );
+        g.generate_mipmap(TEXTURE_2D);
+        g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
+        let depth = texture(g, DEPTH_COMPONENT24, RES, RES, None);
+        g.tex_parameter_i32(
+            TEXTURE_2D,
+            TEXTURE_COMPARE_MODE,
+            COMPARE_REF_TO_TEXTURE as i32,
+        );
+        let depth_fb = g.create_framebuffer().unwrap();
+        g.bind_framebuffer(FRAMEBUFFER, Some(depth_fb));
+        g.framebuffer_texture_2d(FRAMEBUFFER, DEPTH_ATTACHMENT, TEXTURE_2D, Some(depth), 0);
+        g.draw_buffer(NONE);
+        g.read_buffer(NONE);
+        assert_eq!(
+            g.check_framebuffer_status(FRAMEBUFFER),
+            FRAMEBUFFER_COMPLETE
+        );
+        let reflection_fb = g.create_framebuffer().unwrap();
+        g.bind_framebuffer(FRAMEBUFFER, Some(reflection_fb));
+        let water = texture(g, RGBA8, RW, RH, None);
+        g.framebuffer_texture_2d(FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, Some(water), 0);
+        let z = g.create_renderbuffer().unwrap();
+        g.bind_renderbuffer(RENDERBUFFER, Some(z));
+        g.renderbuffer_storage(RENDERBUFFER, DEPTH_COMPONENT24, RW, RH);
+        g.framebuffer_renderbuffer(FRAMEBUFFER, DEPTH_ATTACHMENT, RENDERBUFFER, Some(z));
+        assert_eq!(
+            g.check_framebuffer_status(FRAMEBUFFER),
+            FRAMEBUFFER_COMPLETE
+        );
+        g.bind_framebuffer(FRAMEBUFFER, None);
+        let depth_program = program(
+            g,
+            include_str!("world.vert"),
+            "#version 330 core\nin vec2 M;void main(){if(M.y>0.||M.x<-.5)discard;}",
+        );
+        Self {
+            rock,
+            depth,
+            water,
+            depth_fb,
+            reflection_fb,
+            depth_program,
+        }
+    }
+    pub unsafe fn passes(
+        &self,
+        g: &Context,
+        world: Program,
+        eye: Vec3,
+        look: Vec3,
+        vp: Mat4,
+        count: i32,
+    ) {
+        let center = eye + (look - eye).normalize() * 84.;
+        let dir = vec3(-0.58, 0.82, -0.37).normalize();
+        // Snap projected centre to texels to reduce crawling under motion.
+        let light = Mat4::look_at_rh(dir * 360., Vec3::ZERO, Vec3::Y);
+        let texel = 324. / RES as f32;
+        let c = (light.transform_point3(center) / texel).round() * texel;
+        let shadow = Mat4::orthographic_rh_gl(-162., 162., -162., 162., 1., 720.)
+            * Mat4::from_translation(-c - Vec3::Z * 360.)
+            * light;
+        g.disable(SCISSOR_TEST);
+        g.use_program(Some(self.depth_program));
+        g.uniform_matrix_4_f32_slice(
+            g.get_uniform_location(self.depth_program, "vp").as_ref(),
+            false,
+            &shadow.to_cols_array(),
+        );
+        g.bind_framebuffer(FRAMEBUFFER, Some(self.depth_fb));
+        g.viewport(0, 0, RES, RES);
+        g.clear(DEPTH_BUFFER_BIT);
+        g.enable(POLYGON_OFFSET_FILL);
+        g.polygon_offset(1.6, 2.);
+        g.draw_arrays(TRIANGLES, 0, count);
+        g.disable(POLYGON_OFFSET_FILL);
+        g.use_program(Some(world));
+        let u = |s| g.get_uniform_location(world, s);
+        for (i, name, t) in [
+            (1, "rock", Some(self.rock)),
+            (2, "depthMap", Some(self.depth)),
+            (3, "river", None),
+        ] {
+            g.active_texture(TEXTURE0 + i);
+            g.bind_texture(TEXTURE_2D, t);
+            g.uniform_1_i32(u(name).as_ref(), i as i32);
+        }
+        g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
+        g.bind_framebuffer(FRAMEBUFFER, Some(self.reflection_fb));
+        g.viewport(0, 0, RW, RH);
+        g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
+        let mirror = vec3(1., -1., 1.);
+        g.uniform_1_i32(u("reflection").as_ref(), 1);
+        g.uniform_matrix_4_f32_slice(
+            u("vp").as_ref(),
+            false,
+            &(vp * Mat4::from_scale(mirror)).to_cols_array(),
+        );
+        g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
+        g.draw_arrays(TRIANGLES, 0, count);
+        g.bind_framebuffer(FRAMEBUFFER, None);
+        g.bind_texture(TEXTURE_2D, Some(self.water));
+        g.active_texture(TEXTURE0);
+        g.enable(SCISSOR_TEST);
+        g.uniform_1_i32(u("reflection").as_ref(), 0);
+        g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
+        g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
+    }
+}

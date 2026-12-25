@@ -1,4 +1,5 @@
 mod game;
+mod lighting;
 mod render;
 mod scene;
 mod sim;

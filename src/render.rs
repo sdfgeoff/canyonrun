@@ -4,6 +4,7 @@ pub type Rect = [i32; 4];
 pub struct Gfx {
     pub gl: Context,
     world: glow::Program,
+    light: crate::lighting::Lighting,
     ui: glow::Program,
     vao: glow::VertexArray,
     buf: glow::Buffer,
@@ -16,7 +17,7 @@ pub struct Gfx {
     pub models: Vec<Vec<f32>>,
     pub lamps: Vec<(Vec3, Vec3, f32)>,
 }
-unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
+pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
     let p = gl.create_program().unwrap();
     for (kind, src) in [(glow::VERTEX_SHADER, v), (glow::FRAGMENT_SHADER, f)] {
         let s = gl.create_shader(kind).unwrap();
@@ -100,6 +101,7 @@ impl Gfx {
             })
             .into();
         Self {
+            light: crate::lighting::Lighting::new(&gl),
             gl,
             world,
             ui,
@@ -129,7 +131,7 @@ impl Gfx {
             g.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT)
         }
     }
-    unsafe fn draw(&self, v: &[f32], sizes: &[i32]) {
+    unsafe fn upload(&self, v: &[f32], sizes: &[i32]) -> i32 {
         let g = &self.gl;
         g.bind_vertex_array(Some(self.vao));
         g.bind_buffer(glow::ARRAY_BUFFER, Some(self.buf));
@@ -145,7 +147,7 @@ impl Gfx {
             g.vertex_attrib_pointer_f32(i as u32, len, glow::FLOAT, false, stride * 4, off);
             off += len * 4
         }
-        g.draw_arrays(glow::TRIANGLES, 0, v.len() as i32 / stride);
+        v.len() as i32 / stride
     }
     pub fn world(&mut self, eye: Vec3, look: Vec3, fog: Vec3, time: f32, fov: f32) {
         let [x, y, w, h] = self.rect;
@@ -193,7 +195,10 @@ impl Gfx {
             g.uniform_4_u32_slice(u("bins[0]").as_ref(), &bins);
             g.uniform_4_f32_slice(u("lights[0]").as_ref(), &lights);
             g.uniform_3_f32_slice(u("power[0]").as_ref(), &power);
-            self.draw(&self.mesh, &[3, 3, 3, 2]);
+            let count = self.upload(&self.mesh, &[3, 3, 3, 2]);
+            self.light.passes(g, self.world, eye, look, p * v, count);
+            g.viewport(x, y, w, h);
+            g.draw_arrays(glow::TRIANGLES, 0, count);
         }
         self.mesh.clear();
         self.lamps.clear();
@@ -211,7 +216,8 @@ impl Gfx {
                 self.size.x,
                 self.size.y,
             );
-            self.draw(&self.hud, &[2, 2, 4]);
+            let count = self.upload(&self.hud, &[2, 2, 4]);
+            g.draw_arrays(glow::TRIANGLES, 0, count);
         }
         self.hud.clear()
     }
