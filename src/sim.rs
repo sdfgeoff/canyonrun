@@ -315,11 +315,17 @@ pub struct Exhaust {
     pub from: Vec3,
     pub to: Vec3,
 }
+pub struct GunEvent {
+    pub born: u64,
+    pub owner: usize,
+    // Store relative offsets at emission, even across a slow render frame.
+    pub offsets: [Vec3; 4],
+}
 pub struct Race {
     pub pilots: Vec<Pilot>,
     pub shots: Vec<Shot>,
     pub exhaust: VecDeque<Exhaust>,
-    pub gun_events: Vec<u64>,
+    pub gun_events: Vec<GunEvent>,
     pub impacts: Vec<(Vec3, Vec3)>,
     pub bursts: Vec<Burst>,
     pub frame_start: u64,
@@ -385,8 +391,11 @@ fn terrain_hit(k: usize, p: Vec3, travel: Vec3) -> Option<f32> {
     None
 }
 impl Race {
-    fn acquire(&self, i: usize, missile: bool) -> Option<usize> {
+    pub fn missile_lock(&self, i: usize) -> Option<usize> {
         let a = &self.pilots[i];
+        if a.wreck.is_some() || a.rockets == 0 || a.lock > 0. || a.end > 0. || self.time < 0. {
+            return None;
+        }
         let aim = a.rot() * Vec3::NEG_Z;
         self.pilots
             .iter()
@@ -396,9 +405,9 @@ impl Race {
                 *j != i
                     && b.end == 0.
                     && b.wreck.is_none()
-                    && (!missile || b.flare <= 3.8)
+                    && b.flare <= 3.8
                     && delta.length_squared() < 210. * 210.
-                    && delta.normalize_or_zero().dot(aim) > if missile { 0.68 } else { 0.965 }
+                    && delta.normalize_or_zero().dot(aim) > 0.68
                     && terrain_hit(self.k, a.p, delta).is_none()
             })
             .min_by(|(_, b), (_, c)| {
@@ -407,14 +416,6 @@ impl Race {
             })
             .map(|(j, _)| j)
     }
-    pub fn missile_lock(&self, i: usize) -> Option<usize> {
-        let a = &self.pilots[i];
-        if a.wreck.is_some() || a.rockets == 0 || a.lock > 0. || a.end > 0. || self.time < 0. {
-            return None;
-        }
-        self.acquire(i, true)
-    }
-
     pub fn new(k: usize, humans: usize, ships: [usize; 4]) -> Self {
         let n = if humans == 1 { 4 } else { humans };
         let mut drops = vec![];
@@ -587,7 +588,6 @@ impl Race {
                 if born < now + STEP {
                     a.fire = born + PERIOD;
                     a.ammo -= 1;
-                    self.gun_events.push(born);
                     launches.push((i, born, false, a.rot(), 0));
                 }
             }
@@ -726,23 +726,25 @@ impl Race {
             let aim = pose * Vec3::NEG_Z;
             let local = SOCKETS[pilot.ship][mount];
             let origin = old[owner].lerp(pilot.p, t) + pose * local;
-            let target = if missile {
-                locks[owner]
-            } else {
-                self.acquire(owner, false)
-            };
-            let dir = target
-                .filter(|_| !missile)
-                .map(|j| (old[j].lerp(self.pilots[j].p, t) - origin).normalize_or_zero())
-                .unwrap_or(aim);
+            if !missile {
+                let mut offsets = [Vec3::ZERO; 4];
+                for (j, listener) in self.pilots.iter().enumerate() {
+                    offsets[j] = origin - old[j].lerp(listener.p, t);
+                }
+                self.gun_events.push(GunEvent {
+                    born,
+                    owner,
+                    offsets,
+                });
+            }
             self.shots.push(Shot {
                 owner,
                 born,
                 start: origin,
                 missile,
                 p: origin,
-                target: if missile { target } else { None },
-                v: dir * if missile { MISSILE_SPEED } else { BULLET_SPEED },
+                target: if missile { locks[owner] } else { None },
+                v: aim * if missile { MISSILE_SPEED } else { BULLET_SPEED },
             });
         }
         while self
@@ -910,7 +912,10 @@ mod tests {
         for _ in 0..3 {
             r.step(u);
         }
-        assert_eq!(r.gun_events, [0, 960]);
+        assert_eq!(
+            r.gun_events.iter().map(|e| e.born).collect::<Vec<_>>(),
+            [0, 960]
+        );
         let b = &r.shots[1];
         assert!((b.start.distance(b.p) - 5.).abs() < 0.001);
         assert!((b.v.length() - 1000.).abs() < 0.001);
@@ -918,7 +923,10 @@ mod tests {
             r.step(u);
         }
         assert_eq!(r.gun_events.len(), 50);
-        assert!(r.gun_events.windows(2).all(|p| p[1] - p[0] == 960));
+        assert!(r
+            .gun_events
+            .windows(2)
+            .all(|p| p[1].born - p[0].born == 960));
     }
     #[test]
     fn swept_hit_preserves_final_tracer() {
@@ -1299,6 +1307,29 @@ mod tests {
             );
             let v = r.pilots[0].velocity;
             assert!((v.x.atan2(-v.z).to_degrees() / DT - stats.turn).abs() < 0.01);
+        }
+    }
+    #[test]
+    fn gun_stays_on_boresight_with_a_lock() {
+        for ship in 0..4 {
+            let mut r = Race::new(0, 2, [ship, 0, 0, 0]);
+            r.time = 0.;
+            r.pilots[1].p = r.pilots[0].p + vec3(11., 0., -70.);
+            for a in &mut r.pilots {
+                a.velocity = Vec3::NEG_Z * CRUISE;
+                a.speed = CRUISE;
+            }
+            assert_eq!(r.missile_lock(0), Some(1));
+            let mut u = [Input::default(); 4];
+            u[0].gun = true;
+            r.step(u);
+            let shot = &r.shots[0];
+            assert_eq!(shot.target, None);
+            assert_eq!(shot.v, Vec3::NEG_Z * BULLET_SPEED);
+            for _ in 0..18 {
+                r.step([Input::default(); 4]);
+            }
+            assert_eq!(r.pilots[1].hull, 100.);
         }
     }
     #[test]

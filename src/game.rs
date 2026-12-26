@@ -177,6 +177,17 @@ impl Game {
             },
         }
     }
+    pub fn listener(&self, i: usize) -> (usize, Vec3) {
+        if let Some(s) = self.aerial[i] {
+            (
+                s.target,
+                aerial_heading(i, self.race.time - s.since).cross(Vec3::Y),
+            )
+        } else {
+            let p = &self.race.pilots[i];
+            (i, p.velocity.cross(Vec3::Y).normalize_or(Vec3::X))
+        }
+    }
     fn direct_cameras(&mut self) {
         let r = &self.race;
         for (i, shot) in self.aerial[..self.n].iter_mut().enumerate() {

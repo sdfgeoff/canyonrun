@@ -1,8 +1,12 @@
-use crate::sim::{Blast, Race, CLOCK, STEP};
+use crate::{
+    game::Game,
+    sim::{Blast, CLOCK, STEP},
+};
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     FromSample, SampleFormat, SizedSample,
 };
+use glam::{vec2, Vec2, Vec3};
 use std::{
     sync::mpsc::{sync_channel, Receiver, SyncSender},
     time::{Duration, Instant},
@@ -10,18 +14,18 @@ use std::{
 
 #[derive(Clone, Copy)]
 enum Cue {
-    Gun,
-    Motor(f32, f32),
-    Explosion(Blast),
+    Gun(Vec2),
+    Motor(Vec2, Vec2),
+    Explosion(Blast, Vec2),
 }
 impl Cue {
-    fn settings(self) -> (usize, f64, f32) {
+    fn settings(self) -> (usize, f64, Vec2) {
         match self {
             Self::Motor(..) => unreachable!(),
-            Self::Gun => (0, 1., 1.),
-            Self::Explosion(Blast::Missile) => (1, 0.96, 1.15),
-            Self::Explosion(Blast::Aircraft) => (1, 0.88, 1.4),
-            Self::Explosion(Blast::Wreck(..)) => (2, 0.94, 1.3),
+            Self::Gun(g) => (0, 1., g),
+            Self::Explosion(Blast::Missile, g) => (1, 0.96, g * 1.15),
+            Self::Explosion(Blast::Aircraft, g) => (1, 0.88, g * 1.4),
+            Self::Explosion(Blast::Wreck(..), g) => (2, 0.94, g * 1.3),
         }
     }
 }
@@ -32,6 +36,30 @@ struct Voice {
 pub struct Audio {
     _stream: cpal::Stream,
     tx: SyncSender<(Instant, Cue)>,
+}
+
+// Equal-power stereo. Split-screen listeners share one speaker pair.
+// Bias each half towards its speaker, leaving room to pan within the view.
+fn spatial(delta: Vec3, right: Vec3, bias: f32, range: f32) -> Vec2 {
+    let pan = bias + (1. - bias.abs()) * 0.95 * delta.normalize_or_zero().dot(right).clamp(-1., 1.);
+    let gain = (1. + delta.length_squared() / (range * range))
+        .recip()
+        .sqrt();
+    vec2((1. - pan).sqrt(), (1. + pan).sqrt()) * gain
+}
+fn listeners(game: &Game, range: f32, source: impl Fn(usize) -> (Vec3, f32)) -> Vec2 {
+    let mut sum = Vec2::ZERO;
+    for i in 0..game.n {
+        let (id, right) = game.listener(i);
+        let bias = match (game.n, i) {
+            (1, _) | (3, 2) => 0.,
+            (_, 0 | 2) => -0.65,
+            _ => 0.65,
+        };
+        let (delta, level) = source(id);
+        sum += spatial(delta, right, bias, range) * level;
+    }
+    sum / game.n as f32
 }
 
 impl Audio {
@@ -55,18 +83,26 @@ impl Audio {
     }
 
     pub fn idle(&self) {
-        let _ = self.tx.try_send((Instant::now(), Cue::Motor(0., 0.)));
+        let _ = self
+            .tx
+            .try_send((Instant::now(), Cue::Motor(Vec2::ZERO, Vec2::ZERO)));
     }
-    pub fn submit(&self, r: &Race, players: usize, now: Instant, remainder: f32) {
-        // The speakers are shared. Average local thrust, leaving headroom for the guns.
-        let mut throttle = 0.;
-        let mut boost = 0.;
-        for pilot in r.pilots.iter().take(players).filter(|p| p.wreck.is_none()) {
-            let gain = if pilot.end > 0. {
-                (-2.5 * (r.time - pilot.end)).exp()
-            } else {
-                1.
-            };
+    pub fn submit(&self, game: &Game, now: Instant) {
+        let r = &game.race;
+        let mut throttle = Vec2::ZERO;
+        let mut boost = Vec2::ZERO;
+        for (j, pilot) in r
+            .pilots
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.wreck.is_none())
+        {
+            let mut gain = listeners(game, 25., |i| {
+                (pilot.p - r.pilots[i].p, if i == j { 1. } else { 0.18 })
+            });
+            if pilot.end > 0. {
+                gain *= (-2.5 * (r.time - pilot.end)).exp();
+            }
             throttle += gain
                 * (0.36
                     + 0.64 * (pilot.speed / crate::sim::FLIGHT[pilot.ship].burner).clamp(0., 1.));
@@ -74,23 +110,30 @@ impl Audio {
                 boost += gain;
             }
         }
-        let _ = self.tx.try_send((
-            now,
-            Cue::Motor(throttle / players as f32, boost / players as f32),
-        ));
+        let _ = self.tx.try_send((now, Cue::Motor(throttle, boost)));
         // A short scheduling buffer preserves the attack across typical render jitter.
-        let end = now + Duration::from_millis(35) - Duration::from_secs_f32(remainder);
-        for &born in &r.gun_events {
-            let age = (r.tick * STEP - born) as f64 / CLOCK as f64;
+        let end = now + Duration::from_millis(35) - Duration::from_secs_f32(game.acc);
+        for shot in &r.gun_events {
+            let gain = listeners(game, 32., |i| {
+                (
+                    if i == shot.owner {
+                        Vec3::ZERO
+                    } else {
+                        shot.offsets[i]
+                    },
+                    1.,
+                )
+            });
+            let age = (r.tick * STEP - shot.born) as f64 / CLOCK as f64;
             let _ = self
                 .tx
-                .try_send((end - Duration::from_secs_f64(age), Cue::Gun));
+                .try_send((end - Duration::from_secs_f64(age), Cue::Gun(gain)));
         }
         for b in &r.bursts {
             if b.tick > r.frame_start {
                 let _ = self.tx.try_send((
                     end - Duration::from_secs_f32(b.age(r.tick)),
-                    Cue::Explosion(b.kind),
+                    Cue::Explosion(b.kind, listeners(game, 85., |i| (b.p - r.pilots[i].p, 1.))),
                 ));
             }
         }
@@ -128,8 +171,8 @@ fn samples() -> [Vec<f32>; 3] {
 }
 struct Motor {
     loops: [Vec<f32>; 2],
-    target: [f32; 2],
-    level: [f32; 2],
+    target: [Vec2; 2],
+    level: [Vec2; 2],
     phase: [f64; 2],
 }
 impl Motor {
@@ -145,13 +188,13 @@ impl Motor {
                 pcm(include_bytes!("../art/audio/engine.wav")),
                 pcm(include_bytes!("../art/audio/burner.wav")),
             ],
-            target: [0.; 2],
-            level: [0.; 2],
+            target: [Vec2::ZERO; 2],
+            level: [Vec2::ZERO; 2],
             phase: [0.; 2],
         }
     }
-    fn sample(&mut self, step: f64) -> f32 {
-        let mut sum = 0.;
+    fn sample(&mut self, step: f64) -> Vec2 {
+        let mut sum = Vec2::ZERO;
         for i in 0..2 {
             self.level[i] += (self.target[i] - self.level[i]) * (step as f32 / 3200.).min(1.);
             let wave = &self.loops[i];
@@ -160,7 +203,9 @@ impl Motor {
             let b = wave[(k + 1) % wave.len()];
             sum += self.level[i] * (a + (b - a) * self.phase[i].fract() as f32) * [0.8, 0.45][i];
             self.phase[i] = (self.phase[i]
-                + step * ([0.59, 0.91][i] + [0.66, 0.13][i] * self.level[0] as f64))
+                + step
+                    * ([0.59, 0.91][i]
+                        + [0.66, 0.13][i] * (self.level[0].element_sum() * 0.5).min(1.) as f64))
                 % wave.len() as f64;
         }
         sum
@@ -232,7 +277,13 @@ fn mix<T: SizedSample + FromSample<f32>>(
             *pos += step;
             true
         });
-        frame.fill(T::from_sample((sum * 0.7).tanh()));
+        if channels == 1 {
+            frame[0] = T::from_sample((sum.element_sum() * 0.35).tanh());
+        } else {
+            frame[0] = T::from_sample((sum.x * 0.7).tanh());
+            frame[1] = T::from_sample((sum.y * 0.7).tanh());
+            frame[2..].fill(T::from_sample(0.));
+        }
     }
 }
 #[test]
@@ -246,10 +297,10 @@ fn late_and_queued_shots() {
     let mut late = [0f32; 960];
     let samples = samples();
     for cue in [
-        Cue::Gun,
-        Cue::Explosion(Blast::Aircraft),
-        Cue::Explosion(Blast::Missile),
-        Cue::Explosion(Blast::Wreck(0, glam::Quat::IDENTITY)),
+        Cue::Gun(Vec2::ONE),
+        Cue::Explosion(Blast::Aircraft, Vec2::ONE),
+        Cue::Explosion(Blast::Missile, Vec2::ONE),
+        Cue::Explosion(Blast::Wreck(0, glam::Quat::IDENTITY), Vec2::ONE),
     ] {
         let mut silent = Motor::new();
         let voice = |pos| Voice { pos, cue };
@@ -277,17 +328,43 @@ fn late_and_queued_shots() {
 #[test]
 fn motor_wraps_and_fades_when_paused() {
     let mut motor = Motor::new();
-    motor.target = [1., 1.];
+    motor.target = [Vec2::ONE; 2];
     let mut power = 0.;
     for _ in 0..CLOCK * 7 {
         let v = motor.sample(1.);
-        assert!(v.is_finite() && v.abs() < 1.);
-        power += v * v;
+        assert!(v.is_finite() && v.abs().max_element() < 1.);
+        power += v.length_squared();
     }
     assert!(power > 100.);
-    motor.target = [0., 0.];
+    motor.target = [Vec2::ZERO; 2];
     for _ in 0..CLOCK {
         motor.sample(1.);
     }
-    assert!(motor.sample(1.).abs() < 1e-5);
+    assert!(motor.sample(1.).abs().max_element() < 1e-5);
+}
+
+#[test]
+fn stereo_distance_and_pan() {
+    let samples = samples();
+    let render = |delta| {
+        let mut buf = [0f32; 9600];
+        let cue = Cue::Gun(spatial(delta, Vec3::X, 0., 32.));
+        mix(
+            &mut buf,
+            2,
+            1.,
+            &samples,
+            &mut vec![Voice { pos: 0., cue }],
+            &mut Motor::new(),
+        );
+        buf.chunks_exact(2)
+            .map(|v| vec2(v[0] * v[0], v[1] * v[1]))
+            .sum::<Vec2>()
+    };
+    let near = render(Vec3::Z * 10.);
+    let far = render(Vec3::Z * 300.);
+    let right = render(Vec3::X * 15.);
+    let left = render(Vec3::NEG_X * 15.);
+    assert!(near.x > far.x * 50. && near.x == near.y);
+    assert!(right.y > right.x * 20. && right.x == left.y && right.y == left.x);
 }

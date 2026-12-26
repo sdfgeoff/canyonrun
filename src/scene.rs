@@ -16,6 +16,11 @@ pub fn missile_color(owner: usize) -> Vec3 {
         vec3(0.84, 0.025, 0.94),
     ][owner]
 }
+pub fn aerial_heading(viewport: usize, t: f32) -> Vec3 {
+    let side = if viewport.is_multiple_of(2) { 1. } else { -1. };
+    let angle = side * (0.55 * (0.49 * t - 0.9).sin());
+    vec3(angle.sin(), 0., -angle.cos())
+}
 pub fn sky(k: usize) -> Vec3 {
     rgb([0x8ed8f5, 0xb5dbfa, 0x9fdfdf, 0x796895][k])
 }
@@ -311,9 +316,7 @@ impl Gfx {
         }
         if let Some(t) = aerial {
             // World-stable heading keeps the ground steady during rolls and impacts.
-            let side = if viewport.is_multiple_of(2) { 1. } else { -1. };
-            let angle = side * (0.55 * (0.49 * t - 0.9).sin());
-            let heading = vec3(angle.sin(), 0., -angle.cos());
+            let heading = aerial_heading(viewport, t);
             let height = 59. + 8. * (0.72 * t).cos() + (1. - aspect).max(0.) * 35.;
             eye = a.p + Vec3::Y * height - heading * 18.;
             look = a.p + heading * 9.;

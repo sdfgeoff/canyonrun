@@ -16,9 +16,10 @@ impl Gfx {
         self.text(p.x, p.y, h, s, c);
     }
 
-    fn flight_path(&mut self, a: &Pilot, camera: Mat4) {
-        // A direction (w=0) projects to the vanishing point of the current trajectory.
-        let v = camera * a.velocity.extend(0.);
+    fn gun_sight(&mut self, a: &Pilot, camera: Mat4) {
+        // Fixed 100 m sight accounts for the chase camera and off-centre muzzle.
+        let bore = a.p + a.rot() * (SOCKETS[a.ship][0] + Vec3::NEG_Z * 100.);
+        let v = camera * bore.extend(1.);
         if v.w <= 0. {
             return;
         }
@@ -119,7 +120,7 @@ impl Gfx {
         if let Some(j) = r.missile_lock(i) {
             self.lock_square(camera, r.pilots[j].p);
         }
-        self.flight_path(a, camera);
+        self.gun_sight(a, camera);
 
         // Group the ship and weapon state at the edges. Only expand for damage or cooldown.
         for (x, side, expanded) in [(21., 1., a.hull < 100.), (w - 21., -1., a.flare > 0.)] {

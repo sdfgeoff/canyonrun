@@ -618,7 +618,7 @@ fn main() {
                 game.update(if smoke { 1. / 60. } else { dt }, inputs);
                 if game.page == Page::Fly {
                     if let Some(audio) = &audio {
-                        audio.submit(&game.race, game.n, now, game.acc);
+                        audio.submit(&game, now);
                     }
                 }
                 if game.page != Page::Fly {

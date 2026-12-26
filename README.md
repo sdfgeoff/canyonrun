@@ -42,7 +42,7 @@ Tap to bank and release before reaching your desired
 heading. Level wings hold that heading, so steer back to straighten out.
 There is no course steering for humans. Release boost to recharge.
 Use W/S or left stick up/down to climb or dive. The small winged circle
-marks your direction of travel. Race position and speed sit above the
+marks the cannon bore at 100 m. Race position and speed sit above the
 action, with boost and ammunition below. Hull appears after damage and
 chaff shows its cooldown while recharging. Watch for PULL UP near the
 river and CANYON RIM near the ceiling.
@@ -54,11 +54,11 @@ Recover places you slightly back above the course with a speed penalty.
 
 The lower left gauge turns amber while burning. Each cartridge at lower
 right holds ten rounds. Amber means partly used. Each finned symbol is one
-missile. The cannon fires 1,000 m/s rounds at 3,000 rpm with narrow aim
-assistance. A full 80 rounds lasts 1.6 seconds. Each gun hit costs ten hull.
+missile. The cannon fires 1,000 m/s rounds at 3,000 rpm straight along the
+airframe from its muzzle. Lead crossing targets manually. A full 80 rounds lasts 1.6 seconds. Each gun hit costs ten hull.
 Nonlethal shots leave speed, steering and boost unchanged.
 
-An amber square marks the nearest unobstructed missile target in the wider
+An amber square marks the nearest unobstructed missile target in the lock
 cone within 210 m. A powered missile travels at Mach 2.5 (3,087 km/h).
 Without a lock the missile flies straight. Guided missiles
 steer towards a predicted intercept. After four seconds the motor cuts out
@@ -353,8 +353,10 @@ silently if no supported output opens. Capture and smoke modes are silent.
 
 Engine and afterburner are independent looping WAVs in `art/audio/`.
 Use 48 kHz mono PCM16 with a standard 44-byte header and a seamless loop.
-The mixer averages the local pilots’ throttle and boost for shared speakers
-and fades out when paused. All WAVs are embedded at build time.
+Gunfire, blasts and engine loops attenuate with distance and pan relative
+to each viewport. Each split contributes equally to shared stereo speakers,
+biased toward its side of the screen. The full-width view stays centred.
+Engine loops share a playback clock and fade out when paused. All WAVs are embedded at build time.
 
 ## Missile art
 
