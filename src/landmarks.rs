@@ -10,7 +10,7 @@ use glam::*;
 
 // World-station schedules never depend on a camera's draw distance.
 pub fn span_at(k: usize, i: i32) -> bool {
-    if i < 0 || (k != 0 && k != 2) {
+    if i < 0 || i as f32 * 12. > LENGTH[k] - 65. || (k != 0 && k != 2) {
         return false;
     }
     let sector = i / 40;

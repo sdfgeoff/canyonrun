@@ -287,6 +287,7 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         let mut demo = Game::new();
         demo.n = 2;
         demo.start();
+        demo.race.approach(0.);
         demo.race.time = 1.;
         demo.race.pilots[1].p = demo.race.pilots[0].p + glam::vec3(0., 0., -95.);
 
@@ -316,18 +317,32 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
     snap(&game, g, "ship");
     game.action(0, Action::Ok);
     snap(&game, g, "start");
-    let countdown = game.race.time;
-    game.race.time = 0.;
+    for _ in 0..180 {
+        game.race.step([Input::default(); 4]);
+    }
+    snap(&game, g, "dive");
+    for _ in 0..180 {
+        game.race.step([Input::default(); 4]);
+    }
     snap(&game, g, "launch");
-    game.race.time = countdown;
-    let mut finish = Game::new();
-    finish.start();
-    finish.race.time = 5.;
-    let k = finish.race.k;
-    finish.race.pilots[0].p = sim::point(k, sim::LENGTH[k] - 132., 0., 35.);
-    finish.race.pilots[0].speed = sim::CRUISE;
+
+    let mut finish = flyby::finish_pass(0);
     snap(&finish, g, "finish");
-    for _ in 0..470 {
+    for frame in 0..188 {
+        finish.update(1. / 60., [Input::default(); 4]);
+        if [44, 75, 114, 175].contains(&frame) {
+            snap(&finish, g, &format!("exit-{frame}"));
+        }
+    }
+    let mut pickups = Game::new();
+    pickups.start();
+    pickups.race.approach(0.);
+    let player = pickups.race.pilots[0].p;
+    for (i, d) in pickups.race.drops.iter_mut().take(2).enumerate() {
+        d.p = player + glam::vec3(if i == 0 { 6. } else { -6. }, 5., -8.);
+    }
+    snap(&pickups, g, "pickups");
+    for _ in 0..110 {
         game.race.step([Input::default(); 4]);
     }
     snap(&game, g, "solo");
@@ -393,11 +408,17 @@ fn main() {
     let smoke = stress || std::env::args().any(|a| a == "--smoke");
     let flight = std::env::args().any(|a| a == "--flyby");
     let test = std::env::args().any(|s| s == "--capture");
+    let solo = smoke && std::env::args().any(|a| a == "--solo");
+    let size = if smoke && std::env::args().any(|a| a == "--1080p") {
+        (1920, 1080)
+    } else {
+        (1280, 720)
+    };
     let el = EventLoop::new().unwrap();
     let attrs = Window::default_attributes()
         .with_visible(!(smoke || test || flight))
         .with_title("CanyonRun")
-        .with_inner_size(winit::dpi::PhysicalSize::new(1280, 720));
+        .with_inner_size(winit::dpi::PhysicalSize::new(size.0, size.1));
     let (win, cfg) = DisplayBuilder::new()
         .with_window_attributes(Some(attrs))
         .build(
@@ -476,11 +497,22 @@ fn main() {
         }
         assert_eq!(game.page, Page::Fly);
         assert_eq!(game.n, 4);
+        println!(
+            "{}x{}, {} views, {}",
+            sz.width,
+            sz.height,
+            if solo { 1 } else { 4 },
+            unsafe { g.gl.get_parameter_string(glow::RENDERER) }
+        );
+        if solo {
+            game.n = 1;
+            game.start();
+        }
         if let Some(k) = flyby::course() {
             game.k = k;
             game.start();
         }
-        game.race.time = 0.;
+        game.race.approach(0.);
     }
     el.set_control_flow(ControlFlow::Poll);
     el.run(move |event, el| match event {
@@ -528,7 +560,7 @@ fn main() {
                             assert_eq!(g.gl.get_error(), glow::NO_ERROR);
                         }
                         println!(
-                            "120 split frames, no swap: {:.2} ms/frame",
+                            "120 frames, no swap: {:.2} ms/frame",
                             start.elapsed().as_secs_f64() * 1000. / 120.
                         );
                         el.exit();

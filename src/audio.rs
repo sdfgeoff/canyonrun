@@ -61,16 +61,17 @@ impl Audio {
         // The speakers are shared. Average local thrust, leaving headroom for the guns.
         let mut throttle = 0.;
         let mut boost = 0.;
-        for pilot in r
-            .pilots
-            .iter()
-            .take(players)
-            .filter(|p| p.wreck.is_none() && p.end == 0.)
-        {
-            throttle +=
-                0.36 + 0.64 * (pilot.speed / crate::sim::FLIGHT[pilot.ship].burner).clamp(0., 1.);
+        for pilot in r.pilots.iter().take(players).filter(|p| p.wreck.is_none()) {
+            let gain = if pilot.end > 0. {
+                (-2.5 * (r.time - pilot.end)).exp()
+            } else {
+                1.
+            };
+            throttle += gain
+                * (0.36
+                    + 0.64 * (pilot.speed / crate::sim::FLIGHT[pilot.ship].burner).clamp(0., 1.));
             if pilot.burn {
-                boost += 1.;
+                boost += gain;
             }
         }
         let _ = self.tx.try_send((

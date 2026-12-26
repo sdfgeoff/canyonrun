@@ -239,7 +239,13 @@ impl Gfx {
             g.disable(glow::BLEND);
             g.use_program(Some(self.world));
             let u = |s| g.get_uniform_location(self.world, s);
-            g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &(p * v).to_cols_array());
+            // Project from a nearby origin so centimetre offsets on the finish
+            // beam survive at stations 10–14 km from world zero.
+            let mut relative = v;
+            relative.w_axis = (-(Mat3::from_mat4(v) * eye.with_z(0.))).extend(1.);
+            let vp = p * relative;
+            g.uniform_1_f32(u("originZ").as_ref(), eye.z);
+            g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
             g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
             g.uniform_3_f32_slice(u("fog").as_ref(), &fog.to_array());
             g.uniform_4_f32(u("rect").as_ref(), x as f32, y as f32, w as f32, h as f32);
@@ -258,7 +264,7 @@ impl Gfx {
                 compact: w * h < 520_000,
                 time,
             };
-            self.light.passes(g, self.world, eye, look, p * v, &batch);
+            self.light.passes(g, self.world, eye, look, vp, &batch);
             let view = self.post.begin(g, w, h);
             g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
             batch.draw(g, self.world, Some(&self.light), false);

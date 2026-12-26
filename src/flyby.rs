@@ -21,8 +21,10 @@ fn setup(k: usize, n: usize) -> Game {
     game.ships = [0, 2, 1, 3];
     game.ships.rotate_left(k);
     game.start();
+    game.race.approach(0.);
     game.race.time = 1.;
     for (i, a) in game.race.pilots.iter_mut().enumerate() {
+        a.trail.clear();
         a.p = point(k, 64. * i as f32, [26., -10., 5., -16.][i], 33.);
         a.velocity = Vec3::NEG_Z * FLIGHT[a.ship].cruise;
         a.speed = FLIGHT[a.ship].cruise;
@@ -39,14 +41,42 @@ fn advance(game: &mut Game) {
     }
     game.update(1. / 60., inputs);
 }
+pub fn finish_pass(k: usize) -> Game {
+    let mut game = Game::new();
+    game.k = k;
+    game.start();
+    game.race.time = 40.5;
+    let s = LENGTH[k] - 155.;
+    for (i, a) in game.race.pilots.iter_mut().enumerate() {
+        let t = s - 55. * i as f32;
+        a.trail.clear();
+        a.p = point(k, t, i as f32 * 7., 30.);
+        a.speed = FLIGHT[a.ship].cruise;
+        a.velocity = (point(k, LENGTH[k], 0., 30.) - a.p).normalize() * a.speed;
+        a.roll = 0.;
+    }
+    game
+}
 pub fn record(g: &mut Gfx, w: i32, h: i32) {
     let split = std::env::var_os("CANYON_SPLIT").is_some();
     let mut game = setup(course().unwrap_or(0), if split { 4 } else { 2 });
+    let bookends = std::env::var_os("CANYON_BOOKENDS").is_some();
+    if bookends {
+        game.n = 1;
+        game.start();
+    }
     let mut buf = vec![0; (w * h * 4) as usize];
     let mut out = std::io::stdout().lock();
-    for _ in 0..450 {
-        advance(&mut game);
-        if split {
+    for frame in 0..450 {
+        if bookends {
+            if frame == 241 {
+                game = finish_pass(game.k);
+            }
+            game.update(1. / 60., [Input::default(); 4]);
+        } else {
+            advance(&mut game);
+        }
+        if split || bookends {
             game.draw(g, w, h);
         } else {
             g.begin([0, 0, w, h], sky(game.k));

@@ -58,7 +58,15 @@ const BULLET_SPEED: f32 = 1000.;
 pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
 pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
 pub const LENGTH: [f32; 4] = [10800., 12300., 13200., 14400.];
+pub const FLYAWAY: f32 = 2.5;
 pub fn center(k: usize, s: f32) -> f32 {
+    // Straighten the runout beyond the timing beam without a kink at the line.
+    let end = LENGTH[k];
+    let s = if s > end {
+        end + 70. * (1. - (-(s - end) / 70.).exp())
+    } else {
+        s
+    };
     // Straight launch area before the first bend.
     let u = (s / 3. - 95.).max(0.);
     let t = (u + 40. * ((-u / 40.).exp() - 1.)) * [1., 1.13, 1.21, 1.29][k];
@@ -136,6 +144,27 @@ impl Pilot {
             lock: 0.,
             trail: VecDeque::new(),
         }
+    }
+    fn trail_sample(&mut self) {
+        self.trail
+            .push_front((self.p, self.rot(), self.burn, self.roll.abs() > 0.65));
+        self.trail.truncate(36);
+    }
+    fn depart(&mut self, k: usize, id: usize, age: f32) {
+        // Ease out of the actual crossing pose, then climb above the course.
+        self.roll *= (-4. * DT).exp();
+        self.surfaces *= (-5. * DT).exp();
+        self.flash = 0.;
+        self.flare = 0.;
+        self.fire_time = 0.;
+        let s = -self.p.z;
+        let spread = (id as f32 - 1.5) * ((s - LENGTH[k]) * 0.12).clamp(0., 58.);
+        let dir = vec3((center(k, s + 85.) + spread - self.p.x) / 85., 0.42, -1.).normalize();
+        let cruise = FLIGHT[self.ship].cruise;
+        self.velocity = self.velocity.lerp(dir * cruise, 1. - (-7. * DT).exp());
+        self.speed = self.velocity.length();
+        self.p += self.velocity * DT;
+        self.burn = age < 0.65;
     }
     pub fn rot(&self) -> Quat {
         if let Some(w) = self.wreck {
@@ -460,8 +489,35 @@ impl Race {
         a.trail.clear();
         a.fire_time = 0.;
     }
+    pub fn approach(&mut self, time: f32) {
+        if (self.time - time).abs() > DT * 1.5 {
+            for a in &mut self.pilots {
+                a.trail.clear();
+            }
+        }
+        self.time = time;
+        let u = -time / 3.;
+        let descent = u * u * (3. - 2. * u);
+        for (i, a) in self.pilots.iter_mut().enumerate() {
+            let cruise = FLIGHT[a.ship].cruise;
+            // Same station at both ends of the countdown, individual cruise at green.
+            let diff = CRUISE - cruise;
+            let s = time * (cruise + diff * u);
+            let side = (i as f32 - 1.5) * 12.;
+            a.p = point(self.k, s, side * (1. + 0.7 * descent), 22. + 164. * descent);
+            let rate = -2. * u * (1. - u);
+            a.velocity = vec3(side * 0.7 * rate, 164. * rate, -cruise - 2. * diff * u);
+            a.speed = a.velocity.length();
+            a.roll = side.signum() * 0.42 * (std::f32::consts::TAU * u).sin();
+            if ((time * 120.).round() as i32) % 2 == 0 {
+                a.trail_sample();
+            }
+        }
+    }
     pub fn done(&self) -> bool {
-        self.pilots[..self.humans].iter().all(|a| a.end > 0.)
+        self.pilots[..self.humans]
+            .iter()
+            .all(|a| a.end > 0. && self.time - a.end >= FLYAWAY)
     }
     pub fn begin_frame(&mut self) {
         self.frame_start = self.tick;
@@ -472,10 +528,11 @@ impl Race {
         }
     }
     pub fn step(&mut self, inputs: [Input; 4]) {
-        self.time += DT;
         if self.time < 0. {
+            self.approach(((self.time * 120.).round() + 1.) * DT);
             return;
         }
+        self.time += DT;
         let now = self.tick * STEP;
         self.tick += 1;
         self.bursts.retain(|b| b.age(self.tick) < b.duration());
@@ -487,10 +544,19 @@ impl Race {
         // Snapshot before moving anyone so launch sees exactly the HUD's candidate.
         let locks: Vec<_> = (0..old.len()).map(|i| self.missile_lock(i)).collect();
         let mut launches = Vec::new();
+
         for (i, a) in self.pilots.iter_mut().enumerate() {
             if a.end > 0. {
+                let age = self.time - a.end;
+                if age <= FLYAWAY + 0.1 {
+                    a.depart(k, i, age);
+                    if self.tick.is_multiple_of(2) {
+                        a.trail_sample();
+                    }
+                }
                 continue;
             }
+
             if a.wreck.is_some() {
                 a.tumble(k, i, self.tick, &mut self.bursts);
                 if a.wreck.is_none() {
@@ -604,15 +670,13 @@ impl Race {
                     continue;
                 }
             }
-            let rot = a.rot();
             if let Some((t, cause)) = wreck::sweep(k, old[i], old_rot, a) {
                 a.p = old[i].lerp(a.p, t);
                 a.damage(100., cause, self.tick, &mut self.bursts);
                 continue;
             }
             if self.tick.is_multiple_of(2) {
-                a.trail.push_front((a.p, rot, a.burn, a.roll.abs() > 0.65));
-                a.trail.truncate(36)
+                a.trail_sample();
             }
             for d in &mut self.drops {
                 if d.delay <= 0. && a.p.distance(d.p) < 5.5 {
@@ -1294,5 +1358,67 @@ mod tests {
         r.step(u);
         assert!(r.shots[0].target.is_none());
         assert_eq!(r.pilots[0].rockets, 3);
+    }
+}
+
+#[test]
+fn countdown_hands_over_level_at_cruise() {
+    for k in 0..COURSES.len() {
+        let mut race = Race::new(k, 4, [3, 1, 0, 2]);
+        race.approach(-3.);
+        let held = [Input {
+            x: 1.,
+            boost: true,
+            gun: true,
+            missile: true,
+            ..Default::default()
+        }; 4];
+        for _ in 0..360 {
+            race.step(held);
+        }
+        assert_eq!(race.time, 0.);
+        assert_eq!(race.tick, 0);
+        assert!(race.shots.is_empty());
+        for a in &race.pilots {
+            assert_eq!(a.velocity, Vec3::NEG_Z * FLIGHT[a.ship].cruise);
+            assert_eq!(a.p.z, 0.);
+            assert_eq!(a.roll, 0.);
+            assert_eq!(a.fuel, 100.);
+            assert_eq!(a.trail.len(), 36);
+        }
+        race.step(held);
+        assert!(race
+            .pilots
+            .iter()
+            .all(|a| a.roll < 0. && a.burn && a.wreck.is_none()));
+    }
+}
+
+#[test]
+fn finish_order_freezes_at_line_while_others_can_still_race() {
+    for (k, &length) in LENGTH.iter().enumerate() {
+        let mut r = Race::new(k, 2, [0, 1, 2, 3]);
+        r.time = 30.;
+        for (i, a) in r.pilots.iter_mut().enumerate() {
+            a.p = point(k, length - 1. - i as f32 * 16., 0., 28.);
+            a.velocity = Vec3::NEG_Z * CRUISE;
+            a.speed = CRUISE;
+        }
+        r.step([Input::default(); 4]);
+        let at = r.pilots[0].end;
+        assert!((at - (30. + 1. / CRUISE)).abs() < 0.00001);
+        assert_eq!(r.pilots[1].end, 0.);
+        assert_eq!(r.missile_lock(1), None);
+        for _ in 0..300 {
+            r.step([Input::default(); 4]);
+        }
+        assert!(!r.done());
+        assert!(r.pilots[0].p.y > rim(k, length));
+        assert_eq!(r.pilots[0].end, at);
+        assert_eq!(r.rank(0), 1);
+        for _ in 0..10 {
+            r.step([Input::default(); 4]);
+        }
+        assert!(r.done());
     }
 }

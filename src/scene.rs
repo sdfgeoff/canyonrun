@@ -114,6 +114,32 @@ impl Gfx {
             }
         }
         for side in [-1., 1.] {
+            // The elevated approach and exit cameras can see between the
+            // distant spires. Continue the ground underneath them.
+            if dist < 1250. || dist > LENGTH[k] - 300. {
+                let shelf = |j: i32, r: f32| {
+                    let s = j as f32 * 12.;
+                    let h = if r == 0. {
+                        8.
+                    } else {
+                        21. + 13. * (s / 77. + r / 26.).sin() + 4. * rand(j)
+                    };
+                    point(k, s, side * (width(k, s) + 2. + r), h)
+                };
+                for [inner, outer] in [[0., 49.], [49., 147.], [147., 360.], [360., 1100.]] {
+                    self.face(
+                        [
+                            shelf(i, inner),
+                            shelf(i + 1, inner),
+                            shelf(i + 1, outer),
+                            shelf(i, outer),
+                        ],
+                        stone * 0.75,
+                        -0.1,
+                        0.,
+                    );
+                }
+            }
             if step > 51 {
                 let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
                 self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
@@ -135,7 +161,7 @@ impl Gfx {
             if step < 39 {
                 self.plant(k, i, side);
             }
-            if i % 8 == 0 {
+            if i % 8 == 0 && dist >= 0. && dist < LENGTH[k] {
                 self.marker(k, dist, side);
             }
         }
@@ -221,7 +247,7 @@ impl Gfx {
         let a = &r.pilots[id];
         let s = -a.p.z;
         let k = r.k;
-        self.terrain(k, s, a.velocity.z > 0., r.time >= 0.);
+
         let forward = a.wreck.map_or_else(
             || vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z),
             |w| w.camera,
@@ -239,7 +265,9 @@ impl Gfx {
             let t = (r.tick - at) as f32 * DT;
             eye += (Vec3::Y * 6. - forward * 9.) * (1. - (-7. * t).exp());
         }
-        eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
+        if r.time >= 0. && a.end == 0. {
+            eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
+        }
         let c = center(k, -eye.z);
         let w = width(k, -eye.z) - 2.;
         eye.x = eye.x.clamp(c - w, c + w);
@@ -247,6 +275,22 @@ impl Gfx {
         if a.grounded() {
             look = a.p + Vec3::Y * 3.5;
         }
+        if r.time < 0. {
+            let u = -r.time / 3.;
+            eye += vec3(if id < 2 { 1. } else { -1. }, 1., 1.) * u * u * 11.;
+            look = look.lerp(a.p + Vec3::Y * 1.5, u);
+        }
+        if a.end > 0. {
+            let t = (r.time - a.end).clamp(0., FLYAWAY);
+            let lag = 34. * t * t;
+            let behind = s - lag - 13.;
+            let u = (t * 2.).min(1.);
+            let side = if id < 2 { -1. } else { 1. };
+            let target = vec3(a.p.x + side * 0.3 * lag, a.p.y - 0.09 * lag + 4., -behind);
+            eye = eye.lerp(target, u * u * (3. - 2. * u));
+            look = look.lerp(a.p, u);
+        }
+        self.terrain(k, -eye.z, a.velocity.z > 0., r.time >= 0.);
         for b in &r.bursts {
             let age = b.age(r.tick);
             if age < 0.3 {
@@ -256,7 +300,12 @@ impl Gfx {
         }
         for d in &r.drops {
             if d.delay <= 0. && d.p.distance(eye) < 450. {
-                self.model(4 + d.ammo as usize, d.p, Quat::IDENTITY, 3.4);
+                self.model(
+                    4 + d.ammo as usize,
+                    d.p,
+                    Quat::from_rotation_y(-0.2 + 0.1 * (r.time * 1.9 + d.p.z).sin()),
+                    3.4,
+                );
                 self.lamps.push((
                     d.p,
                     if d.ammo {
@@ -268,11 +317,20 @@ impl Gfx {
                 ));
             }
         }
-        let fov: f32 = if a.burn { 1.25 } else { 1.1 };
+        let fov: f32 = if a.end > 0. {
+            1.1 - 0.32 * ((r.time - a.end) / FLYAWAY).clamp(0., 1.)
+        } else if a.burn {
+            1.25
+        } else {
+            1.1
+        };
         let focus = self.rect[3] as f32 / (2. * (fov * 0.5).tan());
         let view = (look - eye).normalize();
         for (i, b) in r.pilots.iter().enumerate() {
-            if b.grounded() || b.p.distance(eye) > 480. || b.end > 0. && i != id {
+            if b.grounded()
+                || b.p.distance(eye) > 480.
+                || b.end > 0. && r.time - b.end > FLYAWAY && i != id
+            {
                 continue;
             }
             let q = b.rot();

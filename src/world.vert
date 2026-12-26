@@ -9,7 +9,7 @@ uniform mat4 vp, airframe;
 uniform bool useFrame;
 uniform vec3 flight;
 uniform mat4 controls[6];
-uniform float time, station;
+uniform float time, station, originZ;
 out vec3 P, N, C;
 out vec2 M;
 void main() {
@@ -53,5 +53,5 @@ void main() {
       C.z = 0.;
     }
   }
-  gl_Position = vp * vec4(P, 1.);
+  gl_Position = vp * vec4(P.xy, P.z-originZ, 1.);
 }

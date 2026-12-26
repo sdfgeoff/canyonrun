@@ -74,6 +74,15 @@ impl Gfx {
         let mid = w * 0.5;
         let limit = rim(r.k, -a.p.z);
         let alt = a.p.y;
+        if r.time < 0. {
+            self.label(
+                vec2(mid, h * 0.18),
+                53.,
+                &format!("{:.0}", (-r.time).ceil()),
+                GREEN,
+            );
+            return;
+        }
         if a.flash > 0. {
             self.panel(0., 0., w, h, vec4(1., 0.1, 0., a.flash))
         }
@@ -84,7 +93,12 @@ impl Gfx {
             GREEN,
         );
         if a.end > 0. {
-            self.label(vec2(mid, h * 0.38), 35., "FINISHED", GREEN);
+            self.label(
+                vec2(mid, h * 0.86),
+                25.,
+                &format!("FINISHED    {:.2} s", a.end),
+                GREEN,
+            );
             return;
         }
         self.label(
@@ -102,12 +116,10 @@ impl Gfx {
             self.label(vec2(mid, 35.), 23., &msg, WARN);
             return;
         }
-        if r.time >= 0. {
-            if let Some(j) = r.missile_lock(i) {
-                self.lock_square(camera, r.pilots[j].p);
-            }
-            self.flight_path(a, camera);
+        if let Some(j) = r.missile_lock(i) {
+            self.lock_square(camera, r.pilots[j].p);
         }
+        self.flight_path(a, camera);
 
         // Group the ship and weapon state at the edges. Only expand for damage or cooldown.
         for (x, side, expanded) in [(21., 1., a.hull < 100.), (w - 21., -1., a.flare > 0.)] {
@@ -136,32 +148,23 @@ impl Gfx {
                 WARN,
             );
         }
-        if r.time < 0. {
-            self.label(
-                vec2(mid, h * 0.38),
-                60.,
-                &format!("{:.0}", (-r.time).ceil()),
-                GREEN,
-            );
-        } else {
-            let warning = if r.shots.iter().any(|b| b.target == Some(i)) {
-                if a.flare > 0. {
-                    "MISSILE"
-                } else {
-                    "MISSILE   /   CHAFF"
-                }
-            } else if a.slow > 0. {
-                "HIT   /   RECOVERING"
-            } else if a.velocity.z > 0. {
-                "WRONG WAY"
-            } else if limit - alt < 10. {
-                "CANYON RIM"
-            } else if alt < 8. {
-                "PULL UP"
+        let warning = if r.shots.iter().any(|b| b.target == Some(i)) {
+            if a.flare > 0. {
+                "MISSILE"
             } else {
-                return;
-            };
-            self.label(vec2(mid, 35.), 23., warning, WARN);
-        }
+                "MISSILE   /   CHAFF"
+            }
+        } else if a.slow > 0. {
+            "HIT   /   RECOVERING"
+        } else if a.velocity.z > 0. {
+            "WRONG WAY"
+        } else if limit - alt < 10. {
+            "CANYON RIM"
+        } else if alt < 8. {
+            "PULL UP"
+        } else {
+            return;
+        };
+        self.label(vec2(mid, 35.), 23., warning, WARN);
     }
 }

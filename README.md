@@ -12,7 +12,8 @@ Choose solo against three CPU pilots or 2–4 local players. Use arrows or a
 D-pad to choose a mode and course, then Enter or the south button to select.
 Each pilot picks a fighter independently with their left/right controls.
 Press the gun button to ready or unlock (P1 can also use Enter).
-The countdown starts when everyone is ready. Esc / Start pauses. F11 toggles
+Once everyone is ready the formation dives into the canyon. At green
+each pilot takes control at their fighter’s cruise speed. Esc / Start pauses. F11 toggles
 fullscreen. Results offer a rematch or return to the main menu.
 
 | Pilot | Bank / climb / dive | Boost | Guns | Missile | Chaff | Recover |
@@ -75,8 +76,9 @@ throughout the spin and countdown.
 
 Fly through the green cross for
 repairs or the amber cartridges to refill both weapons. First across the
-chequered banner wins. Solo ends when the human finishes, local multiplayer
-when all humans finish.
+chequered banner wins. Crossing locks your time. Your aircraft climbs away for
+2.5 seconds, then your view follows another racer if anyone is still flying.
+Results appear after the last human pilot’s departure.
 
 ## Development
 
@@ -282,11 +284,14 @@ Caldera). Run these checks from the checkout on a graphical display.
 2. `CANYON_COURSE=2 cargo run --release --locked -- --blast-test` runs the
    four-player crash benchmark on Canopy. Change the index to compare
    courses. The reported time is an average over 120 frames with audio
-   and presentation disabled. It excludes five warm-up frames.
+   and presentation disabled. It excludes five warm-up frames. Use
+   `--smoke` for normal combat, add `--solo` for a single viewport with
+   three CPU opponents, or add `--1080p` for a 1920×1080 window.
 3. The following records a silent 7.5-second Redrock flight. Set
    `CANYON_SPLIT=1` alongside the course to record all four players with
    the HUD. The default is the trailing player's camera. The
-   recorder writes bottom-up RGBA to standard output at 1280×720.
+   `CANYON_BOOKENDS=1` option instead shows the solo countdown and cuts
+   to a staged finish approach. The recorder writes bottom-up RGBA to standard output at 1280×720.
    It advances the game by two 120 Hz ticks per frame, independently
    of the time taken to encode the video.
 

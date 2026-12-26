@@ -76,6 +76,7 @@ impl Game {
     }
     pub fn start(&mut self) {
         self.race = Race::new(self.k, self.n, self.ships);
+        self.race.approach(-3.);
         self.acc = 0.;
         self.page = Fly;
     }
@@ -256,7 +257,18 @@ impl Game {
                     }
                 } else {
                     let r = &self.race;
-                    let camera = g.race(r, i);
+                    let mut view = i;
+                    if r.pilots[i].end > 0. && r.time - r.pilots[i].end >= FLYAWAY {
+                        if let Some(j) = (0..r.humans)
+                            .filter(|&j| {
+                                r.pilots[j].end == 0. || r.time - r.pilots[j].end < FLYAWAY
+                            })
+                            .min_by_key(|&j| (r.pilots[j].end > 0., r.rank(j)))
+                        {
+                            view = j;
+                        }
+                    }
+                    let camera = g.race(r, view);
                     g.flight_hud(r, i, camera);
                 }
                 g.panel(0., 0., sw, 2., INK);
@@ -482,10 +494,15 @@ mod tests {
             g.action(0, Back);
             g.update(0.1, [Input::default(); 4]);
             assert!(g.race.time > -3.);
+            g.race.time = 1.;
             for a in &mut g.race.pilots {
                 a.end = 1.;
             }
             g.update(0.1, [Input::default(); 4]);
+            assert_eq!(g.page, Fly);
+            for _ in 0..26 {
+                g.update(0.1, [Input::default(); 4]);
+            }
             assert_eq!(g.page, Results);
             g.action(0, Back);
             assert_eq!(g.page, Home);
