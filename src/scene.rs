@@ -103,7 +103,10 @@ impl Gfx {
         let stone = crate::landscape::stone(k);
         let dist = i as f32 * 12.;
 
-        self.channel(k, i, step);
+        let mapped = crate::vector::active(k, i);
+        if !mapped {
+            self.channel(k, i, step);
+        }
         if crate::landmarks::span_at(k, i) {
             if step >= 52 {
                 self.far_span(k, dist);
@@ -114,6 +117,16 @@ impl Gfx {
             }
         }
         for side in [-1., 1.] {
+            if mapped {
+                crate::vector::draw(self, i, side, step);
+                if step == 0 {
+                    self.plant(k, i, side);
+                }
+                if step <= 51 && i % 8 == 0 && dist >= 0. && dist < LENGTH[k] {
+                    self.marker(k, dist, side);
+                }
+                continue;
+            }
             // The elevated approach and exit cameras can see between the
             // distant spires. Continue the ground underneath them.
             if dist < 1250. || dist > LENGTH[k] - 300. {
@@ -124,18 +137,7 @@ impl Gfx {
                     } else {
                         21. + 13. * (s / 77. + r / 26.).sin() + 4. * rand(j)
                     };
-                    point(
-                        k,
-                        s,
-                        side * (width(k, s)
-                            + (if k == 0 && (41..64).contains(&j) {
-                                23.
-                            } else {
-                                2.
-                            })
-                            + r),
-                        h,
-                    )
+                    point(k, s, side * (width(k, s) + 2. + r), h)
                 };
                 for [inner, outer] in [[0., 49.], [49., 147.], [147., 360.], [360., 1100.]] {
                     self.face(
@@ -151,17 +153,7 @@ impl Gfx {
                     );
                 }
             }
-            if crate::vector::active(k, i) {
-                crate::vector::draw(self, i, side, step);
-                if step == 0 {
-                    self.plant(k, i, side);
-                }
-                if step <= 51 && i % 8 == 0 {
-                    self.marker(k, dist, side);
-                }
-                continue;
-            }
-            if step > 51 && !(k == 0 && (i == 39 || i == 64)) {
+            if step > 51 {
                 let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
                 self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
                 continue;

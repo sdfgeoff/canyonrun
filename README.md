@@ -303,7 +303,7 @@ CANYON_COURSE=0 target/release/canyonrun --flyby | \
 ```
 
 The terrain cache groups eight 12 m stations into each 96 m strip.
-Absolute station indices keep the procedural geometry aligned for
+Absolute station indices keep the geometry aligned for
 separated players. Distant strips omit foliage and small rocks and
 preserve the silhouette of large bridges. Redrock and Canopy use the
 sandstone texture as a height proxy for 12-step parallax occlusion up
@@ -312,11 +312,32 @@ current-frame colour and depth for contact shading and edge
 smoothing. Each viewport has its own sampling bounds. The HUD is drawn
 after the camera pass.
 
+### Redrock terrain
+
+1. Edit the continuous grid in `art/redrock.blend`. Its UVs index one
+   61 × 9217 image from ridge to ridge, including the riverbed and bank
+   boulders. Keep the grid topology and UVs. Paint the Sandstone vertex
+   group for broad colour variation over world-space stone detail.
+2. Blender Y runs along the course. Sections are 1.5 m apart, starting
+   at −1536 m to include the approach. Keep longitudinal offsets below
+   0.75 m on cliffs and zero across the banks. Keep the two waterline
+   rows at height zero. Raise the wall rows in order up to the crest.
+   They can fold sideways to make an overhang. Keep the banks ordered
+   across the river. Arch empties select 12 m stations for separate spans.
+3. Run `blender -b art/redrock.blend --python-exit-code 1 -P art/export_vector.py`.
+   Commit the master and `assets/redrock.png`. RGB16 stores signed XYZ
+   offsets in game coordinates. Alpha stores the paint weight. Run
+   `cargo test --locked` before reviewing the flight path.
+4. The CPU decodes once and builds cached strips at 1.5, 3 or 12 m
+   spacing. Contact queries use the finest grid independent of view.
+   The race line, ceiling, pillars, bridge geometry and plants remain
+   separate. The other courses still use the procedural terrain path.
+
 ## Firing and audio
 
 Shots use integer ticks on a 48 kHz clock, with 400 ticks per physics step
 and 960 between rounds. Sweep the travelled segment against moving ships
-and sample the procedural canyon at intervals of at most 1.5 m, refining
+and sample the canyon at intervals of at most 1.5 m, refining
 the first terrain crossing. Tracers cover the distance since the last draw
 through the last impact, with opacity reduced for longer stretches.
 

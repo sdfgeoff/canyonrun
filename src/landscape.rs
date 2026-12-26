@@ -170,6 +170,9 @@ impl Gfx {
 // Shoreline samples also provide a signed distance to the water shader.
 // Offsetting the channel independently of the course leaves alternating bars.
 pub fn banks(k: usize, j: i32) -> [Vec3; 2] {
+    if crate::vector::active(k, j.div_euclid(2)) {
+        return crate::vector::banks(crate::vector::column(j));
+    }
     let t = j as f32 * 6.;
     let w = width(k, t);
     let phase = t / 42. + k as f32;
@@ -187,29 +190,32 @@ pub fn banks(k: usize, j: i32) -> [Vec3; 2] {
 }
 impl Gfx {
     pub fn channel(&mut self, k: usize, i: i32, step: i32) {
-        let water = rgb([0x034845, 0x04253c, 0x024039, 0xff2704][k]);
         for j in i * 2..i * 2 + 2 {
             let a = banks(k, j);
             let b = banks(k, j + 1);
-            // Q contains the distances to each bank in metres.
-            for (pair, index) in [(a, 0), (a, 1), (b, 1), (a, 0), (b, 1), (b, 0)] {
-                let span = pair[1].x - pair[0].x;
-                self.mesh.extend(pair[index].to_array());
-                self.mesh.extend([
-                    0.,
-                    1.,
-                    0.,
-                    water.x,
-                    water.y,
-                    water.z,
-                    -1.,
-                    if k == 3 { 2.4 } else { 0. },
-                    if index == 0 { 0. } else { span },
-                    if index == 0 { span } else { 0. },
-                    0.,
-                ]);
-            }
+            self.water(k, a, b);
             self.shore(k, j, step);
+        }
+    }
+    pub fn water(&mut self, k: usize, a: [Vec3; 2], b: [Vec3; 2]) {
+        let water = rgb([0x034845, 0x04253c, 0x024039, 0xff2704][k]);
+        // Q contains the distances to each bank in metres.
+        for (pair, index) in [(a, 0), (a, 1), (b, 1), (a, 0), (b, 1), (b, 0)] {
+            let span = pair[1].x - pair[0].x;
+            self.mesh.extend(pair[index].to_array());
+            self.mesh.extend([
+                0.,
+                1.,
+                0.,
+                water.x,
+                water.y,
+                water.z,
+                -1.,
+                if k == 3 { 2.4 } else { 0. },
+                if index == 0 { 0. } else { span },
+                if index == 0 { span } else { 0. },
+                0.,
+            ]);
         }
     }
 }

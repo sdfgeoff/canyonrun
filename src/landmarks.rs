@@ -14,7 +14,7 @@ pub fn span_at(k: usize, i: i32) -> bool {
         return false;
     }
     if crate::vector::active(k, i) {
-        return i == crate::vector::arch();
+        return crate::vector::span(i);
     }
     let sector = i / 40;
     let key = sector * 127 + k as i32 * 31;
@@ -509,11 +509,13 @@ impl Gfx {
     pub fn marker(&mut self, k: usize, s: f32, side: f32) {
         let mut centre = point(k, s, side * (width(k, s) - 1.6), 18.);
         if crate::vector::active(k, (s / 12.) as i32) {
-            // Clear the projecting lip over the entire height of the sign.
+            // Mount at the projecting lip, keeping the plate clear of stone.
+            centre.y = 27.;
+            centre.x = side * f32::INFINITY;
             for dz in -2..=2 {
-                for y in 14..=23 {
+                for y in 23..=31 {
                     let x = crate::vector::wall(k, s + dz as f32, y as f32, side);
-                    centre.x = side * (centre.x * side).min(x * side - 4.5);
+                    centre.x = side * (centre.x * side).min(x * side - 5.25);
                 }
             }
         }

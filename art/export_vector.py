@@ -1,40 +1,52 @@
-"""blender -b art/redrock.blend --python-exit-code 1 -P art/export_vector.py
-Two 193 x 17 UV grids, each column stored bottom to top. RGB encodes
-signed XYZ displacement at 1/256 metre, alpha is the Sandstone group.
-"""
+"""blender -b art/redrock.blend --python-exit-code 1 -P art/export_vector.py"""
 import bpy
 import struct
 import zlib
 from pathlib import Path
 
+WIDTH, HEIGHT = 61, 9217
 out = Path(bpy.data.filepath).parent.parent / "assets"
+
+
 def chunk(tag, data):
     return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
+
+obj = bpy.data.objects["Redrock"]
+mesh = obj.data
+grid = {}
+for loop in mesh.loops:
+    u, v = mesh.uv_layers.active.data[loop.index].uv
+    key = round(u * (WIDTH - 1)), round(v * (HEIGHT - 1))
+    assert grid.setdefault(key, loop.vertex_index) == loop.vertex_index
+assert len(grid) == len(mesh.vertices) == WIDTH * HEIGHT
+mask = obj.vertex_groups["Sandstone"]
 rows = bytearray()
-for side, name in [(-1, "Left"), (1, "Right")]:
-    obj = bpy.data.objects[name]
-    mesh = obj.data
-    grid = {}
-    for loop in mesh.loops:
-        u, v = mesh.uv_layers.active.data[loop.index].uv
-        key = round(u * 192), round(v * 16)
-        assert grid.setdefault(key, loop.vertex_index) == loop.vertex_index
-    assert len(grid) == len(mesh.vertices) == 193 * 17
-    mask = obj.vertex_groups["Sandstone"]
-    for i in range(193):
-        rows.append(0)
-        for j in range(17):
-            n = grid[i, j]
-            x, s, y = obj.matrix_world @ mesh.vertices[n].co
-            ds = s - (480 + 1.5 * i)
-            assert abs(ds) < .75 and (i not in (0, 192) or ds == 0)
-            delta = (x - (60 + side * 64), y - j * 4, -ds)
-            rows.extend(struct.pack(">4H", *(32768 + round(d * 256) for d in delta),
-                                    round(mask.weight(n) * 65535)))
-header = struct.pack(">IIBBBBB", 17, 386, 16, 6, 0, 0, 0)
-arch = bpy.data.objects["Arch"].matrix_world.translation.y / 12
-assert arch.is_integer() and 40 <= arch < 64
+for i in range(HEIGHT):
+    rows.append(0)
+    for j in range(WIDTH):
+        n = grid[j, i]
+        x, s, y = obj.matrix_world @ mesh.vertices[n].co
+        ds = s - (-1536 + 1.5 * i)
+        assert abs(ds) < .75
+        # The waterline and toe of the cliff share regular station samples.
+        if abs(j - 30) <= 10:
+            assert ds == 0
+        if abs(j - 30) == 1:
+            assert y == 0
+        # Signed game-space offsets from a flat, evenly spaced lattice.
+        delta = ((x - 30 * (j - 30)) * 32, y * 64, -ds * 256)
+        rows.extend(struct.pack(">4H", *(32768 + round(d) for d in delta),
+                                round(mask.weight(n) * 65535)))
+
+header = struct.pack(">IIBBBBB", WIDTH, HEIGHT, 16, 6, 0, 0, 0)
+arches = []
+for marker in bpy.context.scene.objects:
+    if marker.name.split(".")[0] == "Arch":
+        station = marker.matrix_world.translation.y / 12
+        assert station.is_integer() and 0 <= station < 900
+        arches.append(int(station))
+markers = ",".join(map(str, sorted(arches))).encode()
 (out / "redrock.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
-    + chunk(b"tEXt", b"Arch\0" + str(int(arch)).encode())
+    + chunk(b"tEXt", b"Arches\0" + markers)
     + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))

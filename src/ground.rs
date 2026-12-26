@@ -12,6 +12,10 @@ use std::cell::RefCell;
 pub trait Shore {
     fn ground_face(&mut self, pts: [Vec3; 4], c: Vec3, m: f32, e: f32);
     fn shore(&mut self, k: usize, j: i32, step: i32) {
+        if crate::vector::active(k, j.div_euclid(2)) {
+            crate::vector::bank_collision(self, j);
+            return;
+        }
         let a = banks(k, j);
         let b = banks(k, j + 1);
         for (index, side) in [-1., 1.].into_iter().enumerate() {

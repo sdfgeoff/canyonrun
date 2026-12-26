@@ -1,18 +1,18 @@
-// Folded canyon walls in world metres. A column is a vertical section,
-// displaced in all three axes. Only thin columns along the race direction,
-// retaining the full shared profile on every strip boundary.
-use crate::{landscape, render::Gfx, scene::rand, sim::*};
+// One XYZ displacement image for Redrock. Each scanline is a complete
+// section from ridge to ridge. LOD skips sections along the flight path,
+// retaining every sample on the shared ends of adjacent strips.
+use crate::{ground::Shore, landscape, render::Gfx, scene::rgb, sim::*};
 use glam::*;
 use std::sync::LazyLock;
 
-const ROWS: usize = 17;
-const COLS: usize = 193;
-const START: f32 = 480.;
-const END: f32 = 768.;
+const ROWS: usize = 61;
+const COLS: usize = 9217;
+const START: f32 = -1536.;
+const END: f32 = 12288.;
 const DX: f32 = 1.5;
 struct Map {
     samples: Vec<Vec4>,
-    arch: i32,
+    arches: Vec<i32>,
 }
 static MAP: LazyLock<Map> = LazyLock::new(|| {
     let mut reader = png::Decoder::new(&include_bytes!("../assets/redrock.png")[..])
@@ -24,60 +24,71 @@ static MAP: LazyLock<Map> = LazyLock::new(|| {
         (info.width, info.height, info.bit_depth, info.color_type),
         (
             ROWS as u32,
-            2 * COLS as u32,
+            COLS as u32,
             png::BitDepth::Sixteen,
             png::ColorType::Rgba
         )
     );
-    let arch = reader
+    let arches = reader
         .info()
         .uncompressed_latin1_text
         .iter()
-        .find(|c| c.keyword == "Arch")
+        .find(|c| c.keyword == "Arches")
         .unwrap()
         .text
-        .parse()
-        .unwrap();
+        .split(',')
+        .filter(|v| !v.is_empty())
+        .map(|v| v.parse().unwrap())
+        .collect();
     let samples = bytes
         .chunks_exact(8)
         .enumerate()
         .map(|(n, p)| {
-            let side = if n < ROWS * COLS { -1. } else { 1. };
-            let i = n / ROWS % COLS;
+            let i = n / ROWS;
             let j = n % ROWS;
             let value = |b: usize| u16::from_be_bytes([p[b], p[b + 1]]) as f32;
-            let delta = (vec3(value(0), value(2), value(4)) - 32768.) / 256.;
-            let mut pos = vec3(60. + 64. * side, 4. * j as f32, -START - DX * i as f32) + delta;
-            // Weld the two outside boundaries to the old course at full precision.
-            if i == 0 || i == COLS - 1 {
-                let station = if i == 0 { 40 } else { 64 };
-                let s = station as f32 * 12.;
-                let seam = if j < 16 {
-                    landscape::edge(0, station, side, j)
-                } else {
-                    point(
-                        0,
-                        s,
-                        side * (width(0, s) + 68.),
-                        rim(0, s) * 0.55 + rand((station + side as i32 * 3124).div_euclid(7)) * 29.,
-                    )
-                };
-                assert!(seam.distance(pos) < 0.01);
-                pos = seam;
-            }
+            let delta = (vec3(value(0), value(2), value(4)) - 32768.) / vec3(32., 64., 256.);
+            let pos = vec3(30. * (j as f32 - 30.), 0., -START - DX * i as f32) + delta;
             pos.extend(value(6) / 65535.)
         })
         .collect();
-    Map { samples, arch }
+    Map { samples, arches }
 });
 pub fn active(k: usize, i: i32) -> bool {
-    k == 0 && (40..64).contains(&i)
+    k == 0 && (-128..1024).contains(&i)
 }
-pub fn arch() -> i32 {
-    MAP.arch
+pub fn span(i: i32) -> bool {
+    MAP.arches.contains(&i)
 }
+const TOE: usize = 10;
+const CREST: usize = 25;
 fn sample(side: f32, i: usize, j: usize) -> Vec4 {
-    MAP.samples[((side > 0.) as usize * COLS + i) * ROWS + j]
+    MAP.samples[i * ROWS + if side < 0. { 30 - j } else { 30 + j }]
+}
+pub fn banks(i: usize) -> [Vec3; 2] {
+    [-1., 1.].map(|side| sample(side, i, 1).truncate())
+}
+pub fn column(j: i32) -> usize {
+    ((j + 256) * 4) as usize
+}
+fn quad(side: f32, i: usize, j: usize, step: usize) -> [Vec4; 4] {
+    [(i, j), (i + step, j), (i + step, j + 1), (i, j + 1)].map(|(x, y)| sample(side, x, y))
+}
+// Reuse the exact near shoreline triangles in the collision strip cache.
+pub fn bank_collision(shore: &mut (impl Shore + ?Sized), j: i32) {
+    let first = column(j);
+    for i in first..first + 4 {
+        for side in [-1., 1.] {
+            for row in 1..TOE {
+                shore.ground_face(
+                    quad(side, i, row, 1).map(Vec4::truncate),
+                    Vec3::ZERO,
+                    -0.23,
+                    0.,
+                );
+            }
+        }
+    }
 }
 fn stride(lod: i32) -> usize {
     match lod {
@@ -87,26 +98,28 @@ fn stride(lod: i32) -> usize {
     }
 }
 pub fn draw(g: &mut Gfx, i: i32, side: f32, lod: i32) {
-    let first = (i - 40) as usize * 8;
+    let first = column(i * 2);
     let step = stride(lod);
     let stone = landscape::stone(0);
     for col in (first..first + 8).step_by(step) {
-        for row in 0..ROWS - 1 {
-            let [a, b, c, d] = [
-                (col, row),
-                (col + step, row),
-                (col + step, row + 1),
-                (col, row + 1),
-            ]
-            .map(|(x, y)| sample(side, x, y));
+        if side < 0. {
+            g.water(0, banks(col), banks(col + step));
+        }
+        for row in 0..ROWS / 2 {
+            let [a, b, c, d] = quad(side, col, row, step);
+            let (base, material) = if row < TOE {
+                (rgb(0x91572e), -0.23)
+            } else {
+                (stone, -0.11)
+            };
             for tri in [[a, b, c], [a, c, d]] {
                 let [u, v, w] = tri.map(Vec4::truncate);
                 let normal = (v - u).cross(w - u).normalize_or_zero();
                 for p in tri {
                     g.mesh.extend(p.truncate().to_array());
                     g.mesh.extend(normal.to_array());
-                    g.mesh.extend((stone * (0.5 + 0.85 * p.w)).to_array());
-                    g.mesh.extend([-0.11, 0., 0., 0., 0.]);
+                    g.mesh.extend((base * (0.5 + 0.85 * p.w)).to_array());
+                    g.mesh.extend([material, 0., 0., 0., 0.]);
                 }
             }
         }
@@ -119,8 +132,8 @@ fn surface(s: f32, y: f32, side: f32) -> Option<(f32, Vec3)> {
     let q = vec2(y, -s);
     for i in col.saturating_sub(1)..=(col.min(COLS - 2)) {
         let at = |x, j| sample(side, x, j).truncate();
-        let (mut a, mut b) = (at(i, 0), at(i + 1, 0));
-        for j in 1..ROWS - 1 {
+        let (mut a, mut b) = (at(i, TOE), at(i + 1, TOE));
+        for j in TOE + 1..=CREST {
             let (c, d) = (at(i + 1, j), at(i, j));
             if y >= a.y.min(b.y) && y <= c.y.max(d.y) {
                 for (u, v) in [(b - a, c - a), (c - a, d - a)] {
@@ -166,7 +179,7 @@ mod tests {
     fn full_resolution_contacts_follow_both_displaced_walls() {
         for side in [-1., 1.] {
             for i in 0..COLS - 1 {
-                for j in 0..ROWS - 2 {
+                for j in TOE..CREST {
                     let at = |x, y| sample(side, x, y).truncate();
                     let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
                     for (u, v) in [(b, c), (c, d)] {
@@ -197,9 +210,9 @@ mod tests {
         let mut race = Race::new(0, 1, [0; 4]);
         let jet = &mut race.pilots[0];
         for offset in [-15., 29.] {
-            let mut s = START;
+            let mut s = 480.;
             jet.p = point(0, s, offset, 19.);
-            while s < END {
+            while s < 768. {
                 let start = jet.p;
                 s += 686. * DT;
                 jet.p = point(0, s, offset, 19.);
@@ -211,10 +224,25 @@ mod tests {
         }
     }
     #[test]
+    fn embedded_boulder_blocks_only_below_its_surface() {
+        for i in column(80)..column(128) {
+            for j in 1..TOE {
+                let [a, b, c, _] = quad(1., i, j, 1);
+                let p = (a + b + c).truncate() / 3.;
+                if p.y > 3. {
+                    assert!(crate::ground::hit(0, p - Vec3::Y * 0.05, 0.).is_some());
+                    assert!(crate::ground::hit(0, p + Vec3::Y * 0.05, 0.).is_none());
+                    return;
+                }
+            }
+        }
+        panic!("missing raised bank rock on bend");
+    }
+    #[test]
     fn every_detail_level_samples_the_same_strip_edges() {
         for lod in [0, 40, 60] {
             let cols: Vec<_> = (0..COLS).step_by(stride(lod)).collect();
-            for seam in [0, 64, 128, 192] {
+            for seam in (0..COLS).step_by(64) {
                 assert!(cols.contains(&seam));
             }
         }

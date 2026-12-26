@@ -73,7 +73,7 @@ fn midpoint(a: Vertex, b: Vertex, mountain: bool) -> Vertex {
     v
 }
 
-pub fn fracture(mesh: &mut Vec<f32>, horizon: usize, course: usize) {
+pub fn fracture(mesh: &mut Vec<f32>, horizon: usize, glacier: bool) {
     let mut out = Vec::with_capacity(mesh.len() * 2);
     for (i, tri) in mesh.chunks_exact(42).enumerate() {
         // Leave the collision triangles of the banks and boulders intact.
@@ -89,17 +89,12 @@ pub fn fracture(mesh: &mut Vec<f32>, horizon: usize, course: usize) {
         }
         let limit = if mountain {
             58.
-        } else if course == 1 && tri[9] == -0.13 {
+        } else if glacier && tri[9] == -0.13 {
             28.
         } else {
             6.
         };
-        let edges = [0, 1, 2].map(|j| {
-            let (a, b) = (p[j], p[(j + 1) % 3]);
-            // Leave the shared Redrock vector-map boundary straight.
-            let seam = course == 0 && a.z == b.z && matches!(a.z, -480. | -768.);
-            !seam && a.distance_squared(b) > limit * limit
-        });
+        let edges = [0, 1, 2].map(|j| p[j].distance_squared(p[(j + 1) % 3]) > limit * limit);
         let count = edges.iter().filter(|&&b| b).count();
         if count == 0 {
             out.extend_from_slice(tri);
@@ -154,7 +149,7 @@ mod tests {
             [b, a, corner(vec3(17., 10., -98.))],
         ] {
             let mut mesh = bytemuck::cast_slice(&points).to_vec();
-            fracture(&mut mesh, 42, 0);
+            fracture(&mut mesh, 42, false);
             assert!(mesh.chunks_exact(14).any(|v| v == m));
         }
     }
@@ -171,7 +166,7 @@ mod tests {
             }
             let mut mesh = bytemuck::cast_slice(&tri).to_vec();
             shade(&mut mesh);
-            fracture(&mut mesh, 42, 0);
+            fracture(&mut mesh, 42, false);
             assert_eq!(mesh.len(), 42);
             for (original, v) in tri.iter().zip(mesh.chunks_exact(14)) {
                 assert_eq!(original[..3], v[..3]);
