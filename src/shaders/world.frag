@@ -29,6 +29,7 @@ void main() {
   riverLight = foam = fresnel = 0.;
   reflected = vec3(0.);
   if (water) waterMaterial();
+  else if (abs(M.x+.28)<.001) fieldMaterial();
   else if (M.x < 0.) terrainMaterial();
   else vehicleMaterial();
 

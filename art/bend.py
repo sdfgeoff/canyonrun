@@ -1,4 +1,4 @@
-"""Seed the experimental Redrock EXR once with --seed, or pack an edited EXR.
+"""Seed the experimental Redrock EXR once with --seed, or check an edited EXR.
 Run with Python, NumPy, OpenEXR and Pillow. Channels are data, never premultiply.
 """
 from pathlib import Path
@@ -65,7 +65,7 @@ for side in (-1, 1):
     assert (np.diff(section[:, 44:117, 1]) > 0).all(), 'Wall doubles back'
     assert not field[:, half::side][:, 12:45, 2].any(), 'Bank shifted along course'
 assert np.abs(field[:, :, 2]).max() < .75, 'Excess longitudinal offset'
-field.astype('<f2').tofile(assets/'bend.rgba16f')
+
 # Largest singular value of the surface derivative, including shear.
 q = p[:,half-116:half+117]
 u,v = np.diff(q,axis=1)[:-1]/2, np.diff(q,axis=0)[:,:-1]/2
@@ -76,6 +76,3 @@ if '--heat' in sys.argv:
     palette = np.array([[34,58,93],[46,161,155],[253,198,88],[235,76,65]])
     heat = palette[np.digitize(stretch,[1,1.5,2.5])]
     Image.fromarray(heat.astype('u1')[::-1]).resize((696,768),Image.Resampling.NEAREST).save('stretch.png')
-# Low-frequency height for CPU mesh refinement. Keep the full scan for shading.
-rock = Image.open(assets/'sandstone.png').getchannel('R').resize((128,128),Image.Resampling.BOX)
-(assets/'bend-height.r8').write_bytes(rock.tobytes())

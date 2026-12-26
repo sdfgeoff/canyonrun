@@ -1,0 +1,573 @@
+// World-space terrain. No track coordinates, waterline or assumptions about
+// the orientation or monotonicity of the displaced surface.
+use glam::*;
+use glow::{Context, HasContext};
+use serde::Deserialize;
+use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Description {
+    map: PathBuf,
+    origin: [f32; 3],
+    spacing: f32,
+    materials: Vec<Material>,
+    #[serde(default)]
+    camera: Option<Camera>,
+}
+#[derive(Deserialize, Clone, Copy)]
+pub struct Camera {
+    pub eye: [f32; 3],
+    pub target: [f32; 3],
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Material {
+    color: PathBuf,
+    #[serde(default)]
+    height: Option<PathBuf>,
+    metres: f32,
+    relief: f32,
+    roughness: f32,
+    #[serde(default = "white")]
+    tint: [f32; 3],
+}
+fn white() -> [f32; 3] {
+    [1.; 3]
+}
+pub struct Grid {
+    pub width: usize,
+    pub height: usize,
+    pub points: Vec<Vec4>,
+    pub pin: Vec<f32>,
+}
+impl Grid {
+    pub fn read(path: &Path, origin: Vec3, spacing: f32) -> Result<Self, String> {
+        if !origin.is_finite() || !spacing.is_finite() || spacing <= 0. {
+            return Err("Invalid terrain origin or spacing".into());
+        }
+        let image = exr::prelude::read_first_rgba_layer_from_file(
+            path,
+            |size, _| Self {
+                width: size.width(),
+                height: size.height(),
+                points: vec![Vec4::ZERO; size.area()],
+                pin: Vec::new(),
+            },
+            move |grid, pos, (x, y, z, a): (f32, f32, f32, f32)| {
+                let p =
+                    origin + vec3(pos.x() as f32, 0., -(pos.y() as f32)) * spacing + vec3(x, y, z);
+                grid.points[pos.y() * grid.width + pos.x()] = p.extend(a);
+            },
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut grid = image.layer_data.channel_data.pixels;
+        if image.layer_data.channel_data.channels.3.is_none() {
+            for p in &mut grid.points {
+                p.w = 0.;
+            }
+        }
+        if grid.width < 2 || grid.height < 2 || grid.points.iter().any(|v| !v.is_finite()) {
+            return Err("Expected a finite EXR grid of at least 2 by 2".into());
+        }
+        Ok(grid)
+    }
+    fn at(&self, x: usize, y: usize) -> Vec3 {
+        self.points[y * self.width + x].truncate()
+    }
+    fn vertex(&self, x: usize, y: usize) -> [f32; 14] {
+        let p = self.at(x, y);
+        let dx = self.at((x + 1).min(self.width - 1), y) - self.at(x.saturating_sub(1), y);
+        let dy = self.at(x, (y + 1).min(self.height - 1)) - self.at(x, y.saturating_sub(1));
+        let n = dx.cross(dy).normalize_or(Vec3::Y);
+        [
+            p.x,
+            p.y,
+            p.z,
+            n.x,
+            n.y,
+            n.z,
+            p.x,
+            p.y,
+            p.z,
+            -0.28,
+            -self
+                .pin
+                .get(y * self.width + x)
+                .copied()
+                .unwrap_or_default(),
+            x as f32,
+            y as f32,
+            self.points[y * self.width + x].w,
+        ]
+    }
+}
+
+const TILE: usize = 32;
+struct Patch {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    min: Vec3,
+    max: Vec3,
+}
+impl Patch {
+    fn bounds(grid: &Grid, pad: f32) -> Vec<Self> {
+        let mut out = Vec::new();
+        for y in (0..grid.height - 1).step_by(TILE) {
+            for x in (0..grid.width - 1).step_by(TILE) {
+                let w = TILE.min(grid.width - 1 - x);
+                let h = TILE.min(grid.height - 1 - y);
+                let mut min = grid.at(x, y);
+                let mut max = min;
+                for j in y..=y + h {
+                    for i in x..=x + w {
+                        let p = grid.at(i, j);
+                        min = min.min(p);
+                        max = max.max(p);
+                    }
+                }
+                out.push(Self {
+                    x,
+                    y,
+                    w,
+                    h,
+                    min: min - pad,
+                    max: max + pad,
+                });
+            }
+        }
+        out
+    }
+    fn distance(&self, eye: Vec3) -> f32 {
+        eye.distance(eye.clamp(self.min, self.max))
+    }
+}
+
+// Full perimeter at every step, with a decimated interior. Zip the four
+// outer strips to the inner rectangle so neighbouring levels cannot crack.
+fn indices(w: usize, h: usize, mut step: usize) -> Vec<u16> {
+    while step > 1 && 2 * step >= w.min(h) {
+        step /= 2;
+    }
+    let id = |x, y| (y * (w + 1) + x) as u16;
+    let mut out = Vec::new();
+    let inset = if step == 1 { 0 } else { step };
+    let axis = |size: usize| {
+        (inset..size - inset)
+            .step_by(step)
+            .chain([size - inset])
+            .collect::<Vec<_>>()
+    };
+    let xs = axis(w);
+    let ys = axis(h);
+    for x in xs.windows(2) {
+        for y in ys.windows(2) {
+            let [a, b, c, d] = [
+                id(x[0], y[0]),
+                id(x[1], y[0]),
+                id(x[1], y[1]),
+                id(x[0], y[1]),
+            ];
+            out.extend([a, b, c, a, c, d]);
+        }
+    }
+    if inset > 0 {
+        for side in 0..4 {
+            let (end, inner) = if side % 2 == 0 { (w, &xs) } else { (h, &ys) };
+            let reversed;
+            let inner = if side >= 2 {
+                reversed = inner.iter().rev().map(|i| end - i).collect::<Vec<_>>();
+                &reversed
+            } else {
+                inner
+            };
+            let at = |a, b| match side {
+                0 => id(a, b),
+                1 => id(w - b, a),
+                2 => id(w - a, h - b),
+                _ => id(b, h - a),
+            };
+            let (mut i, mut j) = (0, 0);
+            while i < end || j + 1 < inner.len() {
+                let a = at(i, 0);
+                let b = at(inner[j], inset);
+                if j + 1 == inner.len() || (i < end && i <= (inner[j] + inner[j + 1]) / 2) {
+                    i += 1;
+                    out.extend([a, at(i, 0), b]);
+                } else {
+                    j += 1;
+                    out.extend([a, at(inner[j], inset), b]);
+                }
+            }
+        }
+    }
+    out
+}
+
+struct Resident {
+    vao: glow::VertexArray,
+    buffer: glow::Buffer,
+    last: u64,
+}
+pub struct Terrain {
+    grid: Arc<Grid>,
+    patches: Vec<Patch>,
+    spacing: f32,
+    textures: [glow::Texture; 3],
+    buffers: HashMap<usize, Resident>,
+    topology: HashMap<(usize, usize, usize), (glow::Buffer, i32)>,
+    draws: Vec<(glow::VertexArray, glow::Buffer, i32)>,
+    generation: u64,
+    pub camera: Camera,
+}
+impl Terrain {
+    pub unsafe fn load(
+        g: &Context,
+        path: &Path,
+        supplied: Option<Arc<Grid>>,
+    ) -> Result<Self, String> {
+        let desc: Description =
+            serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let root = path.parent().unwrap_or(Path::new("."));
+        let grid = match supplied {
+            Some(grid) => grid,
+            None => Arc::new(Grid::read(
+                &root.join(desc.map),
+                desc.origin.into(),
+                desc.spacing,
+            )?),
+        };
+        let count = desc.materials.len();
+        if count == 0 || count > g.get_parameter_i32(glow::MAX_ARRAY_TEXTURE_LAYERS) as usize {
+            return Err("Invalid material layer count".into());
+        }
+        let limit = g.get_parameter_i32(glow::MAX_TEXTURE_SIZE) as usize;
+        if grid.width.max(grid.height) > limit {
+            return Err(format!("Map exceeds this GPU's {limit} texel limit"));
+        }
+        if let Some((i, p)) = grid
+            .points
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p.w < 0. || p.w > (count - 1) as f32)
+        {
+            return Err(format!(
+                "Material {} at ({},{}) outside 0..{}",
+                p.w,
+                i % grid.width,
+                i / grid.width,
+                count - 1
+            ));
+        }
+        let mut layers = Vec::new();
+        let mut params = Vec::new();
+        let mut pad = 0f32;
+        for mat in desc.materials {
+            if !(mat.metres > 0. && (0.0..=1.).contains(&mat.roughness)) {
+                return Err("Invalid texture scale or roughness".into());
+            }
+            let open =
+                |p: &Path| image::open(root.join(p)).map_err(|e| format!("{}: {e}", p.display()));
+            let mut tex = open(&mat.color)?.to_rgba8();
+            let heights = if let Some(p) = mat.height {
+                open(&p)?.to_luma8()
+            } else {
+                image::DynamicImage::ImageRgba8(tex.clone()).into_luma8()
+            };
+            let heights = image::imageops::resize(
+                &heights,
+                tex.width(),
+                tex.height(),
+                image::imageops::FilterType::Triangle,
+            );
+            for (pixel, h) in tex.pixels_mut().zip(heights.pixels()) {
+                pixel[3] = h[0];
+            }
+            layers.push(tex);
+            params.extend(mat.tint);
+            params.extend([mat.metres, mat.roughness, mat.relief, 0., 0.]);
+            pad = pad.max(mat.relief.abs());
+        }
+        let res = layers
+            .iter()
+            .map(|t| t.width().max(t.height()))
+            .max()
+            .unwrap()
+            .min(1024);
+        let array = g.create_texture()?;
+        g.bind_texture(glow::TEXTURE_2D_ARRAY, Some(array));
+        g.tex_image_3d(
+            glow::TEXTURE_2D_ARRAY,
+            0,
+            glow::SRGB8_ALPHA8 as i32,
+            res as i32,
+            res as i32,
+            count as i32,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(None),
+        );
+        for (i, t) in layers.into_iter().enumerate() {
+            let data = image::imageops::resize(&t, res, res, image::imageops::FilterType::Triangle);
+            g.tex_sub_image_3d(
+                glow::TEXTURE_2D_ARRAY,
+                0,
+                0,
+                0,
+                i as i32,
+                res as i32,
+                res as i32,
+                1,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(data.as_raw())),
+            );
+        }
+        g.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+        g.tex_parameter_i32(
+            glow::TEXTURE_2D_ARRAY,
+            glow::TEXTURE_MIN_FILTER,
+            glow::LINEAR_MIPMAP_LINEAR as i32,
+        );
+        let upload =
+            |w: usize, h: usize, fmt: u32, channels: u32, data: &[f32]| -> Result<_, String> {
+                let t = g.create_texture()?;
+                g.bind_texture(glow::TEXTURE_2D, Some(t));
+                g.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    fmt as i32,
+                    w as i32,
+                    h as i32,
+                    0,
+                    channels,
+                    glow::FLOAT,
+                    glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(data))),
+                );
+                for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                    g.tex_parameter_i32(glow::TEXTURE_2D, param, glow::NEAREST as i32);
+                }
+                Ok(t)
+            };
+        let weights = grid.points.iter().map(|p| p.w).collect::<Vec<_>>();
+        let textures = [
+            array,
+            upload(grid.width, grid.height, glow::R32F, glow::RED, &weights)?,
+            upload(2, count, glow::RGBA32F, glow::RGBA, &params)?,
+        ];
+        let patches = Patch::bounds(&grid, pad);
+        let p = grid.at(grid.width / 2, grid.height / 2);
+        let camera = desc.camera.unwrap_or(Camera {
+            eye: (p + vec3(0., 60., 90.)).to_array(),
+            target: p.to_array(),
+        });
+        if camera.eye == camera.target {
+            return Err("Eye and target must differ".into());
+        }
+        Ok(Self {
+            grid,
+            patches,
+            spacing: desc.spacing,
+            textures,
+            camera,
+            buffers: Default::default(),
+            topology: Default::default(),
+            draws: vec![],
+            generation: 0,
+        })
+    }
+    pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, far: f32) {
+        self.generation += 1;
+        self.draws.clear();
+        for (i, t) in self.patches.iter().enumerate() {
+            let d = t.distance(eye);
+            if d > far {
+                continue;
+            }
+            let step = if d < self.spacing * 48. {
+                1
+            } else if d < self.spacing * 96. {
+                2
+            } else if d < self.spacing * 192. {
+                4
+            } else {
+                8
+            };
+            let resident = self.buffers.entry(i).or_insert_with(|| {
+                let vao = g.create_vertex_array().unwrap();
+                let buffer = g.create_buffer().unwrap();
+                g.bind_vertex_array(Some(vao));
+                g.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
+                let mut vertices = Vec::with_capacity((t.w + 1) * (t.h + 1));
+                for y in t.y..=t.y + t.h {
+                    for x in t.x..=t.x + t.w {
+                        vertices.push(self.grid.vertex(x, y));
+                    }
+                }
+                g.buffer_data_u8_slice(
+                    glow::ARRAY_BUFFER,
+                    bytemuck::cast_slice(&vertices),
+                    glow::STATIC_DRAW,
+                );
+                let mut offset = 0;
+                for (j, n) in [3, 3, 3, 2, 3].into_iter().enumerate() {
+                    g.enable_vertex_attrib_array(j as u32);
+                    g.vertex_attrib_pointer_f32(j as u32, n, glow::FLOAT, false, 56, offset);
+                    offset += n * 4;
+                }
+                Resident {
+                    vao,
+                    buffer,
+                    last: 0,
+                }
+            });
+            resident.last = self.generation;
+            g.bind_vertex_array(Some(resident.vao));
+            let (ebo, count) = *self.topology.entry((t.w, t.h, step)).or_insert_with(|| {
+                let data = indices(t.w, t.h, step);
+                let ebo = g.create_buffer().unwrap();
+                g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
+                g.buffer_data_u8_slice(
+                    glow::ELEMENT_ARRAY_BUFFER,
+                    bytemuck::cast_slice(&data),
+                    glow::STATIC_DRAW,
+                );
+                (ebo, data.len() as i32)
+            });
+            self.draws.push((resident.vao, ebo, count));
+        }
+        self.buffers.retain(|_, b| {
+            if self.generation - b.last <= 12 {
+                return true;
+            }
+            g.delete_vertex_array(b.vao);
+            g.delete_buffer(b.buffer);
+            false
+        });
+    }
+    pub unsafe fn draw(&self, g: &Context, program: glow::Program) {
+        for (i, name) in ["fieldTiles", "fieldIDs", "fieldParams"].iter().enumerate() {
+            g.active_texture(glow::TEXTURE0 + 12 + i as u32);
+            g.bind_texture(
+                if i == 0 {
+                    glow::TEXTURE_2D_ARRAY
+                } else {
+                    glow::TEXTURE_2D
+                },
+                Some(self.textures[i]),
+            );
+            g.uniform_1_i32(
+                g.get_uniform_location(program, name).as_ref(),
+                12 + i as i32,
+            );
+        }
+        for &(vao, ebo, count) in &self.draws {
+            g.bind_vertex_array(Some(vao));
+            g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
+            g.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
+        }
+        g.active_texture(glow::TEXTURE0);
+    }
+}
+
+impl Camera {
+    pub fn fly(&mut self, keys: &std::collections::HashSet<winit::keyboard::KeyCode>, dt: f32) {
+        use winit::keyboard::KeyCode::*;
+        let axis = |a, b| keys.contains(&a) as i32 as f32 - keys.contains(&b) as i32 as f32;
+        let mut eye = Vec3::from(self.eye);
+        let look = (Vec3::from(self.target) - eye).normalize();
+        let yaw = look.x.atan2(-look.z) + axis(ArrowRight, ArrowLeft) * dt * 1.35;
+        let pitch = (look.y.clamp(-1., 1.).asin() + axis(ArrowUp, ArrowDown) * dt * 1.35)
+            .clamp(-1.569, 1.569);
+        let dir = vec3(
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        );
+        let right = vec3(yaw.cos(), 0., yaw.sin());
+        let speed = if keys.contains(&ShiftLeft) { 225. } else { 34. };
+        eye += (dir * axis(KeyW, KeyS) + right * axis(KeyD, KeyA) + Vec3::Y * axis(KeyE, KeyQ))
+            * speed
+            * dt;
+        self.eye = eye.into();
+        self.target = (eye + dir * 10.).into();
+    }
+    pub fn draw(self, g: &mut crate::render::Gfx, w: i32, h: i32) {
+        let eye = Vec3::from(self.eye);
+        g.begin([0, 0, w, h], crate::scene::sky(0));
+        g.show_field = true;
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            let (x, y) = axis.any_orthonormal_pair();
+            for side in [-1., 1.] {
+                let corners = [-x - y, x - y, x + y, y - x].map(|d| eye + (d + side * axis) * 800.);
+                g.face(corners, Vec3::ONE, -2., 0.);
+            }
+        }
+        g.world(eye, self.target.into(), crate::scene::sky(0), 1., 1.);
+        g.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_steps_cover_partial_tiles_without_cracks() {
+        for (w, h) in [(32, 32), (31, 29), (17, 32), (32, 3), (1, 2), (13, 7)] {
+            for step in [1, 2, 4, 8] {
+                let mut edges = HashMap::new();
+                let mut area = 0;
+                let p =
+                    |i: u16| ivec2((i as usize % (w + 1)) as i32, (i as usize / (w + 1)) as i32);
+                for tri in indices(w, h, step).chunks_exact(3) {
+                    let (a, b, c) = (p(tri[0]), p(tri[1]), p(tri[2]));
+                    let cross = (b - a).perp_dot(c - a);
+                    assert!(cross > 0);
+                    area += cross;
+                    for i in 0..3 {
+                        let (a, b) = (tri[i], tri[(i + 1) % 3]);
+                        *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+                    }
+                }
+                assert_eq!(area as usize, 2 * w * h);
+                let mut perimeter = 0;
+                for ((a, b), n) in edges {
+                    if n == 1 {
+                        let a = p(a);
+                        let b = p(b);
+                        assert_eq!((a - b).length_squared(), 1);
+                        assert!(
+                            (a.x == b.x && (a.x == 0 || a.x == w as i32))
+                                || (a.y == b.y && (a.y == 0 || a.y == h as i32))
+                        );
+                        perimeter += 1;
+                    } else {
+                        assert_eq!(n, 2);
+                    }
+                }
+                assert_eq!(perimeter, 2 * (w + h));
+            }
+        }
+    }
+    #[test]
+    fn displaced_bounds_use_all_three_world_axes() {
+        let mut grid = Grid {
+            width: 2,
+            height: 2,
+            points: vec![Vec4::ZERO; 4],
+            pin: vec![],
+        };
+        grid.points[3] = vec4(1200., 80., -400., 0.);
+        let tile = &Patch::bounds(&grid, 1.)[0];
+        assert_eq!(tile.distance(vec3(1200., 80., -400.)), 0.);
+        assert_eq!(tile.distance(vec3(1200., 91., -400.)), 10.);
+    }
+}

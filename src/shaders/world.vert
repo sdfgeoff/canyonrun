@@ -12,9 +12,27 @@ uniform mat4 controls[6];
 uniform float time, station, originZ;
 out vec3 P, N, C;
 out vec2 M;
+uniform sampler2DArray fieldTiles;
+uniform sampler2D fieldParams;
+float fieldHeight(int id) {
+  vec3 p=pos/texelFetch(fieldParams,ivec2(0,id),0).w;
+  vec3 a=normal*normal;
+  a*=a;
+  a/=max(dot(a,vec3(1.)),.0001);
+  float h=dot(a,vec3(textureLod(fieldTiles,vec3(p.zy,id),2.).a,
+                     textureLod(fieldTiles,vec3(p.xz,id),2.).a,
+                     textureLod(fieldTiles,vec3(p.xy,id),2.).a));
+  return (h-.5)*texelFetch(fieldParams,ivec2(1,id),0).y;
+}
 void main() {
   Q = local;
   P = pos;
+  if (abs(material.x+.28)<.001) {
+    int id=int(local.z);
+    float h=fieldHeight(id);
+    if (fract(local.z)>0.) h=mix(h,fieldHeight(id+1),fract(local.z));
+    P+=normal*h*(1.+material.y);
+  }
   if (abs(material.x + .18) < .001) {
     P.xz += vec2(sin(time * .4), cos(time * .31)) * .68;
     P.y += sin(time * 1.7 + P.x * .084 + P.z * .05) * .045;

@@ -1,9 +1,10 @@
 // Opt-in Redrock slice. One half-float RGBA texel per 2 m lattice vertex.
 // Coordinates are in metres. The final 4 m join the next legacy station.
 use super::{column, sample};
+use crate::field::Grid;
 use crate::{ground::Shore, render::Gfx};
 use glam::*;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 pub const START: usize = 384;
 const END: usize = 896;
@@ -18,56 +19,66 @@ pub fn active(s: i32) -> bool {
     (START as i32..JOIN as i32).contains(&s) && *ENABLE
 }
 
-static MAP: LazyLock<Vec<Vec4>> = LazyLock::new(|| {
-    let bytes = include_bytes!("../assets/bend.rgba16f");
-    assert_eq!(bytes.len(), WIDTH * 257 * 8);
-    bytes
-        .chunks_exact(8)
+// Only this race adapter knows where to pin the shoreline and legacy end
+// strips. The terrain renderer and viewer operate on arbitrary grids.
+pub const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/art/terrain/redrock.json");
+pub static MAP: LazyLock<Arc<Grid>> = LazyLock::new(|| {
+    let mut grid = Grid::read(
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/art/bend.exr")),
+        vec3(-1152., 0., -384.),
+        2.,
+    )
+    .unwrap();
+    assert_eq!((grid.width, grid.height), (WIDTH, 257));
+    for s in [START, 898, JOIN] {
+        let mut points = Vec::with_capacity(WIDTH);
+        for i in 0..WIDTH {
+            let j = i.abs_diff(HALF);
+            let side = if i < HALF { -1. } else { 1. };
+            let original = grid.points[((s.min(END) - START) / 2) * WIDTH + i];
+            let seam = edge(if s == START { START } else { JOIN }, side, j);
+            let pos = if s == 898 {
+                original.truncate().lerp(seam, 0.5)
+            } else {
+                seam
+            };
+            points.push(pos.extend(original.w));
+        }
+        if s == START {
+            grid.points[..WIDTH].copy_from_slice(&points);
+        } else {
+            grid.points.extend(points);
+            grid.height += 1;
+        }
+    }
+    grid.pin = grid
+        .points
+        .iter()
         .enumerate()
-        .map(|(i, b)| {
-            let read = |j: usize| half::f16::from_le_bytes([b[j], b[j + 1]]).to_f32();
-            let base = vec3(
-                2. * ((i % WIDTH) as f32 - HALF as f32),
-                0.,
-                -((START + 2 * (i / WIDTH)) as f32),
-            );
-            (base + vec3(read(0), read(2), read(4))).extend(read(6))
+        .map(|(i, p)| {
+            let row = i / WIDTH;
+            1. - (row.min(grid.height - 1 - row) as f32 / 3.).min(1.) * (p.y / 1.5).clamp(0., 1.)
         })
-        .collect()
+        .collect();
+    Arc::new(grid)
 });
-fn index(j: usize) -> usize {
-    if j <= CREST {
-        j
-    } else {
-        CREST + ((j - CREST) * (HALF - CREST) + 12) / 24
-    }
-}
-const LAST: usize = CREST + 24;
 fn at(s: usize, side: f32, j: usize) -> Vec4 {
-    let x = index(j);
-    let off = if side < 0. { HALF - x } else { HALF + x };
-    let a = MAP[((s.min(END) - START) / 2) * WIDTH + off];
-    if s > START && s <= END {
-        return a;
-    }
+    MAP.points[((s - START) / 2) * WIDTH + if side < 0. { HALF - j } else { HALF + j }]
+}
+fn edge(s: usize, side: f32, j: usize) -> Vec3 {
     // Match the old edge exactly, including its higher position precision.
     let (first, len, old, count) = match j {
         0..=WATER => (0, WATER, 0, 1),
         13..=TOE => (WATER, TOE - WATER, 1, 29),
         45..=CREST => (TOE, CREST - TOE, 30, 36),
-        _ => (CREST, 24, 66, 24),
+        _ => (CREST, HALF - CREST, 66, 24),
     };
     let cuts = |k: usize| ((k * len) as f32 / count as f32).round_ties_even() as usize;
     let k = ((j - first) * count / len).min(count - 1);
     let t = (j - first - cuts(k)) as f32 / (cuts(k + 1) - cuts(k)) as f32;
     let row = column((s.max(START) / 6) as i32);
     let p = sample(side, row, old + k).lerp(sample(side, row, old + k + 1), t);
-    let pos = if s == 898 {
-        a.lerp(at(JOIN, side, j), 0.5)
-    } else {
-        p
-    };
-    pos.truncate().extend(a.w)
+    p.truncate()
 }
 fn quad(s: usize, side: f32, j: usize) -> [Vec3; 4] {
     [(s, j), (s + 2, j), (s + 2, j + 1), (s, j + 1)].map(|(x, y)| at(x, side, y).truncate())
@@ -104,87 +115,13 @@ pub fn surface(s: f32, y: f32, side: f32) -> Option<(f32, Vec3)> {
     }
     None
 }
-type Vertex = [f32; 14];
-fn vertex(s: usize, side: f32, j: usize, lod: i32) -> Vertex {
-    let v = at(s, side, j);
-    let du = at(s, side, (j + 1).min(LAST)) - at(s, side, j.saturating_sub(1));
-    let dv = at((s + 2).min(JOIN), side, j) - at((s - 2).max(START), side, j);
-    let n = du.truncate().cross(dv.truncate()).normalize_or_zero() * side;
-    // Expand the categorical alpha into a one-hot basis before interpolation.
-    let w = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z][v.w as usize];
-    [
-        v.x,
-        v.y,
-        v.z,
-        n.x,
-        n.y,
-        n.z,
-        v.x,
-        v.y,
-        v.z,
-        if lod == 0 { -0.26 } else { -0.27 },
-        0.,
-        w.x,
-        w.y,
-        w.z,
-    ]
-}
-pub fn draw(g: &mut Gfx, start: usize, side: f32, lod: i32) {
-    let stride = match lod {
-        0 => 2,
-        40 => 4,
-        _ => 6,
-    };
-    let row = |s| {
-        (0..=LAST)
-            .map(|j| vertex(s, side, j, lod))
-            .collect::<Vec<_>>()
-    };
-    let mut a = row(start);
-    let water = |s| [-1., 1.].map(|d| at(s, d, WATER).truncate());
-    for s in (start..start + 12).step_by(stride) {
-        let b = row(s + stride);
-        if side < 0. {
-            g.water(0, water(s), water(s + stride));
+pub fn water(g: &mut Gfx, start: usize, side: f32) {
+    if side < 0. {
+        let banks = |s| [-1., 1.].map(|d| at(s, d, WATER).truncate());
+        for s in (start..start + 12).step_by(2) {
+            g.water(0, banks(s), banks(s + 2));
         }
-        // The water plane hides the submerged bed. Keep the full bed in the map.
-        for j in WATER..LAST {
-            let pair = [a[j], b[j], b[j + 1], a[j], b[j + 1], a[j + 1]];
-            g.mesh.extend_from_slice(bytemuck::cast_slice(&pair));
-        }
-        a = b;
     }
-}
-
-// The extra relief is cosmetic. Reuse pre-displacement positions for the
-// grain and the shadow pass, and pin the waterline and two end joins.
-pub(crate) fn displace(v: &mut [f32]) {
-    let p = Vec3::from_slice(&v[6..]);
-    let fade = (((-p.z - START as f32).min(JOIN as f32 + p.z)) / 6.).clamp(0., 1.)
-        * (p.y / 1.5).clamp(0., 1.);
-    if fade == 0. {
-        return;
-    }
-    let n = Vec3::from_slice(&v[3..]).normalize_or_zero();
-    let tile = include_bytes!("../assets/bend-height.r8");
-    let height = |uv: Vec2| {
-        let t = uv * (128. / 24.) - 0.5;
-        let x = t.floor().as_ivec2();
-        let f = t - x.as_vec2();
-        let row = |j: i32| {
-            let sample =
-                |i: i32| tile[(((x.y + j) & 127) * 128 + ((x.x + i) & 127)) as usize] as f32;
-            sample(0) + (sample(1) - sample(0)) * f.x
-        };
-        (row(0) * (1. - f.y) + row(1) * f.y) / 255.
-    };
-    let a = n * n;
-    let y = p.y + 0.45 * (0.087 * p.z + 0.06 * p.x).sin() + 0.03 * p.z;
-    let h = vec3(height(vec2(p.z, -y)), height(p.xz()), height(vec2(p.x, -y))).dot(a);
-    let w = Vec3::from_slice(&v[11..]);
-    let amplitude = 0.22 + w.dot(vec3(-0.18, -0.10, 0.08));
-    let pos = p + n * ((h - 0.56) * 3.).clamp(-1., 1.) * amplitude * fade;
-    v[..3].copy_from_slice(&pos.to_array());
 }
 
 #[cfg(test)]
@@ -210,15 +147,9 @@ mod tests {
         }
     }
     #[test]
-    fn shared_lod_corners_have_identical_relief() {
-        for s in (START..JOIN).step_by(96) {
-            for j in WATER..=LAST {
-                let mut a = vertex(s, 1., j, 0);
-                let mut b = vertex(s, 1., j, 40);
-                displace(&mut a);
-                displace(&mut b);
-                assert_eq!(a[..9], b[..9]);
-            }
+    fn race_edges_cannot_move_under_material_displacement() {
+        for j in [0, MAP.height - 1] {
+            assert!(MAP.pin[j * WIDTH..(j + 1) * WIDTH].iter().all(|&v| v == 1.));
         }
     }
 }

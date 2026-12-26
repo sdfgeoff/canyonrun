@@ -342,30 +342,68 @@ after the camera pass.
    The race line, ceiling, pillars, bridge geometry and plants remain
    separate. The other courses still use the procedural terrain path.
 
+### Vector terrain and free camera
+
+From the project root, try either scene.
+
+```sh
+cargo run --release --locked -- --terrain art/terrain/highland.json
+cargo run --release --locked -- --terrain art/terrain/redrock.json
+```
+
+W/S fly forward and back, A/D strafe, Q/E descend and rise. Arrow keys
+look around. Hold left Shift for fast travel. R restores the file camera,
+F11 toggles fullscreen and Escape closes the viewer. Append
+`--capture --1080p` to save `captures/terrain.png` from the file camera.
+The viewer opens the files at launch. Edit the JSON, EXR or textures and
+relaunch without rebuilding. It shows the surface alone, including parts
+normally covered by water.
+
+1. Copy a JSON file and set `map` to an RGB or RGBA OpenEXR. All paths are
+   relative to that JSON. Each sample is a vertex. For pixel (u,v), the
+   position in metres is `origin + spacing × (u,0,−v) + RGB`. The grid can
+   be rectangular and its edges need not align with tile boundaries.
+   Write raw data with colour transforms and alpha premultiplication off.
+   The minimum is 2 × 2. Both dimensions must fit GL_MAX_TEXTURE_SIZE.
+2. Set `camera.eye` and `camera.target` in world metres, or omit the camera
+   to start above the middle sample. The two positions must be distinct.
+   Camera travel is unrestricted. The game draws to 1,500 m.
+3. Add one or more entries to `materials`, up to GL_MAX_ARRAY_TEXTURE_LAYERS.
+   A material uses a PNG or JPEG `color`, optional greyscale `height`
+   (default is colour luminance), tile period `metres`, peak-to-peak
+   displacement `relief` in metres, `roughness` from 0 to 1 and optional
+   linear RGB `tint`. Textures are resampled to a common square resolution
+   up to 1024 and projected in world metres before fine displacement.
+4. Alpha is a zero-based palette coordinate. A value of 1.25 gives 75%
+   of layer 1 and 25% of layer 2. Missing alpha selects layer 0.
+   The pixel shader mixes decoded corners, so adjacent IDs 0 and 3 do
+   not introduce 1 and 2. One scalar cannot paint arbitrary independent
+   weights across all layers at a single vertex.
+5. Geometry uses 32 × 32 cell tiles. Each camera chooses steps 1, 2, 4
+   or 8 in both axes from distance to the displaced tile bounds. Edges
+   always retain every sample. The colour, shadow and reflection passes
+   reuse the selected triangles. The viewer does not generate race gates,
+   a flight ceiling or collision rules from a new map.
+
 ### Experimental Redrock bend
 
 Use `CANYON_BEND=1 cargo run --release --locked` to fly the prototype.
-The default still uses the original Redrock terrain. The 512 m test section
-runs from 384 to 896 m with a 4 m transition to the old strip at 900 m.
+The default still uses the original Redrock terrain. This race adapter
+uses the same EXR renderer as the viewer, with water, contact queries and
+two joins added by the race. The 512 m test section runs from 384 to
+896 m with a 4 m transition to the old strip at 900 m.
 
-1. Edit `art/bend.exr` as raw RGBA16F data. Disable colour conversion and
-   alpha premultiplication. Pixel (u,v) starts at (2(u−576), 0, −384−2v)
-   metres in game axes. Add RGB directly. Alpha is a categorical ID
-   (0 iron sandstone, 1 sand, 2 worn beds, 3 rubble). The shader interpolates
-   decoded weights, so arbitrary adjacent IDs work. The four looks share
-   the sandstone scan, with individual tint, roughness and relief strength.
-2. Run `python art/bend.py` with NumPy, OpenEXR and Pillow to pack the
-   half-float runtime data and a small height tile, then rebuild. Use
-   `--heat` to save stretch.png in the current directory. Only use
-   `--seed` to deliberately replace the EXR from the old PNG. Keep water,
-   toe and crest at 12, 44 and 116 samples from centre on each side.
-   Keep banks ordered horizontally, cliffs ordered vertically and
-   longitudinal offsets under 0.75 m. The first section is pinned to the old mesh.
-3. The base surface supplies contact triangles. The additional surface
-   relief (up to 30 cm) is visual. The prototype skips the submerged bed
-   and retains the legacy crest-to-horizon breakpoints. Near geometry
-   splits long edges once. Farther strips use 4 and 6 m longitudinal steps.
-4. For matched cameras run `CANYON_BEND_TEST=1 target/release/canyonrun --capture --1080p`
+1. Edit `art/bend.exr` as RGBA16F. The race adapter fixes its dimensions,
+   spacing and origin to match the course. Use `art/terrain/redrock.json`
+   for its material palette. Flight collisions use the full base surface.
+   Additional material relief is visual.
+2. Run `python art/bend.py --heat` with NumPy, OpenEXR and Pillow to check
+   this bend and save stretch.png. Only use `--seed` to deliberately
+   replace this EXR from the old PNG. Keep water, toe and crest at 12,
+   44 and 116 samples from centre on each side. Keep banks ordered
+   horizontally, cliffs ordered vertically and longitudinal offsets
+   under 0.75 m. These constraints belong to Redrock's contact queries.
+3. For matched cameras run `CANYON_BEND_TEST=1 target/release/canyonrun --capture --1080p`
    with and without `CANYON_BEND=1`. This saves four single views and one
    split view under captures/ and measures 60 warm four-view frames with
    GL_TIME_ELAPSED. Time excludes swaps and first-time terrain generation.

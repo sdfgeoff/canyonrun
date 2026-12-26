@@ -45,38 +45,7 @@ vec3 relief(vec3 p, vec3 n, vec3 v, out float cavity) {
   return p - ray * depth;
 }
 
-// The pilot bend stores one ID per texel. Interpolate its decoded weights,
-// never the IDs. One shared pair of world-space projections for all surfaces.
-void bendMaterial() {
-  vec3 p = C;
-  // Near an undercut, interpolated normals can point along the actual
-  // triangle. Bias the projection toward the derivative normal there.
-  vec3 face = normalize(cross(dFdx(p),dFdy(p)));
-  float align = dot(n,face);
-  vec3 axis = normalize(mix(face*sign(align),n,smoothstep(.36,.84,abs(align))));
-  vec3 rockColor = stone(p,axis);
-  vec3 grain = stone(p*2.41+15.,axis);
-  float h = dot(rockColor,vec3(.4,.5,.1)) + .25*grain.r;
-  vec3 dx=dFdx(p), dy=dFdy(p);
-  vec3 a=cross(dy,n), b=cross(n,dx);
-  float det=dot(dx,a);
-  vec4 w=vec4(max(0.,1.-dot(Q,vec3(1.))),Q);
-  w*=w;
-  w/=max(dot(w,vec4(1.)),.001);
-  float amount=dot(w,vec4(.16,.045,.09,.21));
-  n=normalize(n-sign(det)*amount*(dFdx(h)*a+dFdy(h)*b)/max(abs(det),.00001));
-  float layers = noise(vec2(strata(p).y*7.6,0.));
-  vec3 iron=rockColor*(.64+grain.r)*mix(vec3(.42,.29,.24),vec3(.97,.84,.72),layers);
-  float grit = noise(p.xz*9.);
-  vec3 sand=vec3(.50,.30,.145)*(.38+.58*grain.r+.19*h+.38*grit);
-  vec3 worn=mix(iron,vec3(.56,.32,.18)*(.34+h),.46);
-  vec3 rubble=rockColor*vec3(.58,.46,.39)*(.21+grain.r*1.5);
-  base=(w.x*iron+w.y*sand+w.z*worn+w.w*rubble)*(.49+.51*smoothstep(0.,2.,p.y));
-  rough=dot(w,vec4(.81,.94,.64,.87));
-}
-
 void terrainMaterial() {
-  if(M.x < -.255 && M.x > -.275) { bendMaterial(); return; }
   if (M.x < -.4) {
     vec4 foliage = texture(leaves, Q.xy, -.5);
     if (foliage.a < .39 + .62 * smoothstep(202., 282., length(eye - P)))

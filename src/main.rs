@@ -4,6 +4,7 @@ mod cage;
 mod caldera;
 mod effects;
 mod erosion;
+mod field;
 mod flyby;
 mod foliage;
 mod game;
@@ -170,7 +171,7 @@ impl Pads {
 fn nz(n: u32) -> NonZeroU32 {
     NonZeroU32::new(n.max(1)).unwrap()
 }
-fn capture(g: &mut Gfx, w: i32, h: i32) {
+fn capture(g: &mut Gfx, w: i32, h: i32, camera: Option<field::Camera>) {
     std::fs::create_dir_all("captures").unwrap();
     let mut game = Game::new();
     game.clock = 0.3;
@@ -202,6 +203,11 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         enc.set_color(png::ColorType::Rgba);
         enc.write_header().unwrap().write_image_data(&img).unwrap();
     };
+    if let Some(c) = camera {
+        c.draw(g, w, h);
+        save(g, "terrain");
+        return;
+    }
     if std::env::var_os("CANYON_BEND_TEST").is_some() {
         use glam::*;
         for (name, s, x, y) in [
@@ -555,14 +561,37 @@ fn main() {
             d.get_proc_address(&std::ffi::CString::new(s).unwrap())
         }))
     };
+    let mut args = std::env::args().skip(1);
+    let mut camera = None;
+    if args.any(|a| a == "--terrain") {
+        let path = args.next().unwrap_or_default();
+        let field = unsafe { field::Terrain::load(&g.gl, std::path::Path::new(&path), None) }
+            .unwrap_or_else(|e| {
+                eprintln!("Cannot load terrain {path}: {e}");
+                std::process::exit(2)
+            });
+        camera = Some(field.camera);
+        g.field = Some(field);
+    } else if vector::bend::active(vector::bend::START as i32) {
+        g.field = Some(
+            unsafe {
+                field::Terrain::load(
+                    &g.gl,
+                    std::path::Path::new(vector::bend::FILE),
+                    Some(vector::bend::MAP.clone()),
+                )
+            }
+            .expect("Redrock terrain"),
+        );
+    }
     if flight {
         return flyby::record(&mut g, sz.width as i32, sz.height as i32);
     }
     if test {
-        return capture(&mut g, sz.width as i32, sz.height as i32);
+        return capture(&mut g, sz.width as i32, sz.height as i32, camera);
     }
     let mut game = Game::new();
-    let audio = if smoke {
+    let audio = if smoke || camera.is_some() {
         None
     } else {
         audio::Audio::open()
@@ -634,6 +663,12 @@ fn main() {
                                 } else {
                                     Some(Fullscreen::Borderless(None))
                                 })
+                            } else if let Some(c) = camera.as_mut() {
+                                match key {
+                                    Escape => el.exit(),
+                                    KeyR => *c = g.field.as_ref().unwrap().camera,
+                                    _ => {}
+                                }
                             } else {
                                 menu_key(key, &mut game)
                             }
@@ -648,6 +683,17 @@ fn main() {
                 let now = Instant::now();
                 let dt = (now - last).as_secs_f32();
                 last = now;
+                if let Some(c) = camera.as_mut() {
+                    let s = win.inner_size();
+                    if s.width > 4 && s.height > 4 {
+                        if !held.is_empty() {
+                            c.fly(&held, dt.min(0.1));
+                        }
+                        c.draw(&mut g, s.width as i32, s.height as i32);
+                        surf.swap_buffers(&ctx).unwrap();
+                    }
+                    return;
+                }
                 let mut inputs = pads.inputs(&mut game, &held);
                 if smoke {
                     if frames == 5 {

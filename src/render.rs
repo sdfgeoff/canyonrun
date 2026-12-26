@@ -7,6 +7,8 @@ pub struct Gfx {
     post: crate::post::Post,
     pub(crate) distant: [[bool; 4]; 4],
     pub(crate) frames: [Airframe; 4],
+    pub field: Option<crate::field::Terrain>,
+    pub show_field: bool,
     pub cache: crate::terrain_cache::Cache,
     pub effects: crate::effects::Effects,
     pub gl: Context,
@@ -57,6 +59,7 @@ impl Gfx {
                 include_str!("shaders/common.glsl"),
                 include_str!("shaders/sky.glsl"),
                 include_str!("shaders/terrain.glsl"),
+                include_str!("shaders/field.glsl"),
                 include_str!("shaders/vehicles.glsl"),
                 include_str!("shaders/water.glsl"),
                 include_str!("shaders/lighting.glsl"),
@@ -141,6 +144,8 @@ impl Gfx {
         Self {
             distant: [[false; 4]; 4],
             frames,
+            field: None,
+            show_field: false,
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
             effects,
@@ -174,6 +179,7 @@ impl Gfx {
         self.rect = rect;
         self.light.biome = 0;
         self.cache.clear_view();
+        self.show_field = false;
         for frame in &mut self.frames {
             frame.instances.clear();
         }
@@ -209,7 +215,12 @@ impl Gfx {
     }
     pub fn world(&mut self, eye: Vec3, look: Vec3, fog: Vec3, time: f32, fov: f32) -> Mat4 {
         let [x, y, w, h] = self.rect;
-        let v = Mat4::look_at_rh(eye, look, Vec3::Y);
+        let up = if (look - eye).normalize().y.abs() > 0.999999 {
+            Vec3::NEG_Z
+        } else {
+            Vec3::Y
+        };
+        let v = Mat4::look_at_rh(eye, look, up);
         let p = Mat4::perspective_rh_gl(fov, w as f32 / h as f32, 0.2, 1500.);
         let mut bins = [0u32; 480];
         let mut lights = vec![];
@@ -262,7 +273,13 @@ impl Gfx {
             let solids = (self.mesh.len() / 14) as i32;
             self.mesh.append(&mut self.translucent);
             let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
+            let terrain = self.field.as_mut().filter(|_| self.show_field);
+            let terrain = terrain.map(|t| {
+                t.prepare(g, eye, 1500.);
+                &*t
+            });
             let batch = crate::lighting::Batch {
+                terrain,
                 frames: &self.frames,
                 vao: self.vao,
                 cache: &self.cache,

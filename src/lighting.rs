@@ -243,6 +243,7 @@ impl Lighting {
 
 // Alpha-blended water sheets and mist must also appear in the river reflection.
 pub struct Batch<'a> {
+    pub terrain: Option<&'a crate::field::Terrain>,
     pub frames: &'a [crate::render::Airframe; 4],
     pub vao: VertexArray,
     pub cache: &'a crate::terrain_cache::Cache,
@@ -272,6 +273,12 @@ impl Batch<'_> {
             // Restore the unit used by the reflection target before returning.
             g.active_texture(if shadow { TEXTURE6 } else { TEXTURE3 });
         };
+        // The array sampler must never alias a 2D sampler, even on a
+        // frame with no terrain draws.
+        g.uniform_1_i32(g.get_uniform_location(program, "fieldTiles").as_ref(), 12);
+        if let Some(t) = self.terrain {
+            t.draw(g, program);
+        }
         self.cache.draw(g, shadow);
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;

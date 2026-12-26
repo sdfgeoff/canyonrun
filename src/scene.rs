@@ -49,6 +49,7 @@ impl Gfx {
         self.terrain(k, s, false, true);
     }
     fn terrain(&mut self, k: usize, s: f32, reverse: bool, launched: bool) {
+        self.show_field = k == 0 && self.field.is_some();
         self.light.biome = k;
         self.light.station = s;
 

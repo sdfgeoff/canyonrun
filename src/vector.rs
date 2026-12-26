@@ -138,7 +138,7 @@ fn triangles(col: usize, step: usize, mut emit: impl FnMut([(usize, usize); 3]))
 }
 pub fn draw(g: &mut Gfx, i: i32, side: f32, lod: i32) {
     if bend::active(i * 12) {
-        return bend::draw(g, (i * 12) as usize, side, lod);
+        return bend::water(g, (i * 12) as usize, side);
     }
     let first = column(i * 2);
     let step = stride(lod);

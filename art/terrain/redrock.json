@@ -1,0 +1,12 @@
+{
+  "map": "../bend.exr",
+  "origin": [-1152,0,-384],
+  "spacing": 2,
+  "camera": {"eye":[0,84,-413],"target":[0,25,-601]},
+  "materials": [
+    {"color":"../../assets/sandstone.png","metres":24,"relief":0.42,"roughness":0.81,"tint":[0.55,0.41,0.37]},
+    {"color":"scree.png","metres":9,"relief":0.08,"roughness":0.94,"tint":[1.8,1.07,0.59]},
+    {"color":"../../assets/sandstone.png","metres":15,"relief":0.24,"roughness":0.64,"tint":[0.88,0.87,0.82]},
+    {"color":"basalt.png","metres":12,"relief":0.55,"roughness":0.87,"tint":[1.8,0.81,0.4]}
+  ]
+}
