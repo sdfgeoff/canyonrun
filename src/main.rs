@@ -202,6 +202,62 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         enc.set_color(png::ColorType::Rgba);
         enc.write_header().unwrap().write_image_data(&img).unwrap();
     };
+    if std::env::var_os("CANYON_BEND_TEST").is_some() {
+        use glam::*;
+        for (name, s, x, y) in [
+            ("low", 530., -10., 8.),
+            ("lip", 570., 20., 17.),
+            ("high", 460., 0., 44.),
+            ("beach", 606., -22., 5.),
+        ] {
+            let mut r = sim::Race::new(0, 1, [0; 4]);
+            r.time = 3.;
+            r.pilots.truncate(1);
+            let a = &mut r.pilots[0];
+            a.p = sim::point(0, s, x, y);
+            a.speed = sim::CRUISE;
+            a.velocity = vec3(sim::tangent(0, s), 0., -1.).normalize() * a.speed;
+            a.roll = -0.16;
+            g.begin([0, 0, w, h], scene::sky(0));
+            g.race(&r, 0);
+            g.flush();
+            save(g, name);
+        }
+        game.n = 4;
+        game.start();
+        game.race.time = 3.;
+        for (i, a) in game.race.pilots.iter_mut().enumerate() {
+            let s = 530. + i as f32 * 16.;
+            a.p = sim::point(0, s, (i as f32 - 1.5) * 10., 18. + 4. * i as f32);
+            a.speed = sim::CRUISE;
+            a.velocity = vec3(sim::tangent(0, s), 0., -1.).normalize() * a.speed;
+        }
+        for _ in 0..16 {
+            game.draw(g, w, h);
+        }
+        save(g, "four");
+        unsafe {
+            g.gl.finish();
+            let mut times = Vec::new();
+            let q = g.gl.create_query().unwrap();
+            for _ in 0..60 {
+                g.gl.begin_query(glow::TIME_ELAPSED, q);
+                game.draw(g, w, h);
+                g.gl.end_query(glow::TIME_ELAPSED);
+                times.push(g.gl.get_query_parameter_u32(q, glow::QUERY_RESULT) as f64 / 1e6);
+            }
+            g.gl.delete_query(q);
+            assert_eq!(g.gl.get_error(), glow::NO_ERROR);
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{} {w}x{h} four views median {:.2} ms p95 {:.2} ms",
+                g.gl.get_parameter_string(glow::RENDERER),
+                times[30],
+                times[56]
+            );
+        }
+        return;
+    }
     // Project the independent simulation structures over the actual game models.
     for i in 0..4 {
         let cage = asset::cage(i);
@@ -452,7 +508,7 @@ fn main() {
     let flight = std::env::args().any(|a| a == "--flyby");
     let test = std::env::args().any(|s| s == "--capture");
     let solo = smoke && std::env::args().any(|a| a == "--solo");
-    let size = if smoke && std::env::args().any(|a| a == "--1080p") {
+    let size = if (smoke || test) && std::env::args().any(|a| a == "--1080p") {
         (1920, 1080)
     } else {
         (1280, 720)

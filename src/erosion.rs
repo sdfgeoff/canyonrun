@@ -61,6 +61,9 @@ pub fn shade(mesh: &mut [f32]) {
 type Vertex = [f32; 14];
 fn midpoint(a: Vertex, b: Vertex, mountain: bool) -> Vertex {
     let mut v: Vertex = std::array::from_fn(|i| (a[i] + b[i]) * 0.5);
+    if matches!(v[9], -0.26 | -0.27) {
+        return v;
+    }
     let p = Vec3::from_slice(&v);
     let d = Vec3::from_slice(&a).distance(Vec3::from_slice(&b));
     let scale = if mountain { 5. } else { 1. };
@@ -79,26 +82,46 @@ fn midpoint(a: Vertex, b: Vertex, mountain: bool) -> Vertex {
 
 pub fn fracture(mesh: &mut Vec<f32>, horizon: usize, glacier: bool) {
     let mut out = Vec::with_capacity(mesh.len() * 2);
+    let mut bend = false;
     for (i, tri) in mesh.chunks_exact(42).enumerate() {
         // Leave the collision triangles of the banks and boulders intact.
-        if !matches!(tri[9], -0.1 | -0.13) {
+        if !matches!(tri[9], -0.1 | -0.13 | -0.26 | -0.27) {
             out.extend_from_slice(tri);
             continue;
         }
+        bend |= matches!(tri[9], -0.26 | -0.27);
         let mountain = i * 42 >= horizon;
         let t: &[Vertex] = bytemuck::cast_slice(tri);
         let p = [0, 1, 2].map(|j| Vec3::from_slice(&t[j]));
         if p[0] == p[2] || p[1] == p[2] || p[0] == p[1] {
             continue;
         }
-        let limit = if mountain {
+        let limit = if tri[9] == -0.26 {
+            3.8
+        } else if tri[9] == -0.27 {
+            8.
+        } else if mountain {
             58.
         } else if glacier && tri[9] == -0.13 {
             28.
         } else {
             6.
         };
-        let edges = [0, 1, 2].map(|j| p[j].distance_squared(p[(j + 1) % 3]) > limit * limit);
+        let edges = [0, 1, 2].map(|j| {
+            let (a, b) = (p[j], p[(j + 1) % 3]);
+            let mut threshold = limit;
+            if matches!(tri[9], -0.26 | -0.27) {
+                // Identical edge splits on a 96 m cache boundary at either LOD.
+                let block = ((-a.z / 96.).round()) * 96.;
+                if (a.z + block).abs() < 0.76 && (b.z + block).abs() < 0.76 {
+                    threshold = 3.8;
+                }
+                if a.y.min(b.y) > 81. {
+                    threshold = 32.;
+                }
+            }
+            a.distance_squared(b) > threshold * threshold
+        });
         let count = edges.iter().filter(|&&b| b).count();
         if count == 0 {
             out.extend_from_slice(tri);
@@ -128,6 +151,14 @@ pub fn fracture(mesh: &mut Vec<f32>, horizon: usize, glacier: bool) {
             emit([a, ab, ca]);
             emit([ab, bc, ca]);
             emit([ca, bc, c]);
+        }
+    }
+    if bend {
+        for v in out
+            .chunks_exact_mut(14)
+            .filter(|v| matches!(v[9], -0.26 | -0.27))
+        {
+            crate::vector::bend::displace(v);
         }
     }
     *mesh = out;

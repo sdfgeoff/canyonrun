@@ -342,6 +342,34 @@ after the camera pass.
    The race line, ceiling, pillars, bridge geometry and plants remain
    separate. The other courses still use the procedural terrain path.
 
+### Experimental Redrock bend
+
+Use `CANYON_BEND=1 cargo run --release --locked` to fly the prototype.
+The default still uses the original Redrock terrain. The 512 m test section
+runs from 384 to 896 m with a 4 m transition to the old strip at 900 m.
+
+1. Edit `art/bend.exr` as raw RGBA16F data. Disable colour conversion and
+   alpha premultiplication. Pixel (u,v) starts at (2(u−576), 0, −384−2v)
+   metres in game axes. Add RGB directly. Alpha is a categorical ID
+   (0 iron sandstone, 1 sand, 2 worn beds, 3 rubble). The shader interpolates
+   decoded weights, so arbitrary adjacent IDs work. The four looks share
+   the sandstone scan, with individual tint, roughness and relief strength.
+2. Run `python art/bend.py` with NumPy, OpenEXR and Pillow to pack the
+   half-float runtime data and a small height tile, then rebuild. Use
+   `--heat` to save stretch.png in the current directory. Only use
+   `--seed` to deliberately replace the EXR from the old PNG. Keep water,
+   toe and crest at 12, 44 and 116 samples from centre on each side.
+   Keep banks ordered horizontally, cliffs ordered vertically and
+   longitudinal offsets under 0.75 m. The first section is pinned to the old mesh.
+3. The base surface supplies contact triangles. The additional surface
+   relief (up to 30 cm) is visual. The prototype skips the submerged bed
+   and retains the legacy crest-to-horizon breakpoints. Near geometry
+   splits long edges once. Farther strips use 4 and 6 m longitudinal steps.
+4. For matched cameras run `CANYON_BEND_TEST=1 target/release/canyonrun --capture --1080p`
+   with and without `CANYON_BEND=1`. This saves four single views and one
+   split view under captures/ and measures 60 warm four-view frames with
+   GL_TIME_ELAPSED. Time excludes swaps and first-time terrain generation.
+
 ## Firing and audio
 
 Shots use integer ticks on a 48 kHz clock, with 400 ticks per physics step

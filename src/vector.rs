@@ -5,6 +5,8 @@ use crate::{ground::Shore, landscape, render::Gfx, scene::rgb, sim::*};
 use glam::*;
 use std::sync::LazyLock;
 
+#[path = "bend.rs"]
+pub(crate) mod bend;
 const ROWS: usize = 181;
 const COLS: usize = 9217;
 const START: f32 = -1536.;
@@ -76,6 +78,9 @@ fn quad(side: f32, i: usize, j: usize, step: usize) -> [Vec4; 4] {
 }
 // Reuse the exact near shoreline triangles in the collision strip cache.
 pub fn bank_collision(shore: &mut (impl Shore + ?Sized), j: i32) {
+    if bend::active(j * 6) {
+        return bend::bank(shore, (j * 6) as usize);
+    }
     let first = column(j);
     for i in first..first + 4 {
         for side in [-1., 1.] {
@@ -132,6 +137,9 @@ fn triangles(col: usize, step: usize, mut emit: impl FnMut([(usize, usize); 3]))
     }
 }
 pub fn draw(g: &mut Gfx, i: i32, side: f32, lod: i32) {
+    if bend::active(i * 12) {
+        return bend::draw(g, (i * 12) as usize, side, lod);
+    }
     let first = column(i * 2);
     let step = stride(lod);
     let stone = landscape::stone(0);
@@ -160,6 +168,12 @@ pub fn draw(g: &mut Gfx, i: i32, side: f32, lod: i32) {
 // At most two candidate cells along the course (each vertex moves < half
 // a column). Intersect their triangles in the station/height projection.
 fn surface(s: f32, y: f32, side: f32) -> Option<(f32, Vec3)> {
+    if bend::active(s.floor() as i32) {
+        return bend::surface(s, y, side);
+    }
+    original_surface(s, y, side)
+}
+fn original_surface(s: f32, y: f32, side: f32) -> Option<(f32, Vec3)> {
     let col = ((s - START) / DX).round() as usize;
     let q = vec2(y, -s);
     for i in col.saturating_sub(1)..=(col.min(COLS - 2)) {
@@ -216,7 +230,7 @@ mod tests {
                     let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
                     for (u, v) in [(b, c), (c, d)] {
                         let p = (a + u + v) / 3.;
-                        let (x, n) = surface(-p.z, p.y, side).unwrap();
+                        let (x, n) = original_surface(-p.z, p.y, side).unwrap();
                         assert!((x - p.x).abs() < 0.003, "{side} {i} {j} {p} {x}");
                         assert!(n.x * side < 0.);
                     }
@@ -257,15 +271,22 @@ mod tests {
     }
     #[test]
     fn embedded_boulder_blocks_only_below_its_surface() {
-        for i in column(80)..column(128) {
-            for j in 1..TOE {
-                let [a, b, c, _] = quad(1., i, j, 1);
-                let p = (a + b + c).truncate() / 3.;
-                if p.y > 3. {
-                    assert!(crate::ground::hit(0, p - Vec3::Y * 0.05, 0.).is_some());
-                    assert!(crate::ground::hit(0, p + Vec3::Y * 0.05, 0.).is_none());
-                    return;
-                }
+        // Use the actual active bank mesh for the contact point.
+        let mut points = Vec::new();
+        struct Probe<'a>(&'a mut Vec<Vec3>);
+        impl Shore for Probe<'_> {
+            fn ground_face(&mut self, [a, b, c, _]: [Vec3; 4], _: Vec3, _: f32, _: f32) {
+                self.0.push((a + b + c) / 3.);
+            }
+        }
+        for i in 80..128 {
+            bank_collision(&mut Probe(&mut points), i);
+        }
+        for p in points {
+            if p.y > 3. {
+                assert!(crate::ground::hit(0, p - Vec3::Y * 0.05, 0.).is_some());
+                assert!(crate::ground::hit(0, p + Vec3::Y * 0.05, 0.).is_none());
+                return;
             }
         }
         panic!("missing raised bank rock on bend");

@@ -58,7 +58,13 @@ impl Gfx {
         let origin = (s / 96.).floor() as i32;
         for ahead in -1..=12 {
             let group = origin + if reverse { -ahead } else { ahead };
-            let lod = if ahead <= 3 {
+            let lod = if k == 0 && crate::vector::bend::active(group * 96) && ahead >= 2 {
+                if ahead <= 3 {
+                    40
+                } else {
+                    60
+                }
+            } else if ahead <= 3 {
                 0
             } else if ahead <= 5 {
                 40
