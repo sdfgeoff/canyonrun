@@ -41,9 +41,9 @@ impl Gfx {
     }
 
     pub fn canyon(&mut self, k: usize, s: f32) {
-        self.terrain(k, s, false);
+        self.terrain(k, s, false, true);
     }
-    fn terrain(&mut self, k: usize, s: f32, reverse: bool) {
+    fn terrain(&mut self, k: usize, s: f32, reverse: bool, launched: bool) {
         self.light.biome = k;
         self.light.station = s;
 
@@ -74,6 +74,14 @@ impl Gfx {
             let span = width(k, station) + 0.8;
             let height = (rim(k, station) + 2.) / 44.;
             let base = point(k, station, 0., 0.);
+            if station != LENGTH[k] {
+                self.stamp(
+                    if launched { &art::GO } else { &art::HOLD },
+                    base,
+                    Mat3::from_diagonal(vec3(span / 50., height, 1.)),
+                    1.,
+                );
+            }
             // Keep both supports outside the flyable volume.
             for side in [-span, span] {
                 self.stamp(
@@ -217,7 +225,7 @@ impl Gfx {
         let a = &r.pilots[id];
         let s = -a.p.z;
         let k = r.k;
-        self.terrain(k, s, a.velocity.z > 0.);
+        self.terrain(k, s, a.velocity.z > 0., r.time >= 0.);
         let forward = a.wreck.map_or_else(
             || vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z),
             |w| w.camera,

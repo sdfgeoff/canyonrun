@@ -277,6 +277,10 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
     snap(&game, g, "ship");
     game.action(0, Action::Ok);
     snap(&game, g, "start");
+    let countdown = game.race.time;
+    game.race.time = 0.;
+    snap(&game, g, "launch");
+    game.race.time = countdown;
     let mut finish = Game::new();
     finish.start();
     finish.race.time = 5.;
@@ -512,7 +516,12 @@ fn main() {
                 game.update(if smoke { 1. / 60. } else { dt }, inputs);
                 if game.page == Page::Fly {
                     if let Some(audio) = &audio {
-                        audio.submit(&game.race, now, game.acc);
+                        audio.submit(&game.race, game.n, now, game.acc);
+                    }
+                }
+                if game.page != Page::Fly {
+                    if let Some(audio) = &audio {
+                        audio.idle()
                     }
                 }
                 let s = win.inner_size();

@@ -11,11 +11,13 @@ use std::{
 #[derive(Clone, Copy)]
 enum Cue {
     Gun,
+    Motor(f32, f32),
     Explosion(Blast),
 }
 impl Cue {
     fn settings(self) -> (usize, f64, f32) {
         match self {
+            Self::Motor(..) => unreachable!(),
             Self::Gun => (0, 1., 1.),
             Self::Explosion(Blast::Missile) => (1, 0.96, 1.15),
             Self::Explosion(Blast::Aircraft) => (1, 0.88, 1.4),
@@ -52,7 +54,28 @@ impl Audio {
         })
     }
 
-    pub fn submit(&self, r: &Race, now: Instant, remainder: f32) {
+    pub fn idle(&self) {
+        let _ = self.tx.try_send((Instant::now(), Cue::Motor(0., 0.)));
+    }
+    pub fn submit(&self, r: &Race, players: usize, now: Instant, remainder: f32) {
+        // The speakers are shared. Average local thrust, leaving headroom for the guns.
+        let mut throttle = 0.;
+        let mut boost = 0.;
+        for pilot in r
+            .pilots
+            .iter()
+            .take(players)
+            .filter(|p| p.wreck.is_none() && p.end == 0.)
+        {
+            throttle += 0.36 + 0.64 * (pilot.speed / 686.).clamp(0., 1.);
+            if pilot.burn {
+                boost += 1.;
+            }
+        }
+        let _ = self.tx.try_send((
+            now,
+            Cue::Motor(throttle / players as f32, boost / players as f32),
+        ));
         // A short scheduling buffer preserves the attack across typical render jitter.
         let end = now + Duration::from_millis(35) - Duration::from_secs_f32(remainder);
         for &born in &r.gun_events {
@@ -101,6 +124,46 @@ fn samples() -> [Vec<f32>; 3] {
         decode(include_bytes!("../art/audio/wreck.wav"), 1990, 110000),
     ]
 }
+struct Motor {
+    loops: [Vec<f32>; 2],
+    target: [f32; 2],
+    level: [f32; 2],
+    phase: [f64; 2],
+}
+impl Motor {
+    fn new() -> Self {
+        let pcm = |wav: &[u8]| {
+            wav[44..]
+                .chunks_exact(2)
+                .map(|p| i16::from_le_bytes([p[0], p[1]]) as f32 / 32768.)
+                .collect()
+        };
+        Self {
+            loops: [
+                pcm(include_bytes!("../art/audio/engine.wav")),
+                pcm(include_bytes!("../art/audio/burner.wav")),
+            ],
+            target: [0.; 2],
+            level: [0.; 2],
+            phase: [0.; 2],
+        }
+    }
+    fn sample(&mut self, step: f64) -> f32 {
+        let mut sum = 0.;
+        for i in 0..2 {
+            self.level[i] += (self.target[i] - self.level[i]) * (step as f32 / 3200.).min(1.);
+            let wave = &self.loops[i];
+            let k = self.phase[i] as usize;
+            let a = wave[k];
+            let b = wave[(k + 1) % wave.len()];
+            sum += self.level[i] * (a + (b - a) * self.phase[i].fract() as f32) * [0.8, 0.45][i];
+            self.phase[i] = (self.phase[i]
+                + step * ([0.59, 0.91][i] + [0.66, 0.13][i] * self.level[0] as f64))
+                % wave.len() as f64;
+        }
+        sum
+    }
+}
 fn output<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     cfg: cpal::StreamConfig,
@@ -110,6 +173,7 @@ fn output<T: SizedSample + FromSample<f32>>(
     let channels = cfg.channels as usize;
     let step = CLOCK as f64 / cfg.sample_rate as f64;
     let mut voices = Vec::with_capacity(96);
+    let mut motor = Motor::new();
     let mut cursor = None;
     device.build_output_stream(
         cfg,
@@ -123,6 +187,10 @@ fn output<T: SizedSample + FromSample<f32>>(
                     + Duration::from_secs_f64((data.len() / channels) as f64 * step / CLOCK as f64),
             );
             for (due, cue) in rx.try_iter() {
+                if let Cue::Motor(speed, burn) = cue {
+                    motor.target = [speed, burn];
+                    continue;
+                }
                 if voices.len() < 96 {
                     voices.push(Voice {
                         pos: offset(start, due),
@@ -130,7 +198,7 @@ fn output<T: SizedSample + FromSample<f32>>(
                     })
                 }
             }
-            mix(data, channels, step, &samples, &mut voices);
+            mix(data, channels, step, &samples, &mut voices, &mut motor);
         },
         |e| eprintln!("Audio stream: {e}"),
         None,
@@ -143,9 +211,10 @@ fn mix<T: SizedSample + FromSample<f32>>(
     step: f64,
     samples: &[Vec<f32>; 3],
     voices: &mut Vec<Voice>,
+    motor: &mut Motor,
 ) {
     for frame in data.chunks_exact_mut(channels) {
-        let mut sum = 0.;
+        let mut sum = motor.sample(step);
         voices.retain_mut(|voice| {
             let (idx, rate, gain) = voice.cue.settings();
             let sample = &samples[idx];
@@ -180,6 +249,7 @@ fn late_and_queued_shots() {
         Cue::Explosion(Blast::Missile),
         Cue::Explosion(Blast::Wreck(0, glam::Quat::IDENTITY)),
     ] {
+        let mut silent = Motor::new();
         let voice = |pos| Voice { pos, cue };
         mix(
             &mut full,
@@ -187,6 +257,7 @@ fn late_and_queued_shots() {
             1.,
             &samples,
             &mut vec![voice(0.), voice(offset(t, next))],
+            &mut silent,
         );
         mix(
             &mut late,
@@ -194,6 +265,7 @@ fn late_and_queued_shots() {
             1.,
             &samples,
             &mut vec![voice(offset(next, t)), voice(0.)],
+            &mut silent,
         );
         assert_eq!(full[960..], late);
         assert!(late.iter().any(|x| x.abs() > 0.001));
