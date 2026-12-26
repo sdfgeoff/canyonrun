@@ -20,7 +20,13 @@ pub enum Action {
     Back,
 }
 use Action::*;
+#[derive(Clone, Copy)]
+struct Aerial {
+    target: usize,
+    since: f32,
+}
 pub struct Game {
+    aerial: [Option<Aerial>; 4],
     pub page: Page,
     pub n: usize,
     pub k: usize,
@@ -62,6 +68,7 @@ fn cycle(i: usize, a: Action, n: usize) -> usize {
 impl Game {
     pub fn new() -> Self {
         Self {
+            aerial: [None; 4],
             page: Home,
             n: 1,
             k: 0,
@@ -76,6 +83,7 @@ impl Game {
     }
     pub fn start(&mut self) {
         self.race = Race::new(self.k, self.n, self.ships);
+        self.aerial = [None; 4];
         self.race.approach(-3.);
         self.acc = 0.;
         self.page = Fly;
@@ -169,6 +177,36 @@ impl Game {
             },
         }
     }
+    fn direct_cameras(&mut self) {
+        let r = &self.race;
+        for (i, shot) in self.aerial[..self.n].iter_mut().enumerate() {
+            let end = r.pilots[i].end;
+            if end == 0. || r.time - end < FLYAWAY {
+                continue;
+            }
+            // Hold through overtakes. Cut early if our subject crosses the line.
+            if shot.is_some_and(|s| r.pilots[s.target].end == 0. && r.time - s.since < 4.) {
+                continue;
+            }
+            let running = |&j: &usize| r.pilots[j].end == 0.;
+            let next = (0..r.pilots.len()).filter(running).min_by_key(|&j| {
+                if let Some(s) = shot {
+                    (j + r.pilots.len() - s.target - 1) % r.pilots.len()
+                } else {
+                    r.rank(j)
+                }
+            });
+            // With nobody left on course, follow the last departure.
+            let target =
+                next.unwrap_or_else(|| (0..r.pilots.len()).max_by_key(|&j| r.rank(j)).unwrap());
+            if shot.is_none_or(|s| s.target != target) {
+                *shot = Some(Aerial {
+                    target,
+                    since: r.time,
+                });
+            }
+        }
+    }
     pub fn update(&mut self, dt: f32, inputs: [Input; 4]) {
         self.clock += dt;
         if self.page == Fly {
@@ -181,6 +219,7 @@ impl Game {
             }
             while self.acc >= DT {
                 self.race.step(inputs);
+                self.direct_cameras();
                 self.acc -= DT;
                 if self.race.done() {
                     self.choice = 0;
@@ -257,19 +296,12 @@ impl Game {
                     }
                 } else {
                     let r = &self.race;
-                    let mut view = i;
-                    if r.pilots[i].end > 0. && r.time - r.pilots[i].end >= FLYAWAY {
-                        if let Some(j) = (0..r.humans)
-                            .filter(|&j| {
-                                r.pilots[j].end == 0. || r.time - r.pilots[j].end < FLYAWAY
-                            })
-                            .min_by_key(|&j| (r.pilots[j].end > 0., r.rank(j)))
-                        {
-                            view = j;
-                        }
+                    if let Some(shot) = self.aerial[i] {
+                        g.race_view(r, i, shot.target, Some(r.time - shot.since));
+                    } else {
+                        let camera = g.race(r, i);
+                        g.flight_hud(r, i, camera);
                     }
-                    let camera = g.race(r, view);
-                    g.flight_hud(r, i, camera);
                 }
                 g.panel(0., 0., sw, 2., INK);
                 g.panel(0., 0., 2., sh, INK);
@@ -466,6 +498,42 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn aerial_handoffs() {
+        for n in 1..=4 {
+            let mut g = Game::new();
+            g.n = n;
+            g.start();
+            g.race.time = 30.;
+            g.race.pilots[0].end = 30.;
+            g.race.time += FLYAWAY - DT;
+            g.direct_cameras();
+            assert!(g.aerial[0].is_none());
+            g.race.time += DT;
+            g.direct_cameras();
+            let first = g.aerial[0].unwrap().target;
+            assert_ne!(first, 0);
+            assert!(g.aerial[1..].iter().all(Option::is_none));
+            assert!(!g.race.done());
+            if g.race.pilots.len() > 2 {
+                g.race.time += 4.;
+                g.direct_cameras();
+                let second = g.aerial[0].unwrap().target;
+                assert_ne!(first, second);
+                g.race.pilots[second].end = g.race.time;
+                g.direct_cameras();
+                assert_ne!(g.aerial[0].unwrap().target, second);
+            }
+            for a in &mut g.race.pilots[1..] {
+                a.end = g.race.time;
+            }
+            assert_eq!(g.race.done(), n == 1);
+            g.race.time += FLYAWAY;
+            assert!(g.race.done());
+            g.start();
+            assert!(g.aerial.iter().all(Option::is_none));
+        }
+    }
     #[test]
     fn menu_to_race() {
         for n in 1..=4 {

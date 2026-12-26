@@ -510,9 +510,10 @@ impl Race {
         }
     }
     pub fn done(&self) -> bool {
-        self.pilots[..self.humans]
+        self.pilots
             .iter()
-            .all(|a| a.end > 0. && self.time - a.end >= FLYAWAY)
+            .enumerate()
+            .all(|(i, a)| a.end > 0. && (i >= self.humans || self.time - a.end >= FLYAWAY))
     }
     pub fn begin_frame(&mut self) {
         self.frame_start = self.tick;

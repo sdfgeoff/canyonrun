@@ -257,6 +257,9 @@ impl Gfx {
         self.world(eye, mid + Vec3::Z * 0.55, sky(0), 0., 0.66);
     }
     pub fn race(&mut self, r: &Race, id: usize) -> Mat4 {
+        self.race_view(r, id, id, None)
+    }
+    pub fn race_view(&mut self, r: &Race, viewport: usize, id: usize, aerial: Option<f32>) -> Mat4 {
         let a = &r.pilots[id];
         let s = -a.p.z;
         let k = r.k;
@@ -302,6 +305,15 @@ impl Gfx {
             eye = eye.lerp(target, u * u * (3. - 2. * u));
             look = look.lerp(a.p, u);
         }
+        if let Some(t) = aerial {
+            // World-stable heading keeps the ground steady during rolls and impacts.
+            let side = if viewport.is_multiple_of(2) { 1. } else { -1. };
+            let angle = side * (0.55 * (0.49 * t - 0.9).sin());
+            let heading = vec3(angle.sin(), 0., -angle.cos());
+            let height = 59. + 8. * (0.72 * t).cos() + (1. - aspect).max(0.) * 35.;
+            eye = a.p + Vec3::Y * height - heading * 18.;
+            look = a.p + heading * 9.;
+        }
         self.terrain(k, -eye.z, a.velocity.z > 0., r.time >= 0.);
         for b in &r.bursts {
             let age = b.age(r.tick);
@@ -329,7 +341,9 @@ impl Gfx {
                 ));
             }
         }
-        let fov: f32 = if a.end > 0. {
+        let fov: f32 = if aerial.is_some() {
+            0.85
+        } else if a.end > 0. {
             1.1 - 0.32 * ((r.time - a.end) / FLYAWAY).clamp(0., 1.)
         } else if a.burn {
             1.25
@@ -372,7 +386,7 @@ impl Gfx {
                 let depth = (b.p - eye).dot(view).max(1.);
                 // Keep independent hysteresis for each camera and opponent.
                 let pixels = frame.span * focus / depth;
-                let low = &mut self.distant[id][i];
+                let low = &mut self.distant[viewport][i];
                 *low = pixels < if *low { 150. } else { 120. };
                 if *low {
                     frame.use_low();

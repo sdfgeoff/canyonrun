@@ -14,7 +14,7 @@ pub fn course() -> Option<usize> {
     })
 }
 
-fn setup(k: usize, n: usize) -> Game {
+pub fn setup(k: usize, n: usize) -> Game {
     let mut game = Game::new();
     game.n = n;
     game.k = k;
@@ -31,7 +31,7 @@ fn setup(k: usize, n: usize) -> Game {
     }
     game
 }
-fn advance(game: &mut Game) {
+pub fn advance(game: &mut Game) {
     let mut inputs = [Input::default(); 4];
     for (i, (a, b)) in game.race.pilots.iter().zip(&mut inputs).enumerate() {
         let phase = game.race.time * 1.38 + i as f32 * 2.4;

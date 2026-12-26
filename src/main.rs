@@ -336,6 +336,15 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
             snap(&finish, g, &format!("exit-{frame}"));
         }
     }
+    for n in [1, 2, 4] {
+        let mut game = flyby::setup(0, n);
+        game.race.time = 40.;
+        game.race.pilots[0].end = 39.;
+        for _ in 0..123 {
+            flyby::advance(&mut game);
+        }
+        snap(&game, g, &format!("aerial-{n}"));
+    }
     let mut pickups = Game::new();
     pickups.start();
     pickups.race.approach(0.);

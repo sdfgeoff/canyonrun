@@ -77,8 +77,10 @@ throughout the spin and countdown.
 Fly through the green cross for
 repairs or the amber cartridges to refill both weapons. First across the
 chequered banner wins. Crossing locks your time. Your aircraft climbs away for
-2.5 seconds, then your view follows another racer if anyone is still flying.
-Results appear after the last human pilot’s departure.
+2.5 seconds, then your viewport switches to a HUD-free overhead camera.
+It follows the leading unfinished racer and cycles through the remaining
+pilots every four seconds or when the subject finishes. Results wait for
+all racers (including solo AI) to cross and all human pilots to climb out.
 
 ## Development
 
