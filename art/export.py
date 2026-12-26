@@ -12,8 +12,7 @@ deps = bpy.context.evaluated_depsgraph_get()
 if source.stem == 'arrow' or fleet:
     # Order by retained inventory. The highest occupied station releases first.
     names = ["Gun exit", "Inner R", "Inner L", "Outer R", "Outer L"]
-    if fleet:
-        names.extend(["Exhaust R", "Tip R"])
+    names.extend(["Exhaust R", "Tip R"])
     mounts = []
     for name in names:
         x, y, z = bpy.data.objects[name].evaluated_get(deps).matrix_world.translation
@@ -96,8 +95,28 @@ def write_mesh(scene, out):
         ob.to_mesh_clear()
 
 
-for scene, path in outputs:
-    with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
-        with path.open('wb') as out:
-            write_mesh(scene, out)
-    print(scene.name, path.name, path.stat().st_size // 132, 'triangles')
+def write_cage():
+    obj = bpy.context.scene.objects['Physics']
+    mesh = obj.data
+    def values(domain, i, names):
+        for key in names:
+            a = mesh.attributes[key]
+            assert a.domain == domain
+            yield a.data[i].value
+    with dest.with_suffix('.cage').open('w') as out:
+        for v in mesh.vertices:
+            x,y,z = obj.matrix_world @ v.co
+            print('v', x,z,-y, *values('POINT', v.index, ['radius','mass','region']), file=out)
+        for edge in mesh.edges:
+            print('e', *edge.vertices, *values('EDGE', edge.index,
+                  ['stiffness','yield_strain','tear_strain']), file=out)
+
+
+if source.stem.endswith('_cage'):
+    write_cage()
+else:
+    for scene, path in outputs:
+        with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+            with path.open('wb') as out:
+                write_mesh(scene, out)
+        print(scene.name, path.name, path.stat().st_size // 132, 'triangles')

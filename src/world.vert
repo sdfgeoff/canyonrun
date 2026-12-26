@@ -54,7 +54,7 @@ void main() {
       M.y = 0.;
     }
     P = (airframe*vec4(P,1.)).xyz;
-    N = mat3(airframe)*N;
+    N = flight.z < 0. ? transpose(inverse(mat3(airframe)))*N : mat3(airframe)*N;
     if (M.x == 4.) {
       if (C.z < 0.) C.z = -C.z;
       else C.z *= flight.z > 1. ? -1.6 : max(flight.z,0.);

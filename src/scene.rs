@@ -282,7 +282,7 @@ impl Gfx {
             let q = b.rot();
             if let Some(w) = b.wreck {
                 self.damaged(b, w.missing);
-                let socket = if w.missing & (1 << 17) != 0 {
+                let socket = if w.missing & crate::cage::RIGHT_ENGINE != 0 {
                     vec3(0., 0., 1.8)
                 } else {
                     SOCKETS[b.ship][5]

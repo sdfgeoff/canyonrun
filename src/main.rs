@@ -1,4 +1,5 @@
 mod audio;
+mod cage;
 mod caldera;
 mod effects;
 mod erosion;
@@ -199,6 +200,43 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         enc.set_color(png::ColorType::Rgba);
         enc.write_header().unwrap().write_image_data(&img).unwrap();
     };
+    // Project the independent simulation structures over the actual game models.
+    for (i, cage) in cage::CAGES.iter().enumerate() {
+        use glam::*;
+        let bg = scene::rgb(0x152231);
+        let x = i as i32 % 2 * w / 2;
+        let y = (1 - i as i32 / 2) * h / 2;
+        g.begin([x, y, w / 2, h / 2], bg);
+        let center = vec3(0., 0., if i == 3 { -0.25 } else { -0.9 });
+        g.model(i, Vec3::ZERO, Quat::IDENTITY, 1.);
+        let vp = g.world(center + vec3(0., 26., 0.002), center, bg, 0., 0.386);
+        let size = g.size;
+        let project = |v| {
+            let p = vp.project_point3(v);
+            (vec2(p.x, -p.y) + Vec2::ONE) * size * 0.5
+        };
+        let ink = vec4(0.018, 0.04, 0.072, 1.);
+        for (a, b) in cage.links() {
+            let a = project(a);
+            let b = project(b);
+            let d = (b - a).normalize_or_zero().perp();
+            for (width, color) in [(3.8, ink), (1.65, vec4(0.13, 0.92, 1., 1.))] {
+                for v in shapes::PANEL.iter() {
+                    let p = a.lerp(b, v[0]) + d * (v[1] + 0.5) * width;
+                    g.hud
+                        .extend([p.x, p.y, -1., -1., color.x, color.y, color.z, color.w]);
+                }
+            }
+        }
+        for n in &cage.nodes {
+            let p = project(n.p);
+            g.panel(p.x - 5., p.y - 5., 10., 10., ink);
+            g.panel(p.x - 3., p.y - 3., 6., 6., vec4(1., 0.8, 0.18, 1.));
+        }
+        g.text(36., 39., 24., sim::SHIPS[i], Vec4::ONE);
+        g.flush();
+    }
+    save(g, "cages");
     // Repeatable chase-camera samples for landscape comparisons.
     if std::env::var_os("CANYON_VIEWS").is_some() {
         for k in 0..4 {

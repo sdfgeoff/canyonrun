@@ -33,16 +33,14 @@ struct Cloud {
 impl Effects {
     // Split the actual fighter into panels once at load time, retaining its
     // local paint coordinates. Each section spins about its own centroid.
-    pub(crate) fn fracture(model: &[f32]) -> Vec<Panel> {
-        let mut groups: [Vec<usize>; 20] = Default::default();
+    pub(crate) fn fracture(model: &[f32], ship: usize) -> Vec<Panel> {
+        let mut groups: [Vec<usize>; crate::cage::REGIONS] = Default::default();
         for (i, tri) in model.chunks_exact(33).enumerate() {
             let p = (Vec3::from_slice(tri)
                 + Vec3::from_slice(&tri[11..])
                 + Vec3::from_slice(&tri[22..]))
                 / 3.;
-            let x = ((p.x + 4.) / 1.6).clamp(0., 4.) as usize;
-            let z = ((p.z + 4.) / 2.).clamp(0., 3.) as usize;
-            groups[z * 5 + x].push(i * 33);
+            groups[crate::cage::CAGES[ship].region(p)].push(i * 33);
         }
         groups
             .into_iter()
@@ -164,7 +162,12 @@ impl Gfx {
             if panel.mask & missing != 0 {
                 continue;
             }
-            self.frames[a.ship].piece(part, Mat4::from_rotation_translation(q, a.p), -1.);
+            self.frames[a.ship].piece(
+                part,
+                Mat4::from_rotation_translation(q, a.p)
+                    * a.wreck.unwrap().shape[panel.mask.trailing_zeros() as usize],
+                -1.,
+            );
         }
     }
     fn breakup(&mut self, b: crate::wreck::Separation, age: f32, seed: i32) {
@@ -173,7 +176,9 @@ impl Gfx {
                 continue;
             }
             let k = seed + i as i32 * 91;
-            let offset = b.rot * panel.pivot;
+            let shape = b.shape[panel.mask.trailing_zeros() as usize];
+            let pivot = shape.transform_point3(panel.pivot);
+            let offset = b.rot * pivot;
             let v = b.velocity + b.omega.cross(offset);
             let outward = offset.normalize_or(Vec3::Y);
             let drift = (1. - (-2.8 * age).exp()) / 2.8;
@@ -202,7 +207,7 @@ impl Gfx {
             let heat = (1. - age * 1.6).max(0.) * rand(k + 8);
             self.frames[b.ship].piece(
                 i,
-                Mat4::from_rotation_translation(spin, pos - spin * panel.pivot),
+                Mat4::from_rotation_translation(spin, pos - spin * pivot) * shape,
                 heat,
             );
             if i % 3 == 0 && age < 1. {

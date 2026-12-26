@@ -117,7 +117,10 @@ impl Gfx {
         let mut effects = crate::effects::Effects::new(&gl);
         let frames = AIRFRAMES.map(|name| {
             let mesh = read_mesh(name);
-            let mut parts = crate::effects::Effects::fracture(&mesh);
+            let mut parts = crate::effects::Effects::fracture(
+                &mesh,
+                AIRFRAMES.iter().position(|&n| n == name).unwrap(),
+            );
             let mut frame = Airframe::new(&gl, &mesh, &parts, name);
             {
                 let low = read_mesh(&format!("{name}_far"));

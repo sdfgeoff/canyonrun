@@ -3,18 +3,7 @@ use glam::*;
 use std::collections::VecDeque;
 // Gun, inner R/L, outer R/L, starboard exhaust and starboard wingtip.
 pub const SOCKETS: [[Vec3; 7]; 4] = [
-    {
-        let a: [Vec3; 5] = include!("../assets/arrow.mounts.rs");
-        [
-            a[0],
-            a[1],
-            a[2],
-            a[3],
-            a[4],
-            vec3(0.56, 0., 3.25),
-            vec3(3.6, 0., 2.45),
-        ]
-    },
+    include!("../assets/arrow.mounts.rs"),
     include!("../assets/volt.mounts.rs"),
     include!("../assets/comet.mounts.rs"),
     include!("../assets/swift.mounts.rs"),
@@ -144,7 +133,8 @@ impl Pilot {
         }
         let mut w = Wreck::new(self);
         let contact = w.strike(&mut self.velocity, cause);
-        if self.p.y <= 1.2 || contact.y <= 0.33 {
+        let ground = self.p.y <= 1.2 || contact.y <= 0.33;
+        if ground {
             w.missing = 0;
         }
         self.wreck = Some(w);
@@ -153,7 +143,7 @@ impl Pilot {
         self.flash = 0.24;
         self.fire_time = ENGINE_FIRE;
         self.trail.clear();
-        if w.missing == 0 {
+        if ground {
             self.break_up(tick, bursts);
             return;
         }
@@ -206,9 +196,14 @@ impl Pilot {
         bursts.push(Burst {
             tick,
             kind: Blast::Wreck(self.ship, self.rot()),
-            parts: self
-                .wreck
-                .map(|w| w.parts(self.ship, self.p, self.velocity, !w.missing)),
+            parts: self.wreck.map(|w| {
+                w.parts(
+                    self.ship,
+                    self.p,
+                    self.velocity,
+                    crate::cage::ALL & !w.missing,
+                )
+            }),
             p: self.p,
             velocity: self.velocity * vec3(0.35, 0., 0.35),
         });
@@ -313,20 +308,6 @@ impl Shot {
     }
 }
 
-// Earliest contact in relative space, including movement by the other ship.
-fn contact(offset: Vec3, travel: Vec3) -> Option<f32> {
-    let c = offset.length_squared() - 3.7 * 3.7;
-    if c <= 0. {
-        return Some(0.);
-    }
-    let b = offset.dot(travel);
-    let disc = b * b - travel.length_squared() * c;
-    if b >= 0. || disc < 0. {
-        return None;
-    }
-    let t = c / (-b + disc.sqrt());
-    (t <= 1.).then_some(t)
-}
 fn terrain_hit(k: usize, p: Vec3, travel: Vec3) -> Option<f32> {
     let steps = (travel.length() / 1.5).ceil().max(1.) as i32;
     // Bracket the first crossing of the procedural canyon, then refine its depth.
@@ -696,7 +677,15 @@ impl Race {
                 .filter(|(i, a)| *i != b.owner && a.end == 0. && a.wreck.is_none())
                 .filter_map(|(i, a)| {
                     let start = a.p.lerp(old[i], dt / DT);
-                    contact(b.p - start, travel - (a.p - start)).map(|t| (t, i))
+                    let offset = b.p - start;
+                    let delta = travel - (a.p - start);
+                    let rot = a.rot().conjugate();
+                    let extra = if b.missile { 1.4 } else { 0.04 };
+                    let origin = rot * offset;
+                    let ray = rot * delta;
+                    crate::cage::CAGES[a.ship]
+                        .contact(origin, ray, extra)
+                        .map(|t| (t, i))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let ray = travel * hit.map_or(1., |h| h.0);
@@ -966,7 +955,7 @@ mod tests {
             }
             let last = r.bursts.last().unwrap().parts.unwrap();
             assert_eq!(first.mask & last.mask, 0);
-            assert_eq!((first.mask | last.mask) & 0xfffff, 0xfffff);
+            assert_eq!(first.mask | last.mask, crate::cage::ALL);
             w
         };
         let l = crash(vec3(-0.16, 0., -1.));
