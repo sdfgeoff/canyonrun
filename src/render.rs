@@ -113,8 +113,8 @@ impl Gfx {
             let mesh = read_mesh(name);
             let mut parts = crate::effects::Effects::fracture(&mesh);
             let mut frame = Airframe::new(&gl, &mesh, &parts, name);
-            if name == "arrow" {
-                let low = read_mesh("arrow_far");
+            {
+                let low = read_mesh(&format!("{name}_far"));
                 frame.far = Some(Box::new(Airframe::new(&gl, &low, &[], name)));
             }
             for part in &mut parts {
@@ -426,6 +426,8 @@ pub struct Airframe {
     glass: i32,
     panels: Vec<(i32, i32)>,
     hinges: Vec<(Vec3, Vec3)>,
+    arrow_detail: bool,
+    pub(crate) span: f32,
     far: Option<Box<Airframe>>,
     instances: Vec<(Mat4, Vec3, Option<usize>, bool)>,
 }
@@ -513,6 +515,8 @@ impl Airframe {
             glass: glass.len() as i32,
             panels,
             hinges,
+            arrow_detail: name == "arrow",
+            span: mesh.chunks_exact(11).map(|v| v[0].abs()).fold(0., f32::max) * 2.,
             far: None,
             instances: Vec::new(),
         }
@@ -540,7 +544,7 @@ impl Airframe {
         let matrix = u("airframe");
         let settings = u("flight");
         g.uniform_1_i32(active.as_ref(), 1);
-        g.uniform_1_i32(u("arrowDetail").as_ref(), self.far.is_some() as i32);
+        g.uniform_1_i32(u("arrowDetail").as_ref(), self.arrow_detail as i32);
         for (m, pose, part, low) in &self.instances {
             // Broken panels index the close mesh even in auxiliary passes.
             let geo = if (auxiliary || *low) && part.is_none() {
@@ -607,17 +611,20 @@ fn moving_surfaces_have_matching_hinges() {
                 axis.x > 0.
             });
         }
-        let mesh = std::fs::read(path.with_extension("mesh")).unwrap();
-        let mut found = vec![false; count];
-        for tri in mesh.chunks_exact(132) {
-            let tag = scalar(&tri[40..44]);
-            if tag >= 11. {
-                assert_eq!(tag, scalar(&tri[84..88]));
-                assert_eq!(tag, scalar(&tri[128..132]));
-                found[tag as usize - 11] = true;
+        for file in [format!("{name}.mesh"), format!("{name}_far.mesh")] {
+            let mesh = std::fs::read(path.with_file_name(&file)).unwrap();
+            assert_eq!(mesh.len() % 132, 0);
+            let mut found = vec![false; count];
+            for tri in mesh.chunks_exact(132) {
+                let tag = scalar(&tri[40..44]);
+                if tag >= 11. {
+                    assert_eq!(tag, scalar(&tri[84..88]));
+                    assert_eq!(tag, scalar(&tri[128..132]));
+                    found[tag as usize - 11] = true;
+                }
             }
+            assert!(found.iter().all(|&b| b), "{file} missing control surface");
         }
-        assert!(found.iter().all(|&b| b), "{name} missing control surface");
     }
 }
 
@@ -646,5 +653,41 @@ fn arrow_wing_stencils_keep_the_master_projection() {
             }
         }
         assert!(sides.iter().all(|n| *n > 0), "{name} missing wing marking");
+    }
+}
+
+#[test]
+fn lod_pairs_preserve_extent_and_valid_normals() {
+    for name in AIRFRAMES {
+        let [near, far] = ["", "_far"].map(|suffix| {
+            let file = format!("{name}{suffix}.mesh");
+            let data = std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("assets")
+                    .join(&file),
+            )
+            .unwrap();
+            assert!(!data.is_empty() && data.len().is_multiple_of(132), "{file}");
+            let mut lo = Vec3::splat(f32::INFINITY);
+            let mut hi = -lo;
+            for vertex in data.chunks_exact(44) {
+                let v: [f32; 11] = std::array::from_fn(|i| {
+                    f32::from_le_bytes(vertex[4 * i..4 * i + 4].try_into().unwrap())
+                });
+                assert!(v.iter().all(|x| x.is_finite()), "{file}");
+                let p = Vec3::from_slice(&v);
+                let normal = Vec3::from_slice(&v[3..]);
+                assert!(normal.is_normalized(), "{file} invalid normal at {p}");
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+            (lo, hi, data.len())
+        });
+        assert!(far.2 < near.2, "{name} far mesh must be smaller");
+        // Catch missing wingtips, noses or tails while allowing simpler profiles.
+        assert!(
+            near.0.abs_diff_eq(far.0, 0.05) && near.1.abs_diff_eq(far.1, 0.05),
+            "{name} LOD bounds differ: {near:?} {far:?}"
+        );
     }
 }

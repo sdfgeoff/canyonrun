@@ -119,6 +119,12 @@ def check(scene):
 
 
 master, = [s for s in bpy.data.scenes if "Elevon L" in s.objects and "game_lod" not in s]
-for scene in bpy.data.scenes:
-    if "game_lod" in scene or scene == master:
-        check(scene)
+levels = [s for s in bpy.data.scenes if "game_lod" in s]
+if sorted(s["game_lod"] for s in levels) != [0, 1]:
+    raise ValueError("Expected one game scene per LOD (0 and 1)")
+check(master)
+for scene in levels:
+    for name in ("Gun exit", "Inner R", "Inner L", "Outer R", "Outer L", "Exhaust R", "Tip R"):
+        if scene.objects.get(name) != master.objects[name]:
+            raise ValueError(f"{scene.name} does not share {name} with master")
+    check(scene)

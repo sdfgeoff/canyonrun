@@ -164,6 +164,12 @@ when all humans finish.
 
 1. Toggle the LAYOUT collection in each master to see the space reserved
    for systems and access. These volumes stay hidden during export.
+   Work on the high resolution master first, then carry changes to both
+   editable LOD scenes. The exporter copies evaluated geometry from
+   `game_lod` 0 and 1 into `<ship>.mesh` and `<ship>_far.mesh`. It performs
+   no mesh reduction. The same 120/150 pixel thresholds apply to all jets,
+   using the full span of each close mesh. Your own aircraft stays at LOD 0
+   in the main view.
 2. Rotate each surface around its local X axis, except for Comet's
    rudders, which use local Z. Save at neutral. Export writes each pivot and unit axis in
    game coordinates to the corresponding `.hinges` file. Commit it with
@@ -171,8 +177,10 @@ when all humans finish.
    rudders, then root flaps where fitted. The vertex shader uses auxiliary
    values 11 through 16 to select these rotations. Rudders use differential
    input and Volt's root flaps follow pitch. These are visual responses.
-   Each airframe can pack its own base, ORM and normal PNGs in Blender.
-   Use the aircraft name followed by a space and the lowercase channel.
+   Match each moving object's origin and axis to its master and set
+   `hinge_name` to the original control name (e.g. `Elevon L`). Both LODs
+   share the packed PNGs named for the aircraft followed by ` game base`,
+   ` game orm` or ` game normal`, e.g. `Swift game base`.
 3. Keep the empties named `Gun exit`, `Inner R`, `Inner L`, `Outer R`,
    `Outer L`, `Exhaust R` and `Tip R` on the airframe. The exporter writes
    their positions to `.mounts.rs` using game axes. The last two points
@@ -181,7 +189,9 @@ when all humans finish.
    and checks all four stores against each other, the skin and the moving
    surfaces. It also casts a ray forward from the muzzle.
    Run the following from the repository root to check for intersections
-   at one-degree increments, including pairs of independently moving parts.
+   at one-degree increments on all three scenes, including pairs of
+   independently moving parts. This also checks pivots against the master
+   and rejects zero-area game triangles.
 
    ```sh
    for ship in volt comet swift; do
