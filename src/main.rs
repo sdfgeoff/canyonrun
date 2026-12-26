@@ -285,6 +285,26 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         game.draw(g, w, h);
         save(g, name);
     };
+    for (case, dx) in [("graze", 0.25), ("wall", 0.8)] {
+        let mut demo = Game::new();
+        demo.start();
+        demo.race.approach(0.);
+        demo.race.time = 1.;
+        let a = &mut demo.race.pilots[0];
+        a.p = glam::vec3(48., 35., 0.);
+        a.velocity = glam::vec3(dx, 0., -1.).normalize() * sim::CRUISE;
+        a.speed = sim::CRUISE;
+        let mut age = 0;
+        for _ in 0..140 {
+            demo.update(sim::DT, [Input::default(); 4]);
+            if demo.race.pilots[0].wreck.is_some() {
+                if [6, 14, 24, 40, 65].contains(&age) {
+                    snap(&demo, g, &format!("{case}-{age}"));
+                }
+                age += 1;
+            }
+        }
+    }
     for (name, missile) in [("gun", false), ("aircraft", true)] {
         let mut demo = Game::new();
         demo.n = 2;

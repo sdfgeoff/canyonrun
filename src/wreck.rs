@@ -13,6 +13,7 @@ pub struct Separation {
     pub center: Vec3,
     pub rot: Quat,
     pub velocity: Vec3,
+    pub surface: Option<Vec3>,
     pub omega: Vec3,
     pub released: Vec<bool>,
     pub damage: Arc<Damage>,
@@ -23,6 +24,7 @@ pub struct Wreck {
     pub damage: Arc<Damage>,
     pub origin: Vec3,
     pub impact: Option<u64>,
+    pub rebound: Vec3,
     pub rot: Quat,
     pub camera: Vec3,
     momentum: Vec3,
@@ -32,6 +34,27 @@ pub enum Cause {
     Wall(Vec3, Vec3),
     Missile(Vec3),
     Gun(Vec3),
+}
+
+pub fn normal(k: usize, p: Vec3, radius: f32) -> Vec3 {
+    let s = -p.z;
+
+    if p.y <= radius {
+        Vec3::Y
+    } else if p.y >= rim(k, s) - radius {
+        Vec3::NEG_Y
+    } else if let Some(n) = crate::vector::hit(k, p, radius) {
+        n
+    } else if let Some(n) = crate::ground::hit(k, p, radius) {
+        n
+    } else {
+        let d = p - pillar(k, (s / PILLAR_GAP).round() as i32);
+        if d.y > 32. + radius - 0.05 {
+            Vec3::Y
+        } else {
+            vec3(d.x, 0., d.z).normalize_or(Vec3::X)
+        }
+    }
 }
 
 // Interpolate moving probes, including the bank change during this tick.
@@ -65,24 +88,7 @@ pub fn sweep(k: usize, start: Vec3, q: Quat, a: &Pilot) -> Option<(f32, Cause)> 
             if hi < first {
                 first = hi;
                 let p = from.lerp(to, hi);
-                let s = -p.z;
-
-                let n = if p.y <= radius {
-                    Vec3::Y
-                } else if p.y >= rim(k, s) - radius {
-                    Vec3::NEG_Y
-                } else if let Some(n) = crate::vector::hit(k, p, radius) {
-                    n
-                } else if let Some(n) = crate::ground::hit(k, p, radius) {
-                    n
-                } else {
-                    let d = p - pillar(k, (s / PILLAR_GAP).round() as i32);
-                    if d.y > 32. + radius - 0.05 {
-                        Vec3::Y
-                    } else {
-                        vec3(d.x, 0., d.z).normalize_or(Vec3::X)
-                    }
-                };
+                let n = normal(k, p, radius);
                 result = Some((hi, Cause::Wall(p, n)));
             }
             break;
@@ -91,6 +97,13 @@ pub fn sweep(k: usize, start: Vec3, q: Quat, a: &Pilot) -> Option<(f32, Cause)> 
     result
 }
 
+// A wreck sheds speed along the wall and rebounds into the open canyon.
+pub fn rebound(v: Vec3, n: Vec3) -> Vec3 {
+    let inward = v.dot(n);
+    let slide = v - n * inward;
+    // Part of the tangential energy goes into deflecting debris off the surface.
+    slide * 0.36 + n * (inward.abs() * 0.42 + slide.length() * 0.18)
+}
 impl Wreck {
     fn inverse(&self, l: Vec3) -> Vec3 {
         self.rot * ((self.rot.conjugate() * l) / cage(self.ship).inertia)
@@ -122,6 +135,7 @@ impl Wreck {
             origin: a.p,
             ship: a.ship,
             impact: None,
+            rebound: Vec3::ZERO,
             rot,
             camera: v.with_y(0.).normalize_or(Vec3::NEG_Z),
             momentum: Vec3::ZERO,
@@ -156,37 +170,33 @@ impl Wreck {
         &self,
         center: Vec3,
         velocity: Vec3,
-        final_hit: bool,
+        surface: Option<Vec3>,
         immediate: bool,
     ) -> Separation {
         let cage = cage(self.ship);
-        let damage = if final_hit && !immediate {
-            // A subsequent ground impact acts on the leading surviving point.
-            let travel = self.rot.conjugate() * velocity;
-            let hit = cage
-                .nodes
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| self.damage.attached(*i))
-                .map(|(_, p)| *p)
-                .max_by(|a, b| a.dot(travel).total_cmp(&b.dot(travel)))
-                .unwrap();
-            Arc::new(cage.crush(
-                hit,
-                (-travel * 0.008).clamp_length_max(2.),
-                false,
-                Some(&self.damage),
-            ))
+        let damage = if let Some(n) = surface {
+            // On body contact, compress the leading half of the cage against
+            // the surface. Slide along the tangent while the far side carries on.
+            let incoming = self.rot.conjugate() * velocity;
+            let normal = self.rot.conjugate() * n;
+            let speed = (-incoming.dot(normal)).max(0.);
+            let slide = incoming - normal * incoming.dot(normal);
+            let load = (normal * (speed * 0.012) - slide * 0.004).clamp_length_max(2.4);
+            let crushed = cage.crush(-normal * 0.85, load, false, Some(&self.damage));
+            // The final explosion loads the remaining links from the impact side.
+            let shock = (incoming.length() * 0.006).min(1.28);
+            Arc::new(cage.crush(-normal * 0.85, normal * shock, true, Some(&crushed)))
         } else {
             self.damage.clone()
         };
         let released = (0..cage.nodes.len())
-            .map(|i| immediate || self.damage.attached(i) == final_hit)
+            .map(|i| immediate || self.damage.attached(i) == surface.is_some())
             .collect();
         Separation {
             ship: self.ship,
             center,
             velocity,
+            surface,
             rot: self.rot,
             omega: self.omega(),
             damage,

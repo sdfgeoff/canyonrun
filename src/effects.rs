@@ -163,8 +163,15 @@ impl Gfx {
             let k = seed + group as i32 * 91;
             let pivot = f.pivot;
             let offset = b.rot * pivot;
-            let v = b.velocity + b.omega.cross(offset);
+            let mut v = b.velocity + b.omega.cross(offset);
             let outward = offset.normalize_or(Vec3::Y);
+            if let Some(n) = b.surface {
+                // Equal node masses. A larger surviving section gets less
+                // separation speed from the same amount of blast energy.
+                let mass = b.damage.owner.iter().filter(|&&id| id == group).count() as f32;
+                v = crate::wreck::rebound(v, n) + outward * ((20. + rand(k) * 18.) / mass.sqrt());
+                v += n * (10. - v.dot(n)).max(0.);
+            }
             let drift = (1. - (-2.8 * age).exp()) / 2.8;
             let mut pos = b.center
                 + offset
@@ -188,7 +195,7 @@ impl Gfx {
             }
             let torque = outward.cross(v.normalize_or_zero()) * (7. + rand(k + 1) * 12.);
             let spin = Quat::from_scaled_axis(b.omega * drift + torque * (age - drift)) * b.rot;
-            let heat = (1. - age * 1.6).max(0.) * rand(k + 8);
+            let heat = (1. - age * 2.4).max(0.) * rand(k + 8).powi(3) * 0.55;
             let transform = Mat4::from_rotation_translation(spin, pos - spin * pivot) * f.shape;
             for (i, _) in panels {
                 self.frames[b.ship].piece(i, transform, heat);

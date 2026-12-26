@@ -386,8 +386,9 @@ Surviving wings contribute lift and drag. Wrecks use accelerated fall
 
 The first lethal hit deforms the airframe and can shed sections of the mesh. Each section starts
 with the velocity of its pivot, including rotation about the aircraft
-centre. At final impact the renderer scatters the remaining sections
-around a second, heavier explosion. A direct river hit goes straight to
+centre. Final impact compresses the cage along the contact normal. The
+blast can break further links. Pieces rebound away from the surface
+and the camera follows the rebound. A direct river hit goes straight to
 breakup. Fire, smoke, sparks and debris have no collision or damage effects.
 
 Following the Nightshift example, src/effects.rs draws depth-tested slices

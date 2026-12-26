@@ -277,18 +277,22 @@ impl Gfx {
         let mut eye =
             a.p - forward * (13. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * (4.7 - 7.8 * pitch);
         // Pull back during the existing respawn countdown to frame the debris.
-        if let Some(at) = a.wreck.as_ref().and_then(|w| w.impact) {
-            let t = (r.tick - at) as f32 * DT;
-            eye += (Vec3::Y * 6. - forward * 9.) * (1. - (-7. * t).exp());
-        }
+        let impact = a.wreck.as_ref().and_then(|w| {
+            w.impact.map(|at| {
+                let t = (r.tick - at) as f32 * DT;
+                let drift = w.rebound * ((1. - (-2.8 * t).exp()) / 2.8);
+                eye += drift * 0.68 + (Vec3::Y * 7. - forward * 4.) * (1. - (-7. * t).exp());
+                a.p + drift + Vec3::Y * (1. - 8. * t * t)
+            })
+        });
         if r.time >= 0. && a.end == 0. {
             eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
         }
         let wall = |side| crate::vector::wall(k, -eye.z, eye.y, side) - side * 2.;
         eye.x = eye.x.clamp(wall(-1.), wall(1.));
         let mut look = a.p + forward * 15. + Vec3::Y * (1.8 + 8. * pitch);
-        if a.grounded() {
-            look = a.p + Vec3::Y * 3.5;
+        if let Some(target) = impact {
+            look = target;
         }
         if r.time < 0. {
             let u = -r.time / 3.;

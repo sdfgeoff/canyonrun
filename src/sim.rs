@@ -199,7 +199,7 @@ impl Pilot {
         self.fire_time = ENGINE_FIRE;
         self.trail.clear();
         if ground {
-            self.break_up(tick, bursts, true);
+            self.break_up(tick, bursts, true, Vec3::Y);
             return;
         }
         self.speed = self.velocity.length();
@@ -211,7 +211,7 @@ impl Pilot {
             parts: self
                 .wreck
                 .as_ref()
-                .map(|w| w.parts(self.p, self.velocity, false, false)),
+                .map(|w| w.parts(self.p, self.velocity, None, false)),
         });
     }
     pub fn progress(&self) -> f32 {
@@ -246,10 +246,10 @@ impl Pilot {
         self.trail.push_front((self.p, self.rot(), false, false));
         self.trail.truncate(36);
         if solid(k, self.p, 1.) {
-            self.break_up(tick, bursts, false);
+            self.break_up(tick, bursts, false, crate::wreck::normal(k, self.p, 1.));
         }
     }
-    fn break_up(&mut self, tick: u64, bursts: &mut Vec<Burst>, immediate: bool) {
+    fn break_up(&mut self, tick: u64, bursts: &mut Vec<Burst>, immediate: bool, normal: Vec3) {
         self.p.y = self.p.y.max(1.);
         bursts.push(Burst {
             tick,
@@ -257,11 +257,13 @@ impl Pilot {
             parts: self
                 .wreck
                 .as_ref()
-                .map(|w| w.parts(self.p, self.velocity, true, immediate)),
+                .map(|w| w.parts(self.p, self.velocity, Some(normal), immediate)),
             p: self.p,
             velocity: self.velocity * vec3(0.35, 0., 0.35),
         });
-        self.wreck.as_mut().unwrap().impact = Some(tick);
+        let w = self.wreck.as_mut().unwrap();
+        w.impact = Some(tick);
+        w.rebound = crate::wreck::rebound(self.velocity, normal);
         self.fire_time = 0.;
         self.speed = 0.;
         self.trail.clear();
@@ -1028,6 +1030,28 @@ mod tests {
         assert!(r.pilots[0].grounded());
         assert_eq!(r.bursts.len(), 1);
         assert!(matches!(r.bursts[0].kind, Blast::Wreck(2, _)));
+    }
+    #[test]
+    fn secondary_wall_hit_splits_and_rebounds() {
+        for dx in [0.25, 0.8] {
+            let mut r = Race::new(0, 1, [0; 4]);
+            r.approach(0.);
+            r.time = 1.;
+            let a = &mut r.pilots[0];
+            a.p = vec3(48., 35., 0.);
+            a.velocity = vec3(dx, 0., -1.).normalize() * CRUISE;
+            a.speed = CRUISE;
+            for _ in 0..60 {
+                r.step([Input::default(); 4]);
+                if r.pilots[0].grounded() {
+                    break;
+                }
+            }
+            let w = r.pilots[0].wreck.as_ref().unwrap();
+            let parts = r.bursts.last().unwrap().parts.as_ref().unwrap();
+            assert!(w.rebound.dot(parts.surface.unwrap()) > 0.);
+            assert!(parts.damage.fragments.len() > w.damage.fragments.len());
+        }
     }
     #[test]
     fn impact_geometry_drives_rotation_and_separation() {
