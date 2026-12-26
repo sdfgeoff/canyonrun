@@ -1,4 +1,4 @@
-"""Run in Blender on one of the three racer masters. See README.md."""
+"""Run in Blender on Swift, Comet or Volt. See README.md."""
 from itertools import combinations
 from math import radians
 from pathlib import Path
@@ -60,7 +60,9 @@ def loaded_stores(graph, fixed):
             raise ValueError(f"Muzzle obstructed by {name}")
 
 
-def check():
+def check(scene):
+    bpy.context.window.scene = scene
+    bpy.context.view_layer.update()
     ship = Path(bpy.data.filepath).stem
     moving = {
         f"{part} {side}": limits
@@ -68,34 +70,55 @@ def check():
         for side in ("L", "R")
     }
     graph = bpy.context.evaluated_depsgraph_get()
-    objects = {
-        o.name: geometry(o, graph)
-        for o in bpy.context.scene.objects
-        if o.type == "MESH" and not o.hide_render
-    }
-    missing = set(moving) - objects.keys()
+    fixed = {}
+    controls = {name: [] for name in moving}
+    tris = 0
+    for obj in scene.objects:
+        if obj.type != "MESH" or obj.hide_render:
+            continue
+        mesh = obj.evaluated_get(graph).data
+        tris += len(mesh.loop_triangles)
+        if "game_lod" in scene and any(t.area == 0 for t in mesh.loop_triangles):
+            raise ValueError(f"{scene.name}: zero-area triangle on {obj.name}")
+        key = obj.get("hinge_name", obj.name)
+        if key in controls:
+            ref = bpy.data.objects[key].matrix_world
+            actual = obj.matrix_world
+            axis = 2 if moving[key][0] == "Z" else 0
+            if ((actual.translation - ref.translation).length > 1e-4 or
+                actual.to_3x3().col[axis].normalized().dot(
+                    ref.to_3x3().col[axis].normalized()) < .99999):
+                raise ValueError(f"{obj.name} pivot differs from master {key}")
+            controls[key].append(geometry(obj, graph))
+        elif "hinge_name" in obj:
+            raise ValueError(f"Unknown control {key} on {obj.name}")
+        else:
+            fixed[obj.name] = geometry(obj, graph)()
+    missing = [key for key, parts in controls.items() if not parts]
     if missing:
-        raise ValueError(f"Missing control surfaces {missing}")
-    fixed = {n: build() for n, build in objects.items() if n not in moving}
+        raise ValueError(f"{scene.name} missing controls {missing}")
     loaded_stores(graph, fixed)
     contacts = {}
     poses = {}
     for name, (axis, limit) in moving.items():
         poses[name] = {}
         for angle in range(-limit, limit + 1):
-            tree = objects[name](axis, angle)
+            trees = [part(axis, angle) for part in controls[name]]
             for part, other in fixed.items():
-                if tree.overlap(other):
+                if any(tree.overlap(other) for tree in trees):
                     contacts.setdefault((name, part), angle)
-            poses[name][angle] = tree
+            poses[name][angle] = trees
     for a, b in combinations(moving, 2):
         for i, first in poses[a].items():
             for j, second in poses[b].items():
-                if first.overlap(second):
+                if any(x.overlap(y) for x in first for y in second):
                     contacts.setdefault((a, b), (i, j))
     if contacts:
-        raise ValueError(f"First sampled contact angles in degrees {contacts}")
-    print(f"{ship} passed for {len(moving)} controls against {len(fixed)} fixed meshes")
+        raise ValueError(f"{scene.name} first contacts in degrees {contacts}")
+    print(f"{ship} {scene.name}: {tris} tris, {len(moving)} controls clear of {len(fixed)} fixed meshes", flush=True)
 
 
-check()
+master, = [s for s in bpy.data.scenes if "Elevon L" in s.objects and "game_lod" not in s]
+for scene in bpy.data.scenes:
+    if "game_lod" in scene or scene == master:
+        check(scene)

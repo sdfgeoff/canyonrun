@@ -2,9 +2,13 @@
 import bpy, struct, pathlib
 source = pathlib.Path(bpy.data.filepath)
 dest = source.parent.parent/'assets'/source.with_suffix('.mesh').name
-deps = bpy.context.evaluated_depsgraph_get()
 missile = source.stem == 'missile'
 fleet = source.stem in ('swift', 'volt', 'comet')
+if fleet:
+    # Mounts and hinge axes are authoritative in the original rig.
+    master, = [s for s in bpy.data.scenes if "Elevon L" in s.objects and "game_lod" not in s]
+    bpy.context.window.scene = master
+deps = bpy.context.evaluated_depsgraph_get()
 if source.stem == 'arrow' or fleet:
     # Order by retained inventory. The highest occupied station releases first.
     names = ["Gun exit", "Inner R", "Inner L", "Outer R", "Outer L"]
@@ -37,15 +41,17 @@ if fleet:
 # LOD membership, shape, split normals, UVs and texture resolution all
 # belong to the blend file. Export every triangle Blender evaluates.
 outputs = [(bpy.context.scene, dest)]
-if source.stem == 'arrow':
+has_lods = source.stem == 'arrow' or fleet
+if has_lods:
     outputs = []
-    for level, path in enumerate((dest, dest.with_name('arrow_far.mesh'))):
+    for level, path in enumerate((dest, dest.with_name(source.stem + '_far.mesh'))):
         scene, = [s for s in bpy.data.scenes if s.get('game_lod') == level]
         outputs.append((scene, path))
+if source.stem == 'arrow':
     detail = bpy.data.images['Arrow detail']
     dest.with_name('arrow_detail.png').write_bytes(detail.packed_file.data)
 if source.stem == 'arrow' or fleet:
-    prefix = 'Arrow game' if source.stem == 'arrow' else source.stem.title()
+    prefix = source.stem.title() + ' game'
     for channel in ('base', 'orm', 'normal'):
         image = bpy.data.images[prefix + ' ' + channel]
         dest.with_name(source.stem + '_' + channel + '.png').write_bytes(image.packed_file.data)
@@ -64,7 +70,7 @@ def write_mesh(scene, out):
         mesh.calc_loop_triangles()
         mat = ob.matrix_world
         norm = mat.to_3x3().inverted_safe().transposed()
-        hinge = hinges.get(obj.name)
+        hinge = hinges.get(obj.get('hinge_name', obj.name))
         for tri in mesh.loop_triangles:
             material = mesh.materials[tri.material_index]
             for i, loop in zip(tri.vertices, tri.loops):
