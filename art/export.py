@@ -34,41 +34,47 @@ if fleet:
             records.append(struct.pack('<6f', x,z,-y, axis.x,axis.z,-axis.y))
     dest.with_suffix('.hinges').write_bytes(b''.join(records))
 
+# LOD membership, shape, split normals, UVs and texture resolution all
+# belong to the blend file. Export every triangle Blender evaluates.
+outputs = [(bpy.context.scene, dest)]
 if source.stem == 'arrow':
-    import runpy
-    runpy.run_path(str(source.with_name("arrow_lods.py")))
-    raise SystemExit(0)
-if fleet:
+    outputs = []
+    for level, path in enumerate((dest, dest.with_name('arrow_far.mesh'))):
+        scene, = [s for s in bpy.data.scenes if s.get('game_lod') == level]
+        outputs.append((scene, path))
+    detail = bpy.data.images['Arrow detail']
+    dest.with_name('arrow_detail.png').write_bytes(detail.packed_file.data)
+if source.stem == 'arrow' or fleet:
+    prefix = 'Arrow game' if source.stem == 'arrow' else source.stem.title()
     for channel in ('base', 'orm', 'normal'):
-        image = bpy.data.images[source.stem.title() + ' ' + channel]
+        image = bpy.data.images[prefix + ' ' + channel]
         dest.with_name(source.stem + '_' + channel + '.png').write_bytes(image.packed_file.data)
 if missile:
     # UV colour atlas is packed into the editable master.
     dest.with_suffix('.png').write_bytes(bpy.data.images['Missile paint'].packed_file.data)
-with dest.open('wb') as out:
-    for obj in bpy.context.scene.objects:
+
+
+def write_mesh(scene, out):
+    graph = bpy.context.evaluated_depsgraph_get()
+    for obj in scene.objects:
         if obj.hide_render or obj.type != 'MESH':
             continue
-        ob = obj.evaluated_get(deps)
+        ob = obj.evaluated_get(graph)
         mesh = ob.to_mesh()
         mesh.calc_loop_triangles()
         mat = ob.matrix_world
         norm = mat.to_3x3().inverted_safe().transposed()
         hinge = hinges.get(obj.name)
         for tri in mesh.loop_triangles:
-            # Tiny slivers left by recessed catches can collapse at float precision.
-            if fleet and tri.area <= 5e-11:
-                continue
             material = mesh.materials[tri.material_index]
             for i, loop in zip(tri.vertices, tri.loops):
                 v = mesh.vertices[i]
                 x,y,z = mat @ v.co
-                a,b,c = (norm @ (v.normal if tri.use_smooth else tri.normal)).normalized()
+                a,b,c = (norm @ mesh.corner_normals[loop].vector).normalized()
                 data = (*material.diffuse_color[:3], material.metallic, material.get('glow', 0.))
                 if material.get('arrow_pbr'):
                     # Preserve the 11-float vertex stride used by the wreck splitter.
                     u, v = mesh.uv_layers.active.data[loop].uv
-                    a,b,c = (norm @ mesh.corner_normals[loop].vector).normalized()
                     data = (u, 1-v, material.get('radiance', 0.), material['arrow_pbr'], 0.)
                     if obj.get("control"):
                         # Store the hinge line in local game Y and Z. Negative
@@ -82,3 +88,10 @@ with dest.open('wb') as out:
                     data = (u, 1-v, float(material.get('flare', False)), material.metallic, 0.)
                 out.write(struct.pack('<11f', x,z,-y,a,c,-b,*data))
         ob.to_mesh_clear()
+
+
+for scene, path in outputs:
+    with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+        with path.open('wb') as out:
+            write_mesh(scene, out)
+    print(scene.name, path.name, path.stat().st_size // 132, 'triangles')

@@ -120,18 +120,24 @@ when all humans finish.
    pose. Only the elevons move under flight controls. Their local X axes
    pass through the hinge pins. Both respond to pitch and oppose one
    another for bank. This is a visual response to the existing controls.
-3. Arrow's export uses system python3 with Pillow.
-   The master stays at full resolution. The exporter makes a close mesh and
-   `arrow_far.mesh` for shadows, reflections and opponents below 120 pixels
-   estimated span. Return to close above 150 pixels. Keep wrecks on close
-   geometry so their panel indices remain consistent.
-   The three packed images export as 2048 × 1024 `assets/arrow_{base,orm,normal}.png`.
-   The packed Arrow detail image supplies the stencil and seam data in a
-   1024² atlas. R/G hold mirrored ink masks, B/A hold slopes for
-   repeating spar joints. If rewrapping, update the material and world.frag coordinates together.
-   Edit seals and paint in the master first. Keep the shared uncut skin
-   reference and its normal transfer modifiers when editing service covers.
-   The exporter reapplies that shading and the wing projection after collapse.
+3. In the Blender scene selector, start with **Arrow • Master**. Make design
+   changes there first, then carry them into **Arrow • LOD 0** and
+   **Arrow • LOD 1**. These are independent, editable snapshots of the
+   prototype. Preserve the elevon origins, control tags and custom normals.
+   The mounting empties are shared. Update both game meshes and rebake
+   affected images in Blender before exporting.
+
+   The exporter finds scenes by their integer `game_lod` property (0 or 1)
+   regardless of which scene is open. It writes their render-visible meshes
+   as `arrow.mesh` and `arrow_far.mesh`. It copies the packed 2048 × 1024
+   `Arrow game base`, `Arrow game orm`, `Arrow game normal` and shared
+   1024 × 1024 `Arrow detail` PNGs verbatim. The master retains its 4K maps.
+   The detail atlas stores mirrored lettering in R/G and seam slopes in B/A.
+   If rewrapping, update the material and world.frag coordinates together.
+
+   LOD 1 is used for shadows, reflections and opponents below 120 pixels
+   estimated span. Return to LOD 0 above 150 pixels. Wrecks use LOD 0
+   to preserve their panel indices.
    Base colour uses sRGB. Occlusion, roughness and metalness occupy R, G
    and B in the linear ORM map. The tangent normal map is linear. The
    fragment shader derives its frame from position and UV derivatives.
