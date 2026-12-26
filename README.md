@@ -122,10 +122,19 @@ when all humans finish.
    another for bank. This is a visual response to the existing controls.
 3. In the Blender scene selector, start with **Arrow • Master**. Make design
    changes there first, then carry them into **Arrow • LOD 0** and
-   **Arrow • LOD 1**. These are independent, editable snapshots of the
-   prototype. Preserve the elevon origins, control tags and custom normals.
+   **Arrow • LOD 1**. Each game scene has its own editable topology.
+   The fixed wing and body share a continuous skin. Flush cover profiles
+   and fastener placements are baked into base, normal and ORM maps.
+   Preserve the elevon origins, control tags and custom normals. Keep
+   Game diagonals last in the modifier stack to inspect the underlying
+   loops in Edit Mode and the game triangles in Object Mode.
    The mounting empties are shared. Update both game meshes and rebake
    affected images in Blender before exporting.
+
+   Run `blender -b art/arrow.blend --python-exit-code 1 -P art/check_arrow.py`
+   to check tip coverage, collapsed game triangles and both elevons
+   against fixed meshes in each scene at one-degree intervals. This checks
+   the fitted forks and pins. It does not attach optional missile stores.
 
    The exporter finds scenes by their integer `game_lod` property (0 or 1)
    regardless of which scene is open. It writes their render-visible meshes
