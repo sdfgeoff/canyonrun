@@ -4,14 +4,21 @@ use glam::*;
 use std::sync::LazyLock;
 pub type Vertex = [f32; 11];
 type Shape = LazyLock<Vec<Vertex>>;
+fn decode(bytes: &[u8]) -> Vec<Vertex> {
+    assert!(!bytes.is_empty() && bytes.len().is_multiple_of(132));
+    bytes
+        .chunks_exact(44)
+        .map(|v| {
+            std::array::from_fn(|i| f32::from_le_bytes(v[i * 4..i * 4 + 4].try_into().unwrap()))
+        })
+        .collect()
+}
 macro_rules! shapes {
- ($($id:ident = $name:literal),*) => {$(
- pub static $id:Shape=LazyLock::new(|| {
- let bytes=include_bytes!(concat!("../assets/",$name,".mesh"));
- assert!(!bytes.is_empty() && bytes.len().is_multiple_of(132));
- bytes.chunks_exact(44).map(|v| std::array::from_fn(|i| f32::from_le_bytes(v[i*4..i*4+4].try_into().unwrap()))).collect()
- });
- )*}
+    ($($id:ident = $name:literal),*) => {
+        $(pub static $id:Shape = LazyLock::new(|| {
+            decode(include_bytes!(concat!("../assets/", $name, ".mesh")))
+        });)*
+    }
 }
 shapes!(
     PANEL = "panel",

@@ -271,3 +271,21 @@ fn late_and_queued_shots() {
         assert!(late.iter().any(|x| x.abs() > 0.001));
     }
 }
+
+#[test]
+fn motor_wraps_and_fades_when_paused() {
+    let mut motor = Motor::new();
+    motor.target = [1., 1.];
+    let mut power = 0.;
+    for _ in 0..CLOCK * 7 {
+        let v = motor.sample(1.);
+        assert!(v.is_finite() && v.abs() < 1.);
+        power += v * v;
+    }
+    assert!(power > 100.);
+    motor.target = [0., 0.];
+    for _ in 0..CLOCK {
+        motor.sample(1.);
+    }
+    assert!(motor.sample(1.).abs() < 1e-5);
+}

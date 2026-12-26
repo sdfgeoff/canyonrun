@@ -80,10 +80,10 @@ when all humans finish.
 1. The 120 Hz simulation in src/sim.rs integrates velocity under banked lift,
    thrust, quadratic drag, gravity and active vertical trim. It is an arcade
    model. The corridor uses a longitudinal finish coordinate and analytic
-   walls with seven swept airframe probes. Bank and boulder heights come
+   walls with the nodes of each jet’s collision cage. Bank and boulder heights come
    from the same triangles used for drawing. The main walls and pillars
    retain simplified collision shapes. Surface relief, foliage, ice floes
-   and signs have no separate collision. Terrain and props are procedural.
+   and signs have no separate collision. Terrain and vegetation are procedural.
 2. One winit window and glutin context serve all cameras. src/render.rs bins
    up to 32 nearby lights per view into an 8 x 5 x 12 logarithmic grid for
    the glow forward shader with GGX highlights. Cameras share static
@@ -91,15 +91,15 @@ when all humans finish.
    handles sun shadows. A lower-resolution mirrored pass provides water
    reflections on the three water courses. Generated sandstone and aircraft skin maps
    in assets/ supply surface detail. First-pass limitations include simple
-   AI, audio limited to guns and explosions and no controller remapping. Menus use keyboard or gamepad.
+   AI and no controller remapping. Menus use keyboard or gamepad.
 3. Each model in art/ has its own editable Blender master. Keep geometry in
    mesh objects with material slots, X right, Y forward and Z up. Save the
    .blend, then regenerate the corresponding asset, for example
    `blender -b art/arrow.blend --python-exit-code 1 -P art/export.py`.
    Commit the master, mesh and any exported texture maps together. The
    exporter writes triangle lists with 11 little-endian floats per vertex.
-   The default layout is position, normal, RGB, metallic and glow. Exhaust and
-   wingtip offsets in src/scene.rs should follow edits to the geometry.
+   The default layout is position, normal, RGB, metallic and glow. Keep the shared
+   exhaust and tip empties aligned in Blender when moving those parts.
 4. Run `cargo test`, `cargo fmt --check` and
    `cargo clippy --all-targets -- -D warnings`. With a graphical display,
    `cargo run -- --capture` saves deterministic screen checks to captures/.
@@ -107,6 +107,58 @@ when all humans finish.
    timed race frames in a hidden window after five warm-up frames, without
    presenting. The results screenshot uses example finish times.
 5. The UI uses DejaVu Sans Bold. See assets/font-license.txt.
+
+## Shared race assets
+
+The same exporter handles mesh art, icons and independent physics cages.
+Run it on the file you edited, then rebuild so embedded assets are current.
+
+```sh
+blender -b art/flight_marker.blend --python-exit-code 1 -P art/export.py
+blender -b art/swift_cage.blend --python-exit-code 1 -P art/export.py
+cargo run --locked -- --capture
+```
+
+1. The front view of each UI mesh is the artwork. X points right and Z up.
+   The unit `panel` supplies menu backgrounds, selection bars and dividers.
+   `cartridge`, `missile_icon`, `flight_marker`, `lock`, `bracket`,
+   `bracket_open` and `gauge` use their local origin as the placement point.
+   A positive material `glow` sets fixed keyline opacity. Other faces receive
+   the live tint. Only these tinted faces scale with gauge fill.
+2. `selection_ring` sits under the hangar jet. Each course places the same
+   `chevron`, `timing_pylon`, `start` and `finish` files. `hold` and `go`
+   are interchangeable lamp assemblies in the start beam's coordinates.
+3. In `tracer`, `wake` and `spark`, X spans the width from −1 to +1 and Z
+   runs along the strip from 0 to 1. `contrail` and `chaff` use crossed
+   planes along negative Blender Y. `shard` and `fire_slice` supply the debris
+   and volume profiles. For `nozzle` and `missile_glow`, material red stores
+   the reference half width and `glow` sets intensity. The missile shell
+   remains in `missile.blend`.
+4. Tune colours, widths, chaff and explosions in `art/vfx/presets.txt`.
+   The volume field is a 64³ single-channel byte texture in `density.r8`.
+   The same directory contains the plume and burst materials. Rust still
+   handles animation, placement, simulation and camera-facing geometry.
+5. Check `captures/cages.png`, `start.png`, `launch.png`, `finish.png`,
+   `hangar.png`, `combat.png` and `split.png` after edits.
+
+## Physics cages
+
+Each `art/<ship>_cage.blend` contains an independent edge mesh named
+`Physics`. Edit its base vertices and beams. Export writes positions in
+game axes and attribute values directly to `assets/<ship>_cage.cage`.
+
+1. Vertex attributes are `mass` (relative), `radius` (metres) and `region`.
+   Regions 0, 1 and 2 are core, nose and tail. 3/4 are left/right wings
+   and 5/6 left/right engine assemblies. Keep each region populated.
+2. Beam attributes are `stiffness` (0 to 1), `yield_strain` and
+   `tear_strain` (fractional change in length). Links between regions
+   can release a section. Terrain contact sweeps node spheres. Projectile
+   tests also include the beam shafts.
+3. The impact solver relaxes constraints six times at the lethal hit.
+   It fits an affine deformation per region. The renderer binds triangles
+   by their nearest cage node at load time. LOD and camera changes never
+   alter physics. This is a one-time crush followed by rigid tumbling.
+   Break edges can expose the open skin. There are no interior fracture caps.
 
 ## Arrow workshop
 
@@ -258,6 +310,11 @@ The matching .dat files are the source latents. A 35 ms scheduling buffer absorb
 render jitter. Late voices start partway into the sample. The game continues
 silently if no supported output opens. Capture and smoke modes are silent.
 
+Engine and afterburner are independent looping WAVs in `art/audio/`.
+Use 48 kHz mono PCM16 with a standard 44-byte header and a seamless loop.
+The mixer averages the local pilots’ throttle and boost for shared speakers
+and fades out when paused. All WAVs are embedded at build time.
+
 ## Missile art
 
 Edit `art/missile.blend` and export with
@@ -279,14 +336,14 @@ Missile impacts, missile expiry and terrain crashes create short-lived burst
 records shared across cameras. Hull depletion replaces the impact with a
 larger burst and fire at the engine or torn tail until the wreck hits terrain.
 
-At 120 Hz, src/wreck.rs sweeps seven airframe probes. The first wall
+At 120 Hz, src/wreck.rs sweeps the 33 nodes of the chosen cage. The first wall
 contact applies normal and friction impulses at the contact point.
 On a direct missile hit, an expanding pressure pulse crosses those probes
 in the victim’s frame. Each impulse changes linear and angular momentum.
 Surviving wings contribute lift and drag. Wrecks use accelerated fall
 (100 m/s²) to keep the race penalty short.
 
-The first hit sheds sections of the original mesh. Each section starts
+The first lethal hit deforms the airframe and can shed sections of the mesh. Each section starts
 with the velocity of its pivot, including rotation about the aircraft
 centre. At final impact the renderer scatters the remaining sections
 around a second, heavier explosion. A direct river hit goes straight to
