@@ -1,4 +1,4 @@
-"""Serialize evaluated Blender scenes to glTF 2.0, or a simulation-only cage."""
+"""Serialize evaluated Blender scenes to glTF 2.0 with optional indexed physics lines."""
 import json
 import pathlib
 import struct
@@ -153,10 +153,32 @@ class Asset:
             nodes.append(self.add('nodes', node))
         self.add('scenes', dict(name=scene.name, nodes=nodes))
 
+    def physics(self):
+        # One shared, unmodified edge mesh for both visual scenes.
+        path = source.with_name(source.stem + '_cage.blend')
+        with bpy.data.libraries.load(str(path), link=True) as (_, linked):
+            linked.objects = ['Physics']
+        obj, = linked.objects
+        mesh = obj.data
+        assert not mesh.polygons and mesh.edges
+        points = [xyz(obj.matrix_world @ v.co) for v in mesh.vertices]
+        coordinates = list(zip(*points))
+        data = b''.join(struct.pack('<3f', *p) for p in points)
+        position = self.add('accessors', dict(bufferView=self.view(data, target=34962),
+                            componentType=5126, type='VEC3', count=len(points),
+                            min=list(map(min, coordinates)), max=list(map(max, coordinates))))
+        lines = b''.join(struct.pack('<2I', *edge.vertices) for edge in mesh.edges)
+        indices = self.add('accessors', dict(bufferView=self.view(lines, target=34963),
+                           componentType=5125, type='SCALAR', count=len(mesh.edges)*2))
+        primitive = dict(mode=1, attributes=dict(POSITION=position), indices=indices)
+        index = self.add('meshes', dict(name='Physics', primitives=[primitive]))
+        return self.add('nodes', dict(name='Physics', mesh=index))
+
     def write(self):
         shared = []
         scenes = [bpy.context.scene]
         if fighter:
+            shared.append(self.physics())
             scenes = []
             for level in (0, 1):
                 scene, = [s for s in bpy.data.scenes if s.get('game_lod') == level]
@@ -188,24 +210,6 @@ class Asset:
         print(dest.name, len(self.doc['meshes']), 'meshes', len(self.doc['nodes']), 'nodes')
 
 
-def write_cage():
-    obj = bpy.context.scene.objects['Physics']
-    mesh = obj.data
-    def values(domain, i, names):
-        for key in names:
-            a = mesh.attributes[key]
-            assert a.domain == domain
-            yield a.data[i].value
-    with dest.with_suffix('.cage').open('w') as out:
-        for v in mesh.vertices:
-            x,y,z = obj.matrix_world @ v.co
-            print('v', x,z,-y, *values('POINT', v.index, ['radius','mass','region']), file=out)
-        for edge in mesh.edges:
-            print('e', *edge.vertices, *values('EDGE', edge.index,
-                  ['stiffness','yield_strain','tear_strain']), file=out)
-
-
 if source.stem.endswith('_cage'):
-    write_cage()
-else:
-    Asset().write()
+    raise ValueError('Export the corresponding fighter .blend to include this cage')
+Asset().write()

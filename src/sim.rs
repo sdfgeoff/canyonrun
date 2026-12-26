@@ -167,7 +167,7 @@ impl Pilot {
         self.burn = age < 0.65;
     }
     pub fn rot(&self) -> Quat {
-        if let Some(w) = self.wreck {
+        if let Some(w) = &self.wreck {
             return w.rot;
         }
         Quat::from_rotation_y(-self.velocity.x.atan2(-self.velocity.z))
@@ -190,12 +190,8 @@ impl Pilot {
         if self.hull > 0. {
             return;
         }
-        let mut w = Wreck::new(self);
-        let contact = w.strike(&mut self.velocity, cause);
+        let (w, contact) = Wreck::strike(self, cause);
         let ground = self.p.y <= 1.2 || contact.y <= 0.33;
-        if ground {
-            w.missing = 0;
-        }
         self.wreck = Some(w);
         self.burn = false;
         self.flare = 0.;
@@ -203,7 +199,7 @@ impl Pilot {
         self.fire_time = ENGINE_FIRE;
         self.trail.clear();
         if ground {
-            self.break_up(tick, bursts);
+            self.break_up(tick, bursts, true);
             return;
         }
         self.speed = self.velocity.length();
@@ -212,14 +208,17 @@ impl Pilot {
             kind: Blast::Aircraft,
             p: contact,
             velocity: self.velocity * 0.20,
-            parts: Some(w.parts(self.ship, self.p, self.velocity, w.missing)),
+            parts: self
+                .wreck
+                .as_ref()
+                .map(|w| w.parts(self.p, self.velocity, false, false)),
         });
     }
     pub fn progress(&self) -> f32 {
-        -self.wreck.map_or(self.p, |w| w.origin).z
+        -self.wreck.as_ref().map_or(self.p, |w| w.origin).z
     }
     pub fn grounded(&self) -> bool {
-        self.wreck.is_some_and(|w| w.impact.is_some())
+        self.wreck.as_ref().is_some_and(|w| w.impact.is_some())
     }
     fn tumble(&mut self, k: usize, id: usize, tick: u64, bursts: &mut Vec<Burst>) {
         let wreck = self.wreck.as_mut().unwrap();
@@ -247,22 +246,18 @@ impl Pilot {
         self.trail.push_front((self.p, self.rot(), false, false));
         self.trail.truncate(36);
         if solid(k, self.p, 1.) {
-            self.break_up(tick, bursts);
+            self.break_up(tick, bursts, false);
         }
     }
-    fn break_up(&mut self, tick: u64, bursts: &mut Vec<Burst>) {
+    fn break_up(&mut self, tick: u64, bursts: &mut Vec<Burst>, immediate: bool) {
         self.p.y = self.p.y.max(1.);
         bursts.push(Burst {
             tick,
             kind: Blast::Wreck(self.ship, self.rot()),
-            parts: self.wreck.map(|w| {
-                w.parts(
-                    self.ship,
-                    self.p,
-                    self.velocity,
-                    crate::cage::ALL & !w.missing,
-                )
-            }),
+            parts: self
+                .wreck
+                .as_ref()
+                .map(|w| w.parts(self.p, self.velocity, true, immediate)),
             p: self.p,
             velocity: self.velocity * vec3(0.35, 0., 0.35),
         });
@@ -782,7 +777,7 @@ impl Race {
                     let extra = if b.missile { 1.4 } else { 0.04 };
                     let origin = rot * offset;
                     let ray = rot * delta;
-                    crate::cage::CAGES[a.ship]
+                    crate::asset::cage(a.ship)
                         .contact(origin, ray, extra)
                         .map(|t| (t, i))
                 })
@@ -1020,7 +1015,12 @@ mod tests {
     fn river_strike_triggers_one_breakup() {
         let mut r = Race::new(0, 2, [2; 4]);
         r.time = 0.;
+        // The former 1.2 m centre sphere hit the river in level flight.
+        // With a common beam thickness, descend through the actual belly.
         r.pilots[0].p.y = 1.;
+        r.step([Input::default(); 4]);
+        assert!(r.pilots[0].wreck.is_none());
+        r.pilots[0].velocity.y = -14.;
         for _ in 0..12 {
             r.step([Input::default(); 4]);
         }
@@ -1043,18 +1043,25 @@ mod tests {
                     break;
                 }
             }
-            let w = r.pilots[0].wreck.unwrap();
-            let first = r.bursts[0].parts.unwrap();
-            assert_eq!(first.mask, w.missing);
+            let w = r.pilots[0].wreck.clone().unwrap();
+            let first = r.bursts[0].parts.clone().unwrap();
+            assert!(first
+                .released
+                .iter()
+                .enumerate()
+                .all(|(i, &v)| v != w.damage.attached(i)));
             for _ in 0..160 {
                 r.step([Input::default(); 4]);
                 if r.pilots[0].grounded() {
                     break;
                 }
             }
-            let last = r.bursts.last().unwrap().parts.unwrap();
-            assert_eq!(first.mask & last.mask, 0);
-            assert_eq!(first.mask | last.mask, crate::cage::ALL);
+            let last = r.bursts.last().unwrap().parts.as_ref().unwrap();
+            assert!(first
+                .released
+                .iter()
+                .zip(&last.released)
+                .all(|(a, b)| a != b));
             w
         };
         let l = crash(vec3(-0.16, 0., -1.));
@@ -1062,7 +1069,7 @@ mod tests {
         let nose = crash(Vec3::X);
         assert!(l.omega().y * r.omega().y < 0.);
         assert!((l.omega().y + r.omega().y).abs() < 0.02);
-        assert_eq!(l.missing & r.missing, 0);
+        assert!((0..l.damage.owner.len()).all(|i| l.damage.attached(i) || r.damage.attached(i)));
         assert!(nose.omega().length() < 0.01 * l.omega().length());
     }
     #[test]
@@ -1075,7 +1082,7 @@ mod tests {
             let source = a.p + vec3(3. * side, 1.8, 1.2);
             a.damage(100., Cause::Missile(source), 0, &mut r.bursts);
             assert_eq!(source, r.bursts[0].p);
-            let mut w = a.wreck.unwrap();
+            let mut w = a.wreck.clone().unwrap();
             assert_eq!(w.omega(), Vec3::ZERO);
             w.advance(&mut a.velocity);
             let first = w.omega();

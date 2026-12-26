@@ -113,11 +113,10 @@ Results appear after the last human pilot’s departure.
 
 ## Shared race assets
 
-The same exporter handles mesh art, icons and independent physics cages.
-Run it on the file you edited, then rebuild so embedded assets are current.
-The four fighter GLBs load from assets/ in this checkout, one at a time.
-The smaller visual assets are compiled into the executable. Physics uses
-independent .cage files.
+Run art/export.py on the edited asset and rebuild embedded assets. After
+editing a fighter or its cage, run the exporter on the fighter master.
+Each fighter GLB includes both visual LODs and a shared Physics line mesh.
+The game reads fighter GLBs from assets/ and embeds the smaller assets.
 
 The Rust loader supports the layout produced by art/export.py. Each scene
 has flat root nodes and indexed triangles grouped by material. Geometry
@@ -130,7 +129,7 @@ An ordinary viewer won't reproduce the game's custom shaders.
 
 ```sh
 blender -b art/flight_marker.blend --python-exit-code 1 -P art/export.py
-blender -b art/swift_cage.blend --python-exit-code 1 -P art/export.py
+blender -b art/swift.blend --python-exit-code 1 -P art/export.py
 cargo run --locked -- --capture
 ```
 
@@ -159,21 +158,24 @@ cargo run --locked -- --capture
 ## Physics cages
 
 Each `art/<ship>_cage.blend` contains an independent edge mesh named
-`Physics`. Edit its base vertices and beams. Export writes positions in
-game axes and attribute values directly to `assets/<ship>_cage.cage`.
+`Physics`. Keep it connected. The fighter exporter reads its vertices
+and edges into one indexed glTF LINES primitive with POSITION only.
 
-1. Vertex attributes are `mass` (relative), `radius` (metres) and `region`.
-   Regions 0, 1 and 2 are core, nose and tail. 3/4 are left/right wings
-   and 5/6 left/right engine assemblies. Keep each region populated.
-2. Beam attributes are `stiffness` (0 to 1), `yield_strain` and
-   `tear_strain` (fractional change in length). Links between regions
-   can release a section. Terrain contact sweeps node spheres. Projectile
-   tests also include the beam shafts.
-3. The impact solver relaxes constraints six times at the lethal hit.
-   It fits an affine deformation per region. The renderer binds triangles
-   by their nearest cage node at load time. LOD and camera changes never
-   alter physics. This is a one-time crush followed by rigid tumbling.
-   Break edges can expose the open skin. There are no interior fracture caps.
+1. Nodes have equal mass and share a 0.28 m sweep radius. Beam stiffness,
+   yield and break thresholds are shared constants in src/cage.rs.
+2. At impact the solver breaks overstressed beams and walks the remaining
+   links. The component containing the node nearest the origin stays with
+   the wreck. Each disconnected component becomes one fragment.
+3. Each render triangle follows its nearest cage node's component. The
+   solver fits one affine deformation per component at impact. Pieces
+   then fly rigidly. Broken edges follow triangle boundaries and can expose
+   open skin. There are no interior fracture caps.
+
+## World shaders
+
+src/world.frag routes materials to modules in src/shaders/. Edit sky,
+terrain, water, vehicles and effects separately. They share common declarations,
+lighting and fog. src/render.rs assembles one world program to preserve batching.
 
 ## Arrow workshop
 
@@ -209,7 +211,7 @@ game axes and attribute values directly to `assets/<ship>_cage.cage`.
    `Arrow game base`, `Arrow game orm`, `Arrow game normal` and shared
    1024 × 1024 `Arrow detail` PNGs verbatim. The master retains its 4K maps.
    The detail atlas stores mirrored lettering in R/G and seam slopes in B/A.
-   If rewrapping, update the material and world.frag coordinates together.
+   If rewrapping, update the material and src/shaders/vehicles.glsl coordinates together.
 
    LOD 1 is used for shadows, reflections and opponents below 120 pixels
    estimated span. Return to LOD 0 above 150 pixels. Wrecks use LOD 0
@@ -222,7 +224,7 @@ game axes and attribute values directly to `assets/<ship>_cage.cage`.
 4. The Rust loader assigns surface tags 4 for opaque skin and 5 for glass.
    Negative radiance marks steady position lights. Arrow uses the same
    control node layout as the other jets. The intact mesh and the individual
-   breakaway regions share GPU vertices.
+   cage node groups share GPU vertices.
 
 ## Volt, Comet and Swift workshop
 

@@ -2,26 +2,29 @@
 use crate::sim::*;
 use glam::*;
 
-use crate::cage::{CAGES, REGIONS, WINGS};
-#[derive(Clone, Copy)]
+use crate::{
+    asset::cage,
+    cage::{Damage, RADIUS},
+};
+use std::sync::Arc;
+#[derive(Clone)]
 pub struct Separation {
     pub ship: usize,
     pub center: Vec3,
     pub rot: Quat,
     pub velocity: Vec3,
     pub omega: Vec3,
-    pub mask: u32,
-    pub shape: [Mat4; REGIONS],
+    pub released: Vec<bool>,
+    pub damage: Arc<Damage>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Wreck {
     ship: usize,
-    pub shape: [Mat4; REGIONS],
+    pub damage: Arc<Damage>,
     pub origin: Vec3,
     pub impact: Option<u64>,
     pub rot: Quat,
     pub camera: Vec3,
-    pub missing: u32,
     momentum: Vec3,
     wave: Option<(Vec3, f32)>,
 }
@@ -36,12 +39,12 @@ pub fn sweep(k: usize, start: Vec3, q: Quat, a: &Pilot) -> Option<(f32, Cause)> 
     let end = a.rot();
     let mut first = 2.;
     let mut result = None;
-    for node in &CAGES[a.ship].nodes {
-        let local = node.p;
+    for node in &cage(a.ship).nodes {
+        let local = *node;
         let from = start + q * local;
         let to = a.p + end * local;
         let steps = (from.distance(to) / 0.75).ceil().max(1.) as usize;
-        let radius = node.radius;
+        let radius = RADIUS;
         for j in 0..=steps {
             let mut hi = j as f32 / steps as f32;
             let mut lo = ((j as f32 - 1.) / steps as f32).max(0.);
@@ -89,21 +92,8 @@ pub fn sweep(k: usize, start: Vec3, q: Quat, a: &Pilot) -> Option<(f32, Cause)> 
 }
 
 impl Wreck {
-    pub fn new(a: &Pilot) -> Self {
-        Self {
-            origin: a.p,
-            ship: a.ship,
-            shape: [Mat4::IDENTITY; REGIONS],
-            impact: None,
-            rot: a.rot(),
-            camera: a.velocity.with_y(0.).normalize_or(Vec3::NEG_Z),
-            missing: 0,
-            momentum: Vec3::ZERO,
-            wave: None,
-        }
-    }
     fn inverse(&self, l: Vec3) -> Vec3 {
-        self.rot * ((self.rot.conjugate() * l) / CAGES[self.ship].inertia)
+        self.rot * ((self.rot.conjugate() * l) / cage(self.ship).inertia)
     }
     pub fn omega(&self) -> Vec3 {
         self.inverse(self.momentum)
@@ -112,51 +102,95 @@ impl Wreck {
         *v += j;
         self.momentum += r.cross(j);
     }
-    pub fn strike(&mut self, v: &mut Vec3, cause: Cause) -> Vec3 {
+    pub fn strike(a: &mut Pilot, cause: Cause) -> (Self, Vec3) {
         let p = match cause {
-            Cause::Wall(p, _) | Cause::Missile(p) | Cause::Gun(p) => p,
+            Cause::Wall(p, _) | Cause::Gun(p) | Cause::Missile(p) => p,
         };
-        let r = p - self.origin;
-        let local = self.rot.conjugate() * r;
-        let cage = &CAGES[self.ship];
+        let r = p - a.p;
+        let rot = a.rot();
+        let local = rot.conjugate() * r;
+        let v = &mut a.velocity;
         let load = match cause {
             Cause::Wall(_, n) => {
-                self.rot.conjugate()
+                rot.conjugate()
                     * (n * ((-v.dot(n)).max(0.) * 0.006 + 0.2) - *v * 0.0015).clamp_length_max(1.55)
             }
-            Cause::Gun(_) => Vec3::Z * -0.42,
+            Cause::Gun(_) => Vec3::NEG_Z * 0.42,
             Cause::Missile(_) => Vec3::Y * 1.6,
         };
-        (self.missing, self.shape) = cage.crush(local, load, matches!(cause, Cause::Missile(_)));
-
+        let mut wreck = Self {
+            origin: a.p,
+            ship: a.ship,
+            impact: None,
+            rot,
+            camera: v.with_y(0.).normalize_or(Vec3::NEG_Z),
+            momentum: Vec3::ZERO,
+            wave: None,
+            damage: Arc::new(cage(a.ship).crush(
+                local,
+                load,
+                matches!(cause, Cause::Missile(_)),
+                None,
+            )),
+        };
         match cause {
             Cause::Wall(_, n) => {
                 let normal =
-                    1.32 * (-v.dot(n)).max(0.) / (1. + n.dot(self.inverse(r.cross(n)).cross(r)));
-                self.impulse(v, r, n * normal);
-                let slip = *v + self.omega().cross(r);
+                    1.32 * (-v.dot(n)).max(0.) / (1. + n.dot(wreck.inverse(r.cross(n)).cross(r)));
+                wreck.impulse(v, r, n * normal);
+                let slip = *v + wreck.omega().cross(r);
                 let t = (slip - n * slip.dot(n)).normalize_or_zero();
-                let friction = slip.dot(t) / (1. + t.dot(self.inverse(r.cross(t)).cross(r)));
-                self.impulse(v, r, -t * friction.min(0.68 * normal));
+                let friction = slip.dot(t) / (1. + t.dot(wreck.inverse(r.cross(t)).cross(r)));
+                wreck.impulse(v, r, -t * friction.min(0.68 * normal));
             }
-            Cause::Missile(_) => self.wave = Some((local, 0.)),
-            Cause::Gun(_) => self.impulse(
+            Cause::Missile(_) => wreck.wave = Some((local, 0.)),
+            Cause::Gun(_) => wreck.impulse(
                 v,
                 r,
-                -r.normalize_or_zero() * 3. + self.rot * Vec3::NEG_Y * 6.,
+                -r.normalize_or_zero() * 3. + wreck.rot * Vec3::NEG_Y * 6.,
             ),
         }
-        p
+        (wreck, p)
     }
-    pub fn parts(&self, ship: usize, center: Vec3, velocity: Vec3, mask: u32) -> Separation {
+    pub fn parts(
+        &self,
+        center: Vec3,
+        velocity: Vec3,
+        final_hit: bool,
+        immediate: bool,
+    ) -> Separation {
+        let cage = cage(self.ship);
+        let damage = if final_hit && !immediate {
+            // A subsequent ground impact acts on the leading surviving point.
+            let travel = self.rot.conjugate() * velocity;
+            let hit = cage
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| self.damage.attached(*i))
+                .map(|(_, p)| *p)
+                .max_by(|a, b| a.dot(travel).total_cmp(&b.dot(travel)))
+                .unwrap();
+            Arc::new(cage.crush(
+                hit,
+                (-travel * 0.008).clamp_length_max(2.),
+                false,
+                Some(&self.damage),
+            ))
+        } else {
+            self.damage.clone()
+        };
+        let released = (0..cage.nodes.len())
+            .map(|i| immediate || self.damage.attached(i) == final_hit)
+            .collect();
         Separation {
-            ship,
+            ship: self.ship,
             center,
             velocity,
             rot: self.rot,
             omega: self.omega(),
-            shape: self.shape,
-            mask,
+            damage,
+            released,
         }
     }
     pub fn advance(&mut self, v: &mut Vec3) {
@@ -164,15 +198,18 @@ impl Wreck {
         // as the wavefront passes it, with distance attenuation.
         if let Some((source, radius)) = self.wave {
             let next = radius + 343. * DT;
-            for node in &CAGES[self.ship].nodes {
-                let patch = node.p;
+            for (i, node) in cage(self.ship).nodes.iter().enumerate() {
+                if !self.damage.attached(i) {
+                    continue;
+                }
+                let patch = *node;
                 let d = patch - source;
                 let dist = d.length();
                 if dist >= radius && dist < next {
                     let j = self.rot
                         * d.normalize_or_zero()
                         * (26. * 7.
-                            / CAGES[self.ship].nodes.len() as f32
+                            / cage(self.ship).nodes.len() as f32
                             / (1. + dist * dist * 0.16));
                     self.impulse(v, self.rot * patch, j);
                 }
@@ -183,15 +220,23 @@ impl Wreck {
         let up = self.rot * Vec3::Y;
         let airspeed = *v;
         let spin = self.omega();
-        for region in WINGS {
-            let wing = CAGES[self.ship].centers[region];
-            if self.missing & (1 << region) != 0 {
+        let nodes = &cage(self.ship).nodes;
+        let span2 = nodes.iter().map(|p| p.x * p.x).sum::<f32>().max(0.001);
+        for (i, p) in nodes.iter().enumerate() {
+            if !self.damage.attached(i) {
                 continue;
             }
-            let r = self.rot * wing;
+            // Outer nodes carry more of the lifting area. A missing tip
+            // now removes only its own contribution to the moment.
+            let weight = 2. * p.x * p.x / span2;
+            let r = self.rot * self.damage.fragments[0].shape.transform_point3(*p);
             let air = airspeed + spin.cross(r);
             let lift = up * (0.00008 * air.length_squared() - 0.004 * air.dot(up) * air.length());
-            self.impulse(v, r, (lift - air * (0.00055 * air.length())) * DT);
+            self.impulse(
+                v,
+                r,
+                (lift - air * (0.00055 * air.length())) * (DT * weight),
+            );
         }
         let local = self.rot.conjugate() * *v;
         let drag = vec3(0.008, 0.014, 0.003) * local.abs() * local;

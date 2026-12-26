@@ -15,6 +15,13 @@ pub struct Geometry {
     pub indices: Vec<u32>,
     pub hinges: Vec<(Vec3, Vec3)>,
 }
+static CAGES: [OnceLock<crate::cage::Cage>; 4] = [const { OnceLock::new() }; 4];
+pub fn cage(i: usize) -> &'static crate::cage::Cage {
+    if CAGES[i].get().is_none() {
+        Model::plane(i);
+    }
+    CAGES[i].get().unwrap()
+}
 static SOCKETS: [OnceLock<[Vec3; 7]>; 4] = [const { OnceLock::new() }; 4];
 pub fn sockets(i: usize) -> [Vec3; 7] {
     if let Some(mounts) = SOCKETS[i].get() {
@@ -57,13 +64,35 @@ impl Model {
     pub fn new(bytes: &[u8]) -> Self {
         Self::unpack(gltf::Gltf::from_slice(bytes).expect("invalid GLB"))
     }
-    // Keep only the sockets on the CPU after uploading each fighter.
+    // Keep only the sockets and cage on the CPU after uploading each fighter.
     pub fn plane(i: usize) -> Self {
         let name = crate::render::AIRFRAMES[i];
         let path = format!("{}/assets/{name}.glb", env!("CARGO_MANIFEST_DIR"));
         let plane = Self::unpack(gltf::Gltf::open(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
+        CAGES[i].get_or_init(|| plane.physics());
         SOCKETS[i].get_or_init(|| plane.mounts());
         plane
+    }
+    fn physics(&self) -> crate::cage::Cage {
+        let node = self
+            .doc
+            .default_scene()
+            .unwrap()
+            .nodes()
+            .find(|n| n.name() == Some("Physics"))
+            .expect("missing Physics mesh");
+        let transform = Mat4::from_cols_array_2d(&node.transform().matrix());
+        let mesh = node.mesh().unwrap();
+        assert_eq!(mesh.primitives().len(), 1);
+        let prim = mesh.primitives().next().unwrap();
+        assert_eq!(prim.mode(), gltf::mesh::Mode::Lines);
+        let read = prim.reader(|b| (b.index() == 0).then_some(self.bin.as_slice()));
+        let points = read
+            .read_positions()
+            .unwrap()
+            .map(|p| transform.transform_point3(p.into()))
+            .collect();
+        crate::cage::Cage::new(points, read.read_indices().unwrap().into_u32().collect())
     }
     pub fn mounts(&self) -> [Vec3; 7] {
         MOUNTS.map(|name| {
@@ -99,6 +128,9 @@ impl Model {
         let scene = self.doc.scenes().nth(lod).unwrap();
         for node in scene.nodes() {
             let Some(mesh) = node.mesh() else { continue };
+            if node.name() == Some("Physics") {
+                continue;
+            }
             let matrix = Mat4::from_cols_array_2d(&node.transform().matrix());
             let normal = Mat3::from_mat4(matrix).inverse().transpose();
             let meta = extras(node.extras());
@@ -198,14 +230,17 @@ fn fighter_scenes_share_sockets_and_keep_controls_separate() {
             let mut meshes = 0;
             for node in scene.nodes() {
                 assert_eq!(node.children().count(), 0);
-                if node.mesh().is_some() {
+                if node.name() == Some("Physics") {
+                    assert!(node.mesh().is_some());
+                    sockets.push(node.index());
+                } else if node.mesh().is_some() {
                     meshes += 1;
                 } else {
                     sockets.push(node.index());
                 }
             }
             assert_eq!(meshes, expected);
-            assert_eq!(sockets.len(), MOUNTS.len());
+            assert_eq!(sockets.len(), MOUNTS.len() + 1);
             sockets.sort_unstable();
             assert_eq!(shared.get_or_insert(sockets.clone()), &sockets);
             assert_eq!(model.geometry(scene.index()).hinges.len(), expected - 1);

@@ -10,8 +10,7 @@ use glam::*;
 use glow::{HasContext, *};
 
 pub(crate) struct Panel {
-    mask: u32,
-    pivot: Vec3,
+    node: usize,
     pub(crate) tris: Vec<usize>,
 }
 pub struct Effects {
@@ -31,32 +30,21 @@ struct Cloud {
     smoke: f32,
 }
 impl Effects {
-    // Split the actual fighter into panels once at load time, retaining its
-    // local paint coordinates. Each section spins about its own centroid.
+    // Bind triangles to nodes once. Connected nodes share one transform
+    // until a hit tears the last path between them.
     pub(crate) fn fracture(model: &crate::asset::Geometry, ship: usize) -> Vec<Panel> {
-        let mut groups: [Vec<usize>; crate::cage::REGIONS] = Default::default();
+        let cage = crate::asset::cage(ship);
+        let mut groups = vec![vec![]; cage.nodes.len()];
         let point = |i: u32| Vec3::from_slice(&model.vertices[i as usize]);
         for (i, tri) in model.indices.chunks_exact(3).enumerate() {
             let p = (point(tri[0]) + point(tri[1]) + point(tri[2])) / 3.;
-            groups[crate::cage::CAGES[ship].region(p)].push(i * 3);
+            groups[cage.nearest(p)].push(i * 3);
         }
         groups
             .into_iter()
             .enumerate()
             .filter(|(_, g)| !g.is_empty())
-            .map(|(cell, tris)| {
-                let mut pivot = Vec3::ZERO;
-                for &i in &tris {
-                    for &v in &model.indices[i..i + 3] {
-                        pivot += point(v);
-                    }
-                }
-                Panel {
-                    mask: 1 << cell,
-                    pivot: pivot / (tris.len() * 3) as f32,
-                    tris,
-                }
-            })
+            .map(|(node, tris)| Panel { node, tris })
             .collect()
     }
     pub unsafe fn new(g: &Context) -> Self {
@@ -154,28 +142,26 @@ impl Gfx {
         g.draw_arrays(TRIANGLES, 0, n);
         g.depth_mask(true);
     }
-    pub fn damaged(&mut self, a: &Pilot, missing: u32) {
-        let q = a.rot();
+    pub fn damaged(&mut self, a: &Pilot, w: &crate::wreck::Wreck) {
+        let transform = Mat4::from_rotation_translation(w.rot, a.p) * w.damage.fragments[0].shape;
         for (part, panel) in self.effects.panels[a.ship].iter().enumerate() {
-            if panel.mask & missing != 0 {
-                continue;
+            if w.damage.attached(panel.node) {
+                self.frames[a.ship].piece(part, transform, -1.);
             }
-            self.frames[a.ship].piece(
-                part,
-                Mat4::from_rotation_translation(q, a.p)
-                    * a.wreck.unwrap().shape[panel.mask.trailing_zeros() as usize],
-                -1.,
-            );
         }
     }
-    fn breakup(&mut self, b: crate::wreck::Separation, age: f32, seed: i32) {
-        for (i, panel) in self.effects.panels[b.ship].iter().enumerate() {
-            if panel.mask & b.mask == 0 {
+    fn breakup(&mut self, b: &crate::wreck::Separation, age: f32, seed: i32) {
+        for (group, f) in b.damage.fragments.iter().enumerate() {
+            let mut panels = self.effects.panels[b.ship]
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| b.released[p.node] && b.damage.owner[p.node] == group)
+                .peekable();
+            if panels.peek().is_none() {
                 continue;
             }
-            let k = seed + i as i32 * 91;
-            let shape = b.shape[panel.mask.trailing_zeros() as usize];
-            let pivot = shape.transform_point3(panel.pivot);
+            let k = seed + group as i32 * 91;
+            let pivot = f.pivot;
             let offset = b.rot * pivot;
             let v = b.velocity + b.omega.cross(offset);
             let outward = offset.normalize_or(Vec3::Y);
@@ -203,12 +189,11 @@ impl Gfx {
             let torque = outward.cross(v.normalize_or_zero()) * (7. + rand(k + 1) * 12.);
             let spin = Quat::from_scaled_axis(b.omega * drift + torque * (age - drift)) * b.rot;
             let heat = (1. - age * 1.6).max(0.) * rand(k + 8);
-            self.frames[b.ship].piece(
-                i,
-                Mat4::from_rotation_translation(spin, pos - spin * pivot) * shape,
-                heat,
-            );
-            if i % 3 == 0 && age < 1. {
+            let transform = Mat4::from_rotation_translation(spin, pos - spin * pivot) * f.shape;
+            for (i, _) in panels {
+                self.frames[b.ship].piece(i, transform, heat);
+            }
+            if group % 3 == 0 && age < 1. {
                 self.effects.clouds.push(Cloud {
                     p: pos,
                     radius: 1.5,
@@ -318,7 +303,7 @@ impl Gfx {
             if distance > 450. {
                 continue;
             }
-            if let Some(parts) = b.parts {
+            if let Some(parts) = &b.parts {
                 self.breakup(parts, age, seed);
             }
             if distance < 300. {

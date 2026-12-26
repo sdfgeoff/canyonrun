@@ -261,7 +261,7 @@ impl Gfx {
         let s = -a.p.z;
         let k = r.k;
 
-        let forward = a.wreck.map_or_else(
+        let forward = a.wreck.as_ref().map_or_else(
             || vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z),
             |w| w.camera,
         );
@@ -274,7 +274,7 @@ impl Gfx {
         let mut eye =
             a.p - forward * (13. + (1.5 - aspect).max(0.) * 9.) + Vec3::Y * (4.7 - 7.8 * pitch);
         // Pull back during the existing respawn countdown to frame the debris.
-        if let Some(at) = a.wreck.and_then(|w| w.impact) {
+        if let Some(at) = a.wreck.as_ref().and_then(|w| w.impact) {
             let t = (r.tick - at) as f32 * DT;
             eye += (Vec3::Y * 6. - forward * 9.) * (1. - (-7. * t).exp());
         }
@@ -346,13 +346,17 @@ impl Gfx {
                 continue;
             }
             let q = b.rot();
-            if let Some(w) = b.wreck {
-                self.damaged(b, w.missing);
-                let socket = if w.missing & crate::cage::RIGHT_ENGINE != 0 {
+            if let Some(w) = &b.wreck {
+                self.damaged(b, w);
+                let socket = if !w
+                    .damage
+                    .attached(crate::asset::cage(b.ship).nearest(SOCKETS[b.ship][5]))
+                {
                     vec3(0., 0., 1.8)
                 } else {
                     SOCKETS[b.ship][5]
                 };
+                let socket = w.damage.fragments[0].shape.transform_point3(socket);
                 self.engine_fire(b, socket, r.time, i == id);
                 continue;
             }

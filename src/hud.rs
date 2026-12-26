@@ -107,7 +107,7 @@ impl Gfx {
             &format!("{:.0} KM/H", a.speed * 3.6),
             GREEN,
         );
-        if let Some(wreck) = a.wreck {
+        if let Some(wreck) = &a.wreck {
             let msg = if let Some(at) = wreck.impact {
                 format!("RESPAWN  {:.1}", 1. - (r.tick - at) as f32 * DT)
             } else {

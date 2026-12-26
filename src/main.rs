@@ -203,7 +203,8 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         enc.write_header().unwrap().write_image_data(&img).unwrap();
     };
     // Project the independent simulation structures over the actual game models.
-    for (i, cage) in cage::CAGES.iter().enumerate() {
+    for i in 0..4 {
+        let cage = asset::cage(i);
         use glam::*;
         let bg = scene::rgb(0x152231);
         let x = i as i32 % 2 * w / 2;
@@ -231,7 +232,7 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
             }
         }
         for n in &cage.nodes {
-            let p = project(n.p);
+            let p = project(*n);
             g.panel(p.x - 5., p.y - 5., 10., 10., ink);
             g.panel(p.x - 3., p.y - 3., 6., 6., vec4(1., 0.8, 0.18, 1.));
         }
