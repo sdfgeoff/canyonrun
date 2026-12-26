@@ -33,14 +33,12 @@ struct Cloud {
 impl Effects {
     // Split the actual fighter into panels once at load time, retaining its
     // local paint coordinates. Each section spins about its own centroid.
-    pub(crate) fn fracture(model: &[f32], ship: usize) -> Vec<Panel> {
+    pub(crate) fn fracture(model: &crate::asset::Geometry, ship: usize) -> Vec<Panel> {
         let mut groups: [Vec<usize>; crate::cage::REGIONS] = Default::default();
-        for (i, tri) in model.chunks_exact(33).enumerate() {
-            let p = (Vec3::from_slice(tri)
-                + Vec3::from_slice(&tri[11..])
-                + Vec3::from_slice(&tri[22..]))
-                / 3.;
-            groups[crate::cage::CAGES[ship].region(p)].push(i * 33);
+        let point = |i: u32| Vec3::from_slice(&model.vertices[i as usize]);
+        for (i, tri) in model.indices.chunks_exact(3).enumerate() {
+            let p = (point(tri[0]) + point(tri[1]) + point(tri[2])) / 3.;
+            groups[crate::cage::CAGES[ship].region(p)].push(i * 3);
         }
         groups
             .into_iter()
@@ -49,8 +47,8 @@ impl Effects {
             .map(|(cell, tris)| {
                 let mut pivot = Vec3::ZERO;
                 for &i in &tris {
-                    for v in model[i..i + 33].chunks_exact(11) {
-                        pivot += Vec3::from_slice(v);
+                    for &v in &model.indices[i..i + 3] {
+                        pivot += point(v);
                     }
                 }
                 Panel {

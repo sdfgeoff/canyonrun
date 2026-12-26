@@ -1,98 +1,191 @@
-"""blender -b art/name.blend -P art/export.py"""
-import bpy, struct, pathlib
+"""Serialize evaluated Blender scenes to glTF 2.0, or a simulation-only cage."""
+import json
+import pathlib
+import struct
+
+import bpy
+
 source = pathlib.Path(bpy.data.filepath)
-dest = source.parent.parent/'assets'/source.with_suffix('.mesh').name
+dest = source.parent.parent / 'assets' / source.with_suffix('.glb').name
+fighter = source.stem in ('arrow', 'swift', 'volt', 'comet')
 missile = source.stem == 'missile'
-fleet = source.stem in ('swift', 'volt', 'comet')
-if fleet:
-    # Mounts and hinge axes are authoritative in the original rig.
-    master, = [s for s in bpy.data.scenes if "Elevon L" in s.objects and "game_lod" not in s]
-    bpy.context.window.scene = master
-deps = bpy.context.evaluated_depsgraph_get()
-if source.stem == 'arrow' or fleet:
-    # Order by retained inventory. The highest occupied station releases first.
-    names = ["Gun exit", "Inner R", "Inner L", "Outer R", "Outer L"]
-    names.extend(["Exhaust R", "Tip R"])
-    mounts = []
-    for name in names:
-        x, y, z = bpy.data.objects[name].evaluated_get(deps).matrix_world.translation
-        mounts.append(f"    vec3({round(x, 6)}, {round(z, 6)}, {round(-y, 6)}), // {name}")
-    dest.with_suffix(".mounts.rs").write_text("[\n" + "\n".join(mounts) + "\n]\n")
-hinges = {}
-if fleet:
-    # Pair controls by side, keeping a consistent axis direction on mirrored parts.
-    records = []
-    for role in ('Elevon', 'Rudder', 'Root flap'):
-        if role == 'Root flap' and source.stem != 'volt':
-            continue
-        for side in ('L', 'R'):
-            name = role + ' ' + side
-            mat = bpy.data.objects[name].matrix_world
-            x,y,z = mat.translation
-            rudder = role == 'Rudder'
-            axis = mat.to_3x3().col[2 if rudder and source.stem == 'comet' else 0].normalized()
-            if (axis.z if rudder else axis.x) < 0:
-                axis.negate()
-            hinges[name] = 11 + len(records)
-            records.append(struct.pack('<6f', x,z,-y, axis.x,axis.z,-axis.y))
-    dest.with_suffix('.hinges').write_bytes(b''.join(records))
-
-# LOD membership, shape, split normals, UVs and texture resolution all
-# belong to the blend file. Export every triangle Blender evaluates.
-outputs = [(bpy.context.scene, dest)]
-has_lods = source.stem == 'arrow' or fleet
-if has_lods:
-    outputs = []
-    for level, path in enumerate((dest, dest.with_name(source.stem + '_far.mesh'))):
-        scene, = [s for s in bpy.data.scenes if s.get('game_lod') == level]
-        outputs.append((scene, path))
-if source.stem == 'arrow':
-    detail = bpy.data.images['Arrow detail']
-    dest.with_name('arrow_detail.png').write_bytes(detail.packed_file.data)
-if source.stem == 'arrow' or fleet:
-    prefix = source.stem.title() + ' game'
-    for channel in ('base', 'orm', 'normal'):
-        image = bpy.data.images[prefix + ' ' + channel]
-        dest.with_name(source.stem + '_' + channel + '.png').write_bytes(image.packed_file.data)
-if missile:
-    # UV colour atlas is packed into the editable master.
-    dest.with_suffix('.png').write_bytes(bpy.data.images['Missile paint'].packed_file.data)
+sockets = ['Gun exit', 'Inner R', 'Inner L', 'Outer R', 'Outer L', 'Exhaust R', 'Tip R']
 
 
-def write_mesh(scene, out):
-    graph = bpy.context.evaluated_depsgraph_get()
-    for obj in scene.objects:
-        if obj.hide_render or obj.type != 'MESH':
-            continue
-        ob = obj.evaluated_get(graph)
-        mesh = ob.to_mesh()
-        mesh.calc_loop_triangles()
-        mat = ob.matrix_world
-        norm = mat.to_3x3().inverted_safe().transposed()
-        hinge = hinges.get(obj.get('hinge_name', obj.name))
-        for tri in mesh.loop_triangles:
-            material = mesh.materials[tri.material_index]
-            for i, loop in zip(tri.vertices, tri.loops):
-                v = mesh.vertices[i]
-                x,y,z = mat @ v.co
-                a,b,c = (norm @ mesh.corner_normals[loop].vector).normalized()
-                data = (*material.diffuse_color[:3], material.metallic, material.get('glow', 0.))
-                if material.get('arrow_pbr'):
-                    # Preserve the 11-float vertex stride used by the wreck splitter.
-                    u, v = mesh.uv_layers.active.data[loop].uv
-                    data = (u, 1-v, material.get('radiance', 0.), material['arrow_pbr'], 0.)
-                    if obj.get("control"):
-                        # Store the hinge line in local game Y and Z. Negative
-                        # last component keeps it distinct from emissive parts.
-                        pivot = mat.translation
-                        data = (u, 1-v, pivot.z, 4.15+obj['control']*.05, pivot.y)
-                if hinge:
-                    data = (*data[:4], hinge)
-                if missile:
-                    u, v = mesh.uv_layers.active.data[loop].uv
-                    data = (u, 1-v, float(material.get('flare', False)), material.metallic, 0.)
-                out.write(struct.pack('<11f', x,z,-y,a,c,-b,*data))
-        ob.to_mesh_clear()
+def xyz(p):
+    return (p.x, p.z, -p.y)
+
+
+class Asset:
+    """One indexed mesh per rigid transform. Never edit the source objects."""
+    def __init__(self):
+        self.doc = dict(asset=dict(version='2.0', generator='CanyonRun Blender'),
+                        scene=0, scenes=[], nodes=[], materials=[], meshes=[],
+                        bufferViews=[], accessors=[])
+        self.binary = bytearray()
+        self.textures = {}
+        self.materials = {}
+
+    def add(self, key, record):
+        items = self.doc.setdefault(key, [])
+        items.append(record)
+        return len(items) - 1
+
+    def view(self, data, **fields):
+        offset = len(self.binary)
+        self.binary.extend(data)
+        self.binary.extend(bytes(-len(data) % 4))
+        return self.add('bufferViews', dict(buffer=0, byteOffset=offset,
+                        byteLength=len(data), **fields))
+
+    def texture(self, channel, image_name):
+        image = bpy.data.images[image_name]
+        data = image.packed_file.data
+        assert data.startswith(b'\x89PNG'), image_name
+        index = self.add('images', dict(name=channel, bufferView=self.view(data),
+                                       mimeType='image/png'))
+        self.textures[channel] = dict(index=self.add('textures', dict(source=index)))
+
+    def material(self, m):
+        if m in self.materials:
+            return self.materials[m]
+        # The masters use material display colours, including non-node HUD art.
+        pbr = dict(baseColorFactor=list(m.diffuse_color[:3]) + [1.],
+                   metallicFactor=m.metallic, roughnessFactor=m.roughness)
+        extra = {k: m[k] for k in ('glow', 'radiance', 'flare', 'glow_radius') if k in m}
+        record = dict(name=m.name, pbrMetallicRoughness=pbr, doubleSided=True)
+        if m.get('arrow_pbr'):
+            pbr.update(baseColorTexture=self.textures['base'],
+                       metallicRoughnessTexture=self.textures['orm'],
+                       baseColorFactor=[1., 1., 1., 1.], metallicFactor=1., roughnessFactor=1.)
+            record.update(normalTexture=self.textures['normal'],
+                          occlusionTexture=self.textures['orm'])
+            if m['arrow_pbr'] == 5:
+                record['alphaMode'] = 'BLEND'
+                pbr['baseColorFactor'][3] = .4
+        elif missile and not extra.get('flare'):
+            pbr.update(baseColorTexture=self.textures['base'], baseColorFactor=[1.]*4)
+        if extra:
+            record['extras'] = extra
+        self.materials[m] = self.add('materials', record)
+        return self.materials[m]
+
+    def primitive(self, material, vertices, indices):
+        width = len(next(iter(vertices)))
+        fmt = struct.Struct('<%df' % width)
+        stride = fmt.size
+        pack = fmt.pack
+        data = b''.join(pack(*v) for v in vertices)
+        view = self.view(data, byteStride=stride, target=34962)
+        coords = list(zip(*fmt.iter_unpack(data)))[:3]
+
+        def attr(offset, kind, **fields):
+            return self.add('accessors', dict(bufferView=view, byteOffset=offset,
+                            componentType=5126, type=kind, count=len(vertices), **fields))
+
+        attrs = dict(POSITION=attr(0, 'VEC3', min=list(map(min, coords)), max=list(map(max, coords))),
+                     NORMAL=attr(12, 'VEC3'))
+        if width >= 8:
+            attrs['TEXCOORD_0'] = attr(24, 'VEC2')
+        if width == 12:
+            attrs['TANGENT'] = attr(32, 'VEC4')
+        short = len(vertices) <= 65535
+        data = struct.pack('<%d%s' % (len(indices), 'H' if short else 'I'), *indices)
+        index = self.add('accessors', dict(bufferView=self.view(data, target=34963),
+                        componentType=5123 if short else 5125, type='SCALAR', count=len(indices)))
+        return dict(attributes=attrs, indices=index, material=material)
+
+    def scene(self, scene, shared):
+        graph = bpy.context.evaluated_depsgraph_get()
+        groups = {}
+        nodes = list(shared)
+        for obj in scene.objects:
+            if obj.hide_render or obj.type != 'MESH':
+                continue
+            control = obj.get('control')
+            role = obj.get('hinge_name')
+            if control:
+                role = 'Elevon L' if control < 0 else 'Elevon R'
+            name = role or source.stem.title()
+            node, batches = groups.setdefault(name, (dict(name=name), {}))
+            ob = obj.evaluated_get(graph)
+            mesh = ob.to_mesh()
+            mat = ob.matrix_world
+            norm = mat.to_3x3().inverted_safe().transposed()
+            offset = mat.translation if role else None
+            if role:
+                node['translation'] = xyz(offset)
+                axis = 2 if role.startswith('Rudder') and source.stem == 'comet' else 0
+                direction = mat.to_3x3().col[axis].normalized()
+                if (direction.z if role.startswith('Rudder') else direction.x) < 0:
+                    direction.negate()
+                node['extras'] = dict(control=role, axis=xyz(direction))
+            materials = [self.material(m) for m in mesh.materials]
+            if fighter and mesh.uv_layers.active:
+                mesh.calc_tangents(uvmap=mesh.uv_layers.active.name)
+            mesh.calc_loop_triangles()
+            for tri in mesh.loop_triangles:
+                material = materials[tri.material_index]
+                vertices, indices = batches.setdefault(material, ({}, []))
+                textured = missile or mesh.materials[tri.material_index].get('arrow_pbr')
+                for i, loop in zip(tri.vertices, tri.loops):
+                    p = mat @ mesh.vertices[i].co
+                    if offset is not None:
+                        p -= offset
+                    vertex = xyz(p) + xyz((norm @ mesh.corner_normals[loop].vector).normalized())
+                    if textured:
+                        u, v = mesh.uv_layers.active.data[loop].uv
+                        vertex += (u, 1-v)
+                        if fighter:
+                            tangent = mat.to_3x3() @ mesh.loops[loop].tangent
+                            normal = (norm @ mesh.corner_normals[loop].vector).normalized()
+                            tangent -= normal * normal.dot(tangent)
+                            if tangent.length < 1e-6:
+                                tangent = normal.orthogonal()
+                            # Changing UV origin reverses the bitangent.
+                            sign = mesh.loops[loop].bitangent_sign or 1.
+                            vertex += xyz(tangent.normalized()) + (sign if mat.is_negative else -sign,)
+                    indices.append(vertices.setdefault(vertex, len(vertices)))
+            ob.to_mesh_clear()
+        for name, (node, batches) in groups.items():
+            primitives = [self.primitive(m, *batch) for m, batch in batches.items()]
+            node['mesh'] = self.add('meshes', dict(name=name, primitives=primitives))
+            nodes.append(self.add('nodes', node))
+        self.add('scenes', dict(name=scene.name, nodes=nodes))
+
+    def write(self):
+        shared = []
+        scenes = [bpy.context.scene]
+        if fighter:
+            scenes = []
+            for level in (0, 1):
+                scene, = [s for s in bpy.data.scenes if s.get('game_lod') == level]
+                scenes.append(scene)
+            with bpy.context.temp_override(scene=scenes[0], view_layer=scenes[0].view_layers[0]):
+                graph = bpy.context.evaluated_depsgraph_get()
+                for name in sockets:
+                    pos = scenes[0].objects[name].evaluated_get(graph).matrix_world.translation
+                    shared.append(self.add('nodes', dict(name=name, translation=xyz(pos))))
+            for channel in ('base', 'orm', 'normal'):
+                self.texture(channel, source.stem.title() + ' game ' + channel)
+            if source.stem == 'arrow':
+                self.texture('detail', 'Arrow detail')
+                self.doc['extras'] = dict(detailTexture=self.textures['detail']['index'])
+        elif missile:
+            self.texture('base', 'Missile paint')
+        for scene in scenes:
+            with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+                self.scene(scene, shared)
+        self.doc['buffers'] = [dict(byteLength=len(self.binary))]
+        header = json.dumps(self.doc, separators=(',', ':'), allow_nan=False).encode()
+        header += b' ' * (-len(header) % 4)
+        with dest.open('wb') as out:
+            out.write(struct.pack('<4sIII4s', b'glTF', 2, 28+len(header)+len(self.binary),
+                                  len(header), b'JSON'))
+            out.write(header)
+            out.write(struct.pack('<I4s', len(self.binary), b'BIN\0'))
+            out.write(self.binary)
+        print(dest.name, len(self.doc['meshes']), 'meshes', len(self.doc['nodes']), 'nodes')
 
 
 def write_cage():
@@ -115,8 +208,4 @@ def write_cage():
 if source.stem.endswith('_cage'):
     write_cage()
 else:
-    for scene, path in outputs:
-        with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
-            with path.open('wb') as out:
-                write_mesh(scene, out)
-        print(scene.name, path.name, path.stat().st_size // 132, 'triangles')
+    Asset().write()

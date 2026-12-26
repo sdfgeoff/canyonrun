@@ -45,46 +45,32 @@ unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -
     }
     t
 }
+pub unsafe fn decode_map(g: &Context, data: &[u8], format: u32) -> Texture {
+    let mut img = png::Decoder::new(data).read_info().unwrap();
+    let mut bytes = vec![0; img.output_buffer_size()];
+    let info = img.next_frame(&mut bytes).unwrap();
+    if info.color_type == png::ColorType::Rgb {
+        bytes = bytes
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect();
+    }
+    let rock = texture(
+        g,
+        format,
+        info.width as i32,
+        info.height as i32,
+        Some(&bytes),
+    );
+    g.generate_mipmap(TEXTURE_2D);
+    g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
+    rock
+}
 impl Lighting {
-    pub unsafe fn new(g: &Context) -> Self {
-        let decode = |data: &[u8], format| {
-            let mut img = png::Decoder::new(data).read_info().unwrap();
-            let mut bytes = vec![0; img.output_buffer_size()];
-            let info = img.next_frame(&mut bytes).unwrap();
-            if info.color_type == png::ColorType::Rgb {
-                bytes = bytes
-                    .chunks_exact(3)
-                    .flat_map(|p| [p[0], p[1], p[2], 255])
-                    .collect();
-            }
-            let rock = texture(
-                g,
-                format,
-                info.width as i32,
-                info.height as i32,
-                Some(&bytes),
-            );
-            g.generate_mipmap(TEXTURE_2D);
-            g.tex_parameter_i32(TEXTURE_2D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
-            rock
-        };
-        let load = |bytes: &[u8]| decode(bytes, SRGB8_ALPHA8);
-        let aircraft = crate::render::AIRFRAMES.map(|name| {
-            let read = |channel| {
-                std::fs::read(format!(
-                    "{}/assets/{name}_{channel}.png",
-                    env!("CARGO_MANIFEST_DIR")
-                ))
-                .unwrap()
-            };
-            [
-                load(&read("base")),
-                decode(&read("orm"), RGBA8),
-                decode(&read("normal"), RGBA8),
-            ]
-        });
+    pub unsafe fn new(g: &Context, aircraft: [[Texture; 3]; 4], detail: Texture) -> Self {
+        let load = |bytes: &[u8]| decode_map(g, bytes, SRGB8_ALPHA8);
         let rock = load(include_bytes!("../assets/sandstone.png"));
-        let missile = load(include_bytes!("../assets/missile.png"));
+        let missile = load(crate::asset::MISSILE.png("base"));
         let skin = load(include_bytes!("../assets/skin.png"));
         // Tileable RG random field. Bilinear filtering evaluates value noise
         // with one fetch and two channels give procedural cells their centres.
@@ -136,7 +122,7 @@ impl Lighting {
             foliage,
             noise,
             skin,
-            detail: decode(include_bytes!("../assets/arrow_detail.png"), RGBA8),
+            detail,
             aircraft,
             missile,
             depth,

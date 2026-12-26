@@ -2,12 +2,8 @@ use crate::wreck::{self, Cause, Separation, Wreck};
 use glam::*;
 use std::collections::VecDeque;
 // Gun, inner R/L, outer R/L, starboard exhaust and starboard wingtip.
-pub const SOCKETS: [[Vec3; 7]; 4] = [
-    include!("../assets/arrow.mounts.rs"),
-    include!("../assets/volt.mounts.rs"),
-    include!("../assets/comet.mounts.rs"),
-    include!("../assets/swift.mounts.rs"),
-];
+pub static SOCKETS: std::sync::LazyLock<[[Vec3; 7]; 4]> =
+    std::sync::LazyLock::new(|| std::array::from_fn(crate::asset::sockets));
 pub const DT: f32 = 1. / 120.;
 // Integer 48 kHz clock shared by weapon cadence, first-step travel and sample playback.
 pub const CLOCK: u64 = 48_000;

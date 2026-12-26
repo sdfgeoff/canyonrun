@@ -394,8 +394,6 @@ impl Gfx {
 
 #[test]
 fn missile_budget_including_wake() {
-    let bytes = include_bytes!("../assets/missile.mesh");
-    assert_eq!(bytes.len() % (11 * 4 * 3), 0);
-    let model = bytes.len() / (11 * 4 * 3);
+    let model = crate::asset::MISSILE.geometry(0).indices.len() / 3;
     assert!(model + art::GLOW.len() / 3 + art::WAKE.len() / 3 * WAKE_TICKS as usize <= 1000);
 }

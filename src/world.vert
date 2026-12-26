@@ -35,17 +35,6 @@ void main() {
   N = normal;
   C = albedo;
   M = material;
-  if (material.x > 4.05 && material.x < 4.3) {
-    if (useFrame) {
-      float a = material.x < 4.15 ? flight.x : flight.y;
-      mat2 rot = mat2(cos(a),-sin(a),sin(a),cos(a));
-      vec2 pivot = vec2(albedo.z, -material.y);
-      P.yz = pivot + rot * (P.yz - pivot);
-      N.yz = rot * N.yz;
-    }
-    C.z = 0.;
-    M = vec2(4.,0.);
-  }
   if (useFrame) {
     if (material.y >= 11. && material.y <= 16.) {
       mat4 hinge = flight.z < 0. ? mat4(1.) : controls[int(material.y)-11];

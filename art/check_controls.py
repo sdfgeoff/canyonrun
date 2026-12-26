@@ -2,7 +2,6 @@
 from itertools import combinations
 from math import radians
 from pathlib import Path
-from struct import iter_unpack
 
 import bpy
 from mathutils import Matrix, Vector
@@ -35,14 +34,34 @@ def geometry(obj, graph):
     return tree
 
 
+def missile_vertices():
+    # Load exactly the GLB used by the game, omitting the emissive plume.
+    path = Path(__file__).resolve().parent.parent / "assets/missile.glb"
+    original = bpy.context.scene
+    scratch = bpy.data.scenes.new("Store check")
+    bpy.context.window.scene = scratch
+    try:
+        bpy.ops.import_scene.gltf(filepath=str(path))
+        bpy.context.view_layer.update()
+        points = []
+        for obj in scratch.objects:
+            if obj.type != 'MESH':
+                continue
+            mesh = obj.data
+            for tri in mesh.loop_triangles:
+                if not mesh.materials[tri.material_index].get('flare'):
+                    points.extend(obj.matrix_world @ mesh.vertices[i].co for i in tri.vertices)
+        if not points:
+            raise ValueError("No solid missile geometry")
+        print("Missile solid triangles", len(points)//3)
+        return points
+    finally:
+        bpy.context.window.scene = original
+        bpy.data.scenes.remove(scratch)
+
+
 def loaded_stores(graph, fixed):
-    # Use the game's solid triangles in Blender coordinates, omitting plume quads.
-    path = Path(__file__).resolve().parent.parent / "assets/missile.mesh"
-    vertices = [
-        Vector((x, -z, y))
-        for x, y, z, _, _, _, _, _, flare, _, _ in iter_unpack("<11f", path.read_bytes())
-        if flare < 0.5
-    ]
+    vertices = store_vertices
     faces = [(i, i + 1, i + 2) for i in range(0, len(vertices), 3)]
     for station in ("Inner R", "Inner L", "Outer R", "Outer L"):
         mount = bpy.data.objects[station].evaluated_get(graph)
@@ -122,6 +141,7 @@ master, = [s for s in bpy.data.scenes if "Elevon L" in s.objects and "game_lod" 
 levels = [s for s in bpy.data.scenes if "game_lod" in s]
 if sorted(s["game_lod"] for s in levels) != [0, 1]:
     raise ValueError("Expected one game scene per LOD (0 and 1)")
+store_vertices = missile_vertices()
 check(master)
 for scene in levels:
     for name in ("Gun exit", "Inner R", "Inner L", "Outer R", "Outer L", "Exhaust R", "Tip R"):

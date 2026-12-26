@@ -96,10 +96,8 @@ when all humans finish.
    mesh objects with material slots, X right, Y forward and Z up. Save the
    .blend, then regenerate the corresponding asset, for example
    `blender -b art/arrow.blend --python-exit-code 1 -P art/export.py`.
-   Commit the master, mesh and any exported texture maps together. The
-   exporter writes triangle lists with 11 little-endian floats per vertex.
-   The default layout is position, normal, RGB, metallic and glow. Keep the shared
-   exhaust and tip empties aligned in Blender when moving those parts.
+   Commit the master and its self-contained binary glTF 2.0 file together.
+   Align the exhaust and tip empties in Blender when moving those parts.
 4. Run `cargo test`, `cargo fmt --check` and
    `cargo clippy --all-targets -- -D warnings`. With a graphical display,
    `cargo run -- --capture` saves deterministic screen checks to captures/.
@@ -112,6 +110,18 @@ when all humans finish.
 
 The same exporter handles mesh art, icons and independent physics cages.
 Run it on the file you edited, then rebuild so embedded assets are current.
+The four fighter GLBs load from assets/ in this checkout, one at a time.
+The smaller visual assets are compiled into the executable. Physics uses
+independent .cage files.
+
+The Rust loader supports the layout produced by art/export.py. Each scene
+has flat root nodes and indexed triangles grouped by material. Geometry
+with the same transform is batched into one mesh. Blender objects remain
+editable in the master. Each fighter has two scenes, near (default) and far.
+To inspect a GLB in Blender, enable **Import Scene as Collection** and hide
+one collection. Otherwise both LODs can appear on top of each other.
+The game reads standard PBR maps and named extras for controls and effects.
+An ordinary viewer won't reproduce the game's custom shaders.
 
 ```sh
 blender -b art/flight_marker.blend --python-exit-code 1 -P art/export.py
@@ -131,7 +141,7 @@ cargo run --locked -- --capture
 3. In `tracer`, `wake` and `spark`, X spans the width from −1 to +1 and Z
    runs along the strip from 0 to 1. `contrail` and `chaff` use crossed
    planes along negative Blender Y. `shard` and `fire_slice` supply the debris
-   and volume profiles. For `nozzle` and `missile_glow`, material red stores
+   and volume profiles. For `nozzle` and `missile_glow`, material `glow_radius` stores
    the reference half width and `glow` sets intensity. The missile shell
    remains in `missile.blend`.
 4. Tune colours, widths, chaff and explosions in `art/vfx/presets.txt`.
@@ -190,7 +200,7 @@ game axes and attribute values directly to `assets/<ship>_cage.cage`.
 
    The exporter finds scenes by their integer `game_lod` property (0 or 1)
    regardless of which scene is open. It writes their render-visible meshes
-   as `arrow.mesh` and `arrow_far.mesh`. It copies the packed 2048 × 1024
+   as two scenes in `arrow.glb`. It embeds the packed 2048 × 1024
    `Arrow game base`, `Arrow game orm`, `Arrow game normal` and shared
    1024 × 1024 `Arrow detail` PNGs verbatim. The master retains its 4K maps.
    The detail atlas stores mirrored lettering in R/G and seam slopes in B/A.
@@ -204,13 +214,10 @@ game axes and attribute values directly to `assets/<ship>_cage.cage`.
    fragment shader derives its frame from position and UV derivatives.
    Canopy transparency uses a separate blended pass. Reflections use an
    approximation of the sky and ground.
-4. Textured vertices reuse the last five floats for UV, emission, surface
-   tag and auxiliary data. Tag 4 identifies opaque skin and 5 glazing.
-   Negative emission marks steady position lights. For tags 4.1 and 4.2
-   (left and right elevons), the emission and auxiliary slots instead hold
-   the Blender Z and Y coordinates of the hinge. Changing the origin moves
-   the pivot after export. The draw path indexes the intact mesh once and
-   reuses the same vertices for the individual breakaway regions.
+4. The Rust loader assigns surface tags 4 for opaque skin and 5 for glass.
+   Negative radiance marks steady position lights. Arrow uses the same
+   control node layout as the other jets. The intact mesh and the individual
+   breakaway regions share GPU vertices.
 
 ## Volt, Comet and Swift workshop
 
@@ -218,14 +225,14 @@ game axes and attribute values directly to `assets/<ship>_cage.cage`.
    for systems and access. These volumes stay hidden during export.
    Work on the high resolution master first, then carry changes to both
    editable LOD scenes. The exporter copies evaluated geometry from
-   `game_lod` 0 and 1 into `<ship>.mesh` and `<ship>_far.mesh`. It performs
+   `game_lod` 0 and 1 into `<ship>.glb`. It performs
    no mesh reduction. The same 120/150 pixel thresholds apply to all jets,
    using the full span of each close mesh. Your own aircraft stays at LOD 0
    in the main view.
 2. Rotate each surface around its local X axis, except for Comet's
-   rudders, which use local Z. Save at neutral. Export writes each pivot and unit axis in
-   game coordinates to the corresponding `.hinges` file. Commit it with
-   the mesh. Each pair is stored left then right, in the order elevons,
+   rudders, which use local Z. Save at neutral. Each control node stores its pivot in
+   `translation`, with its role and unit axis in `extras.control` and
+   `extras.axis`. Each pair is stored left then right, in the order elevons,
    rudders, then root flaps where fitted. The vertex shader uses auxiliary
    values 11 through 16 to select these rotations. Rudders use differential
    input and Volt's root flaps follow pitch. These are visual responses.
@@ -234,10 +241,10 @@ game axes and attribute values directly to `assets/<ship>_cage.cage`.
    share the packed PNGs named for the aircraft followed by ` game base`,
    ` game orm` or ` game normal`, e.g. `Swift game base`.
 3. Keep the empties named `Gun exit`, `Inner R`, `Inner L`, `Outer R`,
-   `Outer L`, `Exhaust R` and `Tip R` on the airframe. The exporter writes
-   their positions to `.mounts.rs` using game axes. The last two points
+   `Outer L`, `Exhaust R` and `Tip R` on the airframe. Both scenes share
+   these seven named attachment nodes in game coordinates. The last two points
    are mirrored to place the opposite exhaust and wingtip trail.
-4. The clearance check reads the solid triangles from `assets/missile.mesh`
+4. The clearance check reads the solid triangles from `assets/missile.glb`
    and checks all four stores against each other, the skin and the moving
    surfaces. It also casts a ray forward from the muzzle.
    Run the following from the repository root to check for intersections
@@ -320,7 +327,7 @@ and fades out when paused. All WAVs are embedded at build time.
 Edit `art/missile.blend` and export with
 `blender -b art/missile.blend --python-exit-code 1 -P art/export.py`.
 Pack the updated **Missile paint** image before saving. The exporter copies
-its packed PNG to `assets/missile.png`. The red stripe and fin tips are the
+its packed PNG into `assets/missile.glb`. The red stripe and fin tips are the
 team-colour mask. Player slots 1 through 4 use orange-red, cyan, lime and
 magenta, independent of ship choice. The missile vertex stream uses the
 three colour fields for UV and the material's flare flag. The engine draws

@@ -105,27 +105,27 @@ impl Gfx {
             glow::TEXTURE_MIN_FILTER,
             glow::LINEAR_MIPMAP_LINEAR as i32,
         );
-        let read_mesh = |name: &str| {
-            std::fs::read(format!("{}/assets/{name}.mesh", env!("CARGO_MANIFEST_DIR")))
-                .unwrap()
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-                .collect::<Vec<f32>>()
-        };
         // Upload one high-res airframe at a time. Wrecks only need panel
         // transforms after the GPU has both sets of indices.
         let mut effects = crate::effects::Effects::new(&gl);
-        let frames = AIRFRAMES.map(|name| {
-            let mesh = read_mesh(name);
-            let mut parts = crate::effects::Effects::fracture(
-                &mesh,
-                AIRFRAMES.iter().position(|&n| n == name).unwrap(),
-            );
-            let mut frame = Airframe::new(&gl, &mesh, &parts, name);
-            {
-                let low = read_mesh(&format!("{name}_far"));
-                frame.far = Some(Box::new(Airframe::new(&gl, &low, &[], name)));
+        let mut maps = Vec::new();
+        let mut detail = None;
+        let frames = std::array::from_fn(|ship| {
+            let name = AIRFRAMES[ship];
+            let plane = crate::asset::Model::plane(ship);
+            let upload = |name, format| crate::lighting::decode_map(&gl, plane.png(name), format);
+            maps.push([
+                upload("base", glow::SRGB8_ALPHA8),
+                upload("orm", glow::RGBA8),
+                upload("normal", glow::RGBA8),
+            ]);
+            if ship == 0 {
+                detail = Some(upload("detail", glow::RGBA8));
             }
+            let mesh = plane.geometry(0);
+            let mut parts = crate::effects::Effects::fracture(&mesh, ship);
+            let mut frame = Airframe::new(&gl, &mesh, &parts, name);
+            frame.far = Some(Box::new(Airframe::new(&gl, &plane.geometry(1), &[], name)));
             for part in &mut parts {
                 part.tris = Vec::new();
             }
@@ -138,7 +138,7 @@ impl Gfx {
             cache: Default::default(),
             post: crate::post::Post::new(&gl),
             effects,
-            light: crate::lighting::Lighting::new(&gl),
+            light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
             gl,
             world,
             ui,
@@ -146,7 +146,15 @@ impl Gfx {
             buf,
             font,
             widths,
-            props: ["repair", "ammo", "missile"].map(read_mesh),
+            props: [
+                crate::asset::Model::new(include_bytes!("../assets/repair.glb"))
+                    .expanded()
+                    .into_flattened(),
+                crate::asset::Model::new(include_bytes!("../assets/ammo.glb"))
+                    .expanded()
+                    .into_flattened(),
+                crate::asset::MISSILE.expanded().into_flattened(),
+            ],
             mesh: vec![],
             hud: vec![],
             plume: vec![],
@@ -434,40 +442,21 @@ impl Airframe {
         self.instances
             .push((transform, vec3(0., 0., -1. - heat), Some(index), false));
     }
-    unsafe fn new(g: &Context, mesh: &[f32], parts: &[crate::effects::Panel], name: &str) -> Self {
-        let hinges = if name == "arrow" {
-            Vec::new()
-        } else {
-            let data = std::fs::read(format!(
-                "{}/assets/{name}.hinges",
-                env!("CARGO_MANIFEST_DIR")
-            ))
-            .unwrap();
-            assert_eq!(data.len(), if name == "volt" { 6 } else { 4 } * 24);
-            data.chunks_exact(24)
-                .map(|record| {
-                    let v: [f32; 6] = std::array::from_fn(|j| {
-                        f32::from_le_bytes(record[j * 4..j * 4 + 4].try_into().unwrap())
-                    });
-                    (Vec3::from_slice(&v), Vec3::from_slice(&v[3..]).normalize())
-                })
-                .collect()
-        };
+    unsafe fn new(
+        g: &Context,
+        mesh: &crate::asset::Geometry,
+        parts: &[crate::effects::Panel],
+        name: &str,
+    ) -> Self {
+        let hinges = mesh.hinges.clone();
         let vao = g.create_vertex_array().unwrap();
         g.bind_vertex_array(Some(vao));
-        let mut unique = std::collections::HashMap::<[u32; 11], u32>::new();
-        let mut vertices = Vec::<f32>::new();
-        let mut indices = Vec::<u32>::new();
-        let mut glass = Vec::<u32>::new();
-        let mut original = Vec::with_capacity(mesh.len() / 11);
-        for v in mesh.chunks_exact(11) {
-            let key = std::array::from_fn(|i| v[i].to_bits());
-            let id = *unique.entry(key).or_insert_with(|| {
-                let next = vertices.len() / 11;
-                vertices.extend_from_slice(v);
-                next as u32
-            });
-            original.push(id);
+        let vertices = &mesh.vertices;
+        let mut indices = Vec::new();
+        let mut glass = Vec::new();
+        let original = &mesh.indices;
+        for &id in original {
+            let v = &vertices[id as usize];
             if v[9] == 5. {
                 glass.push(id)
             } else {
@@ -481,7 +470,7 @@ impl Airframe {
             .map(|part| {
                 let offset = indices.len();
                 for &start in &part.tris {
-                    let i = start / 11;
+                    let i = start;
                     indices.extend_from_slice(&original[i..i + 3]);
                 }
                 ((indices.len() - offset) as i32, offset as i32 * 4)
@@ -492,7 +481,7 @@ impl Airframe {
             original.len() * if parts.is_empty() { 1 } else { 2 }
         );
         for (target, bytes) in [
-            (glow::ARRAY_BUFFER, bytemuck::cast_slice(&vertices)),
+            (glow::ARRAY_BUFFER, bytemuck::cast_slice(vertices)),
             (glow::ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(&indices)),
         ] {
             g.bind_buffer(target, Some(g.create_buffer().unwrap()));
@@ -510,7 +499,7 @@ impl Airframe {
             panels,
             hinges,
             arrow_detail: name == "arrow",
-            span: mesh.chunks_exact(11).map(|v| v[0].abs()).fold(0., f32::max) * 2.,
+            span: vertices.iter().map(|v| v[0].abs()).fold(0., f32::max) * 2.,
             far: None,
             instances: Vec::new(),
         }
@@ -586,51 +575,44 @@ impl Airframe {
 
 #[test]
 fn moving_surfaces_have_matching_hinges() {
-    for name in &AIRFRAMES[1..] {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets")
-            .join(name);
-        let bytes = std::fs::read(path.with_extension("hinges")).unwrap();
-        let count = if *name == "volt" { 6 } else { 4 };
-        assert_eq!(bytes.len(), count * 24);
-        let scalar = |part: &[u8]| f32::from_le_bytes(part.try_into().unwrap());
-        for (i, record) in bytes.chunks_exact(24).enumerate() {
-            let v: [f32; 6] = std::array::from_fn(|n| scalar(&record[4 * n..4 * n + 4]));
-            let axis = Vec3::from_slice(&v[3..]);
-            assert!((axis.length() - 1.).abs() < 0.0001);
-            assert_eq!(v[0] < 0., i % 2 == 0, "{name} side {i}");
-            assert!(if (2..4).contains(&i) {
-                axis.y > 0.
-            } else {
-                axis.x > 0.
-            });
-        }
-        for file in [format!("{name}.mesh"), format!("{name}_far.mesh")] {
-            let mesh = std::fs::read(path.with_file_name(&file)).unwrap();
-            assert_eq!(mesh.len() % 132, 0);
+    for (ship, name) in AIRFRAMES.iter().enumerate() {
+        let plane = crate::asset::Model::plane(ship);
+        let near = plane.geometry(0);
+        let far = plane.geometry(1);
+        assert_eq!(near.hinges, far.hinges);
+        for mesh in [near, far] {
+            let count = [2, 6, 4, 4][ship];
+            assert_eq!(mesh.hinges.len(), count);
+            for (i, (origin, axis)) in mesh.hinges.iter().enumerate() {
+                assert!(axis.is_normalized());
+                assert_eq!(origin.x < 0., i % 2 == 0, "{name} side {i}");
+                assert!(if (2..4).contains(&i) {
+                    axis.y > 0.
+                } else {
+                    axis.x > 0.
+                });
+            }
             let mut found = vec![false; count];
-            for tri in mesh.chunks_exact(132) {
-                let tag = scalar(&tri[40..44]);
-                if tag >= 11. {
-                    assert_eq!(tag, scalar(&tri[84..88]));
-                    assert_eq!(tag, scalar(&tri[128..132]));
-                    found[tag as usize - 11] = true;
+            for tri in mesh.indices.chunks_exact(3) {
+                let aux = |i: usize| mesh.vertices[tri[i] as usize][10];
+                if aux(0) >= 11. {
+                    assert_eq!(aux(0), aux(1));
+                    assert_eq!(aux(0), aux(2));
+                    found[aux(0) as usize - 11] = true;
                 }
             }
-            assert!(found.iter().all(|&b| b), "{file} missing control surface");
+            assert!(found.into_iter().all(|v| v), "{name} missing control");
         }
     }
 }
 
 #[test]
 fn arrow_wing_stencils_keep_the_master_projection() {
-    for name in ["arrow", "arrow_far"] {
-        let mesh =
-            std::fs::read(format!("{}/assets/{name}.mesh", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    for name in 0..=1 {
+        let mesh = crate::asset::Model::plane(0).geometry(name);
         let mut sides = [0usize; 2];
-        for vertex in mesh.chunks_exact(44) {
-            let scalar =
-                |i: usize| f32::from_le_bytes(vertex[i * 4..i * 4 + 4].try_into().unwrap());
+        for vertex in mesh.vertices {
+            let scalar = |i: usize| vertex[i];
             let (x, y, z) = (scalar(0), scalar(1), scalar(2));
             let side = usize::from(x < 0.);
             let u = scalar(6) * 4096. - 3072. * side as f32;
@@ -652,30 +634,25 @@ fn arrow_wing_stencils_keep_the_master_projection() {
 
 #[test]
 fn lod_pairs_preserve_extent_and_valid_normals() {
-    for name in AIRFRAMES {
-        let [near, far] = ["", "_far"].map(|suffix| {
-            let file = format!("{name}{suffix}.mesh");
-            let data = std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("assets")
-                    .join(&file),
-            )
-            .unwrap();
-            assert!(!data.is_empty() && data.len().is_multiple_of(132), "{file}");
+    for (ship, name) in AIRFRAMES.iter().enumerate() {
+        let [near, far] = [0, 1].map(|level| {
+            let file = format!("{name} {level}");
+            let data = crate::asset::Model::plane(ship).geometry(level);
+            assert!(
+                !data.indices.is_empty() && data.indices.len().is_multiple_of(3),
+                "{file}"
+            );
             let mut lo = Vec3::splat(f32::INFINITY);
             let mut hi = -lo;
-            for vertex in data.chunks_exact(44) {
-                let v: [f32; 11] = std::array::from_fn(|i| {
-                    f32::from_le_bytes(vertex[4 * i..4 * i + 4].try_into().unwrap())
-                });
+            for v in &data.vertices {
                 assert!(v.iter().all(|x| x.is_finite()), "{file}");
-                let p = Vec3::from_slice(&v);
+                let p = Vec3::from_slice(v);
                 let normal = Vec3::from_slice(&v[3..]);
                 assert!(normal.is_normalized(), "{file} invalid normal at {p}");
                 lo = lo.min(p);
                 hi = hi.max(p);
             }
-            (lo, hi, data.len())
+            (lo, hi, data.indices.len())
         });
         assert!(far.2 < near.2, "{name} far mesh must be smaller");
         // Catch missing wingtips, noses or tails while allowing simpler profiles.
