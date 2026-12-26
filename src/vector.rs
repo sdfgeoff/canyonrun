@@ -5,7 +5,7 @@ use crate::{ground::Shore, landscape, render::Gfx, scene::rgb, sim::*};
 use glam::*;
 use std::sync::LazyLock;
 
-const ROWS: usize = 61;
+const ROWS: usize = 181;
 const COLS: usize = 9217;
 const START: f32 = -1536.;
 const END: f32 = 12288.;
@@ -48,7 +48,7 @@ static MAP: LazyLock<Map> = LazyLock::new(|| {
             let j = n % ROWS;
             let value = |b: usize| u16::from_be_bytes([p[b], p[b + 1]]) as f32;
             let delta = (vec3(value(0), value(2), value(4)) - 32768.) / vec3(32., 64., 256.);
-            let pos = vec3(30. * (j as f32 - 30.), 0., -START - DX * i as f32) + delta;
+            let pos = vec3(10. * (j as f32 - 90.), 0., -START - DX * i as f32) + delta;
             pos.extend(value(6) / 65535.)
         })
         .collect();
@@ -60,10 +60,10 @@ pub fn active(k: usize, i: i32) -> bool {
 pub fn span(i: i32) -> bool {
     MAP.arches.contains(&i)
 }
-const TOE: usize = 10;
-const CREST: usize = 25;
+const TOE: usize = 30;
+const CREST: usize = 66;
 fn sample(side: f32, i: usize, j: usize) -> Vec4 {
-    MAP.samples[i * ROWS + if side < 0. { 30 - j } else { 30 + j }]
+    MAP.samples[i * ROWS + if side < 0. { 90 - j } else { 90 + j }]
 }
 pub fn banks(i: usize) -> [Vec3; 2] {
     [-1., 1.].map(|side| sample(side, i, 1).truncate())
@@ -97,6 +97,40 @@ fn stride(lod: i32) -> usize {
         _ => 8,
     }
 }
+// Both sides of a cache boundary use the complete section. Thin the
+// interiors only, retaining the shoreline, cliff toe and skyline.
+fn next_row(col: usize, row: usize, step: usize) -> usize {
+    if col.is_multiple_of(64) || step == 1 || row == 0 {
+        return row + 1;
+    }
+    let limit = if row < TOE {
+        TOE
+    } else if row < CREST {
+        CREST
+    } else {
+        ROWS / 2
+    };
+    (row + step.min(3)).min(limit)
+}
+fn triangles(col: usize, step: usize, mut emit: impl FnMut([(usize, usize); 3])) {
+    let end = col + step;
+    let (mut left, mut right) = (0, 0);
+    while left < ROWS / 2 || right < ROWS / 2 {
+        let a = (col, left);
+        let b = (end, right);
+        let l = next_row(col, left, step);
+        let r = next_row(end, right, step);
+        // Zip neighbouring sections together, keeping the collision
+        // diagonal on all full-resolution quads.
+        if right < ROWS / 2 && (left == ROWS / 2 || r <= l) {
+            right = r;
+            emit([a, b, (end, right)]);
+        } else {
+            left = l;
+            emit([a, b, (col, left)]);
+        }
+    }
+}
 pub fn draw(g: &mut Gfx, i: i32, side: f32, lod: i32) {
     let first = column(i * 2);
     let step = stride(lod);
@@ -105,24 +139,22 @@ pub fn draw(g: &mut Gfx, i: i32, side: f32, lod: i32) {
         if side < 0. {
             g.water(0, banks(col), banks(col + step));
         }
-        for row in 0..ROWS / 2 {
-            let [a, b, c, d] = quad(side, col, row, step);
-            let (base, material) = if row < TOE {
-                (rgb(0x91572e), -0.23)
+        triangles(col, step, |indices| {
+            let tri = indices.map(|(i, j)| sample(side, i, j));
+            let (base, material) = if indices[0].1.min(indices[1].1) < TOE {
+                (rgb(0x91572e), -0.22)
             } else {
                 (stone, -0.11)
             };
-            for tri in [[a, b, c], [a, c, d]] {
-                let [u, v, w] = tri.map(Vec4::truncate);
-                let normal = (v - u).cross(w - u).normalize_or_zero();
-                for p in tri {
-                    g.mesh.extend(p.truncate().to_array());
-                    g.mesh.extend(normal.to_array());
-                    g.mesh.extend((base * (0.5 + 0.85 * p.w)).to_array());
-                    g.mesh.extend([material, 0., 0., 0., 0.]);
-                }
+            let [u, v, w] = tri.map(Vec4::truncate);
+            let normal = (v - u).cross(w - u).normalize_or_zero();
+            for p in tri {
+                g.mesh.extend(p.truncate().to_array());
+                g.mesh.extend(normal.to_array());
+                g.mesh.extend((base * (0.5 + 0.85 * p.w)).to_array());
+                g.mesh.extend([material, 0., 0., 0., 0.]);
             }
-        }
+        });
     }
 }
 // At most two candidate cells along the course (each vertex moves < half
@@ -241,6 +273,25 @@ mod tests {
     #[test]
     fn every_detail_level_samples_the_same_strip_edges() {
         for lod in [0, 40, 60] {
+            let step = stride(lod);
+            for i in (0..64).step_by(step) {
+                let mut area = 0;
+                triangles(i, step, |[(x, y), (u, v), (s, t)]| {
+                    let twice = (u - x) * if s == x { t - y } else { t - v };
+                    assert!(twice > 0);
+                    area += twice;
+                    if u == s && s == 64 {
+                        assert_eq!(t - v, 1);
+                    }
+                    if x == s && x == 0 {
+                        assert_eq!(t - y, 1);
+                    }
+                    for row in [1, TOE, CREST] {
+                        assert!(!(y.min(v) < row && t > row));
+                    }
+                });
+                assert_eq!(area, step * 2 * (ROWS / 2));
+            }
             let cols: Vec<_> = (0..COLS).step_by(stride(lod)).collect();
             for seam in (0..COLS).step_by(64) {
                 assert!(cols.contains(&seam));

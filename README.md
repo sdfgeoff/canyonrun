@@ -315,7 +315,7 @@ after the camera pass.
 ### Redrock terrain
 
 1. Edit the continuous grid in `art/redrock.blend`. Its UVs index one
-   61 × 9217 image from ridge to ridge, including the riverbed and bank
+   181 × 9217 image from ridge to ridge, including the riverbed and bank
    boulders. Keep the grid topology and UVs. Paint the Sandstone vertex
    group for broad colour variation over world-space stone detail.
 2. Blender Y runs along the course. Sections are 1.5 m apart, starting
@@ -329,7 +329,8 @@ after the camera pass.
    offsets in game coordinates. Alpha stores the paint weight. Run
    `cargo test --locked` before reviewing the flight path.
 4. The CPU decodes once and builds cached strips at 1.5, 3 or 12 m
-   spacing. Contact queries use the finest grid independent of view.
+   spacing. Distant strips also skip interior samples across the valley,
+   keeping the full seam at each 96 m boundary. Contact queries use the finest grid independent of view.
    The race line, ceiling, pillars, bridge geometry and plants remain
    separate. The other courses still use the procedural terrain path.
 

@@ -501,7 +501,13 @@ void main() {
       base *= vec3(.57, .64, .69) * (.66 + .63 * grain.r) * (1. - .4 * wet);
       rough = mix(.68, .27, wet);
     } else if (biome == 0) {
-      base *= vec3(1.07, .81, .72);
+      // Iron-rich broken faces, buff sand on flatter shelves and pale caps.
+      float shelf = smoothstep(.49,.91,n.y);
+      float bleach = smoothstep(42.,88.,P.y + grain.r * 9.);
+      vec3 iron = base * vec3(.94,.87,.83);
+      vec3 dust = vec3(.49,.295,.149) * (.26 + grain.r*.67 + h*.34);
+      base = mix(iron, dust, .42*shelf + .12*bleach);
+      base *= mix(vec3(1.),vec3(1.17,1.26,1.32),bleach);
       rough = .82;
     } else
       rough = biome == 1 ? .31 : .84;
@@ -516,6 +522,11 @@ void main() {
     float facing = (1. - smoothstep(-.81, .32, dot(n, sun)));
     skyLight *= vec3(.54, .76, 1.05);
     skyLight += bounce * facing * (.54 + .46 * vis);
+  }
+  if (biome == 0 && M.x < 0. && M.x > -.3) {
+    // Fill shadowed recesses from the facing cliff and the open river.
+    skyLight += vec3(.115,.105,.104) * (1. - .72*vis);
+    occlusion = mix(.68,1.,smoothstep(1.,55.,P.y));
   }
   if (M.x >= 0.)
     occlusion = 1.;

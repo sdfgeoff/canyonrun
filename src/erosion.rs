@@ -43,7 +43,11 @@ pub fn shade(mesh: &mut [f32]) {
             }
             let face = Vec3::from_slice(&v[3..]);
             let smooth = aligned(face, n.normalize_or_zero());
-            let strength = if v[9] == -0.13 { 0.64 } else { 0.87 };
+            let strength = match v[9] {
+                -0.13 => 0.64,
+                -0.11 | -0.22 => 0.42 + 0.48 * smooth.dot(face).max(0.).powi(6),
+                _ => 0.87,
+            };
             let normal = face.lerp(smooth, strength).normalize_or_zero();
             let color = Vec3::from_slice(&v[6..]).lerp(c / w, 0.84);
             v[3..6].copy_from_slice(&normal.to_array());
