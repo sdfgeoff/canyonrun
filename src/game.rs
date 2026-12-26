@@ -1,3 +1,4 @@
+use crate::shapes as art;
 use crate::{render::*, scene::*, sim::*};
 use glam::*;
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -201,13 +202,7 @@ impl Game {
                     g.begin(rect, c * 0.7);
                     let q = Quat::from_rotation_y(2.4 + t * 0.39);
                     g.model(model, Vec3::ZERO, q, 1.);
-                    for j in 0..80 {
-                        let p = |i: f32| vec3(i.cos() * 4.55, -1.1, i.sin() * 4.55);
-                        let a = j as f32 * std::f32::consts::TAU / 80.;
-                        if j % 10 != 0 {
-                            g.line(p(a), p(a + 0.0786), 0.023, ICE.truncate(), 1.4)
-                        }
-                    }
+                    g.stamp(&art::SELECT, Vec3::ZERO, Mat3::IDENTITY, 1.);
                     g.lamps.push((vec3(2., 4., 4.), vec3(5., 6., 8.), 12.));
                     g.world(
                         vec3(0., 8., 10.) * (1.5 / (sw / sh)).max(1.),

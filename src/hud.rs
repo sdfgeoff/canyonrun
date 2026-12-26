@@ -1,3 +1,4 @@
+use crate::shapes as art;
 use crate::{render::Gfx, sim::*};
 use glam::*;
 
@@ -6,10 +7,6 @@ const WARN: Vec4 = vec4(1., 0.78, 0.21, 1.);
 const DARK: Vec4 = vec4(0., 0.047, 0.052, 0.76);
 
 impl Gfx {
-    fn stroke(&mut self, a: Vec2, b: Vec2, c: Vec4) {
-        self.segment(a, b, 4., DARK);
-        self.segment(a, b, 2., c);
-    }
     // Centre labels on their instrument. Keep a dark keyline on snow and sunlit rock.
     fn label(&mut self, p: Vec2, h: f32, s: &str, c: Vec4) {
         let p = p - vec2(self.text_width(h, s) * 0.5, h * 0.5);
@@ -26,23 +23,8 @@ impl Gfx {
             return;
         }
         let p = self.size * 0.5 * (Vec2::ONE + vec2(v.x, -v.y) / v.w);
-        let ring = |i: i32| p + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 24.) * 7.;
-        for width in [5., 2.5] {
-            let c = if width > 3. { DARK } else { GREEN };
-            for i in 0..24 {
-                self.segment(ring(i), ring(i + 1), width, c)
-            }
-            for d in [Vec2::X, Vec2::NEG_X, Vec2::NEG_Y] {
-                self.segment(
-                    p + d * 7.,
-                    p + d * if d.y == 0. { 20. } else { 14. },
-                    width,
-                    c,
-                );
-            }
-        }
+        self.icon(&art::FLIGHT, p, Vec2::ONE, GREEN, 1.);
     }
-
     fn stores(&mut self, a: &Pilot) {
         let y = self.size.y - 34.;
         let right = self.size.x - 46.;
@@ -56,61 +38,26 @@ impl Gfx {
             } else {
                 GREEN
             };
-            // Cartridge case, pointed nose and rim.
-            for (pad, col) in [(1.7, DARK), (0., c)] {
-                self.panel(
-                    x - 4. - pad,
-                    y - 4. - pad,
-                    8. + 2. * pad,
-                    12. + 2. * pad,
-                    col,
-                );
-                self.panel(
-                    x - 4.5 - pad,
-                    y + 10. - pad,
-                    9. + 2. * pad,
-                    2.5 + 2. * pad,
-                    col,
-                );
-                for j in 0..4 {
-                    let r = 1. + j as f32 * 0.8 + pad;
-                    self.panel(
-                        x - r,
-                        y - 13. + j as f32 * 2. - pad,
-                        2. * r,
-                        2. + 2. * pad,
-                        col,
-                    );
-                }
-            }
+            self.icon(&art::CARTRIDGE, vec2(x, y), Vec2::ONE, c, 1.);
         }
         for i in 0..4 {
             let p = vec2(right - i as f32 * 23., y);
             let c = if i < a.rockets { GREEN } else { DARK };
-            for (pad, col) in [(3., DARK), (0., c)] {
-                self.segment(p - Vec2::Y * 15., p + Vec2::Y * 14., 5. + pad, col);
-                for d in [-1., 1.] {
-                    for (y, w) in [(-7., 6.), (5., 8.)] {
-                        self.segment(p + vec2(0., y), p + vec2(d * w, y + 8.), 3. + pad, col);
-                    }
-                }
-            }
+            self.icon(&art::ROCKET, p, Vec2::ONE, c, 1.);
         }
         // Afterburner reserve, empty segments remain visible against bright terrain.
         for i in 0..10 {
             let x = 38. + i as f32 * 17.;
             let fill = (a.fuel * 0.1 - i as f32).clamp(0., 1.);
-            self.panel(x - 2., y - 10., 17., 20., DARK);
-            self.panel(
-                x,
-                y - 8.,
-                13. * fill,
-                16.,
+            self.icon(
+                &art::GAUGE,
+                vec2(x, y),
+                Vec2::ONE,
                 if a.burn { WARN } else { GREEN },
+                fill,
             );
         }
     }
-
     fn lock_square(&mut self, camera: Mat4, target: Vec3) {
         let v = camera * target.extend(1.);
         if v.w <= 0. {
@@ -119,12 +66,8 @@ impl Gfx {
         let p = self.size * 0.5 * (Vec2::ONE + vec2(v.x, -v.y) / v.w);
         let r = (self.size.y * 3.5 / v.w).clamp(17., 65.);
         let p = p.clamp(Vec2::splat(r + 4.), self.size - Vec2::splat(r + 4.));
-        for d in [-r, r] {
-            self.stroke(p + vec2(-r, d), p + vec2(r, d), WARN);
-            self.stroke(p + vec2(d, -r), p + vec2(d, r), WARN);
-        }
+        self.icon(&art::LOCK, p, Vec2::splat(r / 30.), WARN, 1.);
     }
-
     pub fn flight_hud(&mut self, r: &Race, i: usize, camera: Mat4) {
         let a = &r.pilots[i];
         let Vec2 { x: w, y: h } = self.size;
@@ -168,12 +111,13 @@ impl Gfx {
 
         // Group the ship and weapon state at the edges. Only expand for damage or cooldown.
         for (x, side, expanded) in [(21., 1., a.hull < 100.), (w - 21., -1., a.flare > 0.)] {
-            let top = vec2(x, h - if expanded { 81. } else { 51. });
-            let bottom = vec2(x, h - 16.);
-            self.stroke(top, bottom, GREEN);
-            for p in [top, bottom] {
-                self.stroke(p, p + vec2(side * 10., 0.), GREEN);
-            }
+            self.icon(
+                if expanded { &art::OPEN } else { &art::BRACKET },
+                vec2(x, h - 16.),
+                vec2(side, 1.),
+                GREEN,
+                1.,
+            );
         }
         self.stores(a);
         if a.hull < 100. {

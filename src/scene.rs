@@ -1,3 +1,4 @@
+use crate::shapes as art;
 use crate::{render::Gfx, sim::*};
 use glam::*;
 pub fn rgb(hex: u32) -> Vec3 {
@@ -66,19 +67,28 @@ impl Gfx {
             0.,
         );
         self.strips(k, s, reverse);
-        let f = LENGTH[k];
-        for i in 0..20 {
-            for h in 0..2 {
-                let a = |x, y| point(k, f, x * 5. - 50., y * 5. + 46.);
-                let x = i as f32;
-                let y = h as f32;
-                self.face(
-                    [a(x, y), a(x + 1., y), a(x + 1., y + 1.), a(x, y + 1.)],
-                    Vec3::splat(if (i + h) % 2 == 0 { 1. } else { 0.01 }),
-                    0.,
-                    0.4,
-                )
+        for (station, banner) in [(158., &art::START), (LENGTH[k], &art::FINISH)] {
+            if (s - station).abs() > 1200. {
+                continue;
             }
+            let span = width(k, station) + 0.8;
+            let height = (rim(k, station) + 2.) / 44.;
+            let base = point(k, station, 0., 0.);
+            // Keep both supports outside the flyable volume.
+            for side in [-span, span] {
+                self.stamp(
+                    &art::PYLON,
+                    base + Vec3::X * side,
+                    Mat3::from_diagonal(vec3(1., height, 1.)),
+                    1.,
+                );
+            }
+            self.stamp(
+                banner,
+                base,
+                Mat3::from_diagonal(vec3(span / 50., height, 1.)),
+                1.,
+            );
         }
     }
     pub fn station(&mut self, k: usize, i: i32, step: i32) {
@@ -147,39 +157,24 @@ impl Gfx {
             vec3(0.068, 0.36, 1.)
         };
         let flicker = 1. + 0.035 * (time * 92. + root.x).sin();
-        for (offset, radius, power) in [
-            (-0.146, 0.65, 0.62),
-            (0.005, 0.64, 0.88),
-            (0.139, 0.71, 0.65),
-            (0.24, 1.04, 0.21),
-            (0.391, 0.68, 0.23),
-        ] {
-            let p = root + q * Vec3::Z * offset;
-            let extent = radius * if burner { 1.14 } else { 1. };
-            for (x, y) in [
-                (-1., -1.),
-                (1., -1.),
-                (1., 1.),
-                (-1., -1.),
-                (1., 1.),
-                (-1., 1.),
-            ] {
-                self.plume
-                    .extend((p + q * vec3(x * extent, y * extent, 0.)).to_array());
-                self.plume.extend([
-                    0.,
-                    1.,
-                    0.,
-                    tint.x,
-                    tint.y,
-                    tint.z,
-                    -5.,
-                    0.,
-                    x,
-                    y,
-                    power * flicker,
-                ]);
-            }
+        for v in art::NOZZLE.iter() {
+            let p = Vec3::from_slice(v);
+            let extent = if burner { 1.14 } else { 1. };
+            self.plume
+                .extend((root + q * (p * vec3(extent, extent, 1.))).to_array());
+            self.plume.extend([
+                0.,
+                1.,
+                0.,
+                tint.x,
+                tint.y,
+                tint.z,
+                -5.,
+                0.,
+                p.x / v[6],
+                p.y / v[6],
+                v[10] * flicker,
+            ]);
         }
     }
     fn tracer(&mut self, eye: Vec3, start: Vec3, end: Vec3) {
@@ -194,18 +189,13 @@ impl Gfx {
         let alpha = (8. / length).min(1.);
         // Extend the ends a little so a round viewed straight down its axis still has area.
         let cap = view.cross(across) * radius * 0.5;
-        for (p, u) in [
-            (start - cap, -1.),
-            (end + cap, -1.),
-            (end + cap, 1.),
-            (start - cap, -1.),
-            (end + cap, 1.),
-            (start - cap, 1.),
-        ] {
-            self.plume.extend((p + across * radius * u).to_array());
-            self.plume
-                .extend([0., 1., 0., 1., 0.54, 0.09, -3., 0., u, alpha, 0.]);
-        }
+        self.strip(
+            &art::TRACER,
+            [start - cap, end + cap],
+            [across * radius; 2],
+            Vec3::ONE,
+            [alpha; 2],
+        );
     }
     pub fn nozzle_preview(&mut self, angle: f32) {
         let pos = vec3(0., 27., -56.);
@@ -337,22 +327,17 @@ impl Gfx {
                     let across = rot * Vec3::X;
                     let rad = if burn { 0.82 } else { 0.49 };
                     let c = tint(burn);
-                    for (p, axis, u) in [
-                        (last, prev_side, -1.),
-                        (next, across, -1.),
-                        (next, across, 1.),
-                        (last, prev_side, -1.),
-                        (next, across, 1.),
-                        (last, prev_side, 1.),
-                    ] {
-                        self.plume.extend((p + axis * (u * rad)).to_array());
-                        self.plume
-                            .extend([0., 1., 0., c.x, c.y, c.z, -3., 0., u, w * w, 0.]);
-                    }
+                    self.strip(
+                        &art::WAKE,
+                        [last, next],
+                        [prev_side * rad, across * rad],
+                        c,
+                        [w * w; 2],
+                    );
                     prev_side = across;
                     let edge = pos + rot * wing;
                     if hard && j < 16 {
-                        self.line(tip, edge, 0.042 * w, Vec3::ONE, 0.45)
+                        self.filament(&art::CONTRAIL, tip, edge, 0.042 * w)
                     }
                     last = next;
                     tip = edge;
@@ -365,7 +350,7 @@ impl Gfx {
                         + vec3(rand(j * 123) - 0.5, rand(j * 11) - 0.5, rand(j * 55) + 0.7)
                             * t
                             * 32.;
-                    self.line(p, p + Vec3::Z, 0.1, vec3(1., 0.7, 0.18), 4.);
+                    self.filament(&art::CHAFF, p, p + Vec3::Z, 0.1);
                 }
             }
         }
@@ -390,31 +375,15 @@ impl Gfx {
             let color = missile_color(e.owner);
             let across = (e.to - e.from).cross(eye - e.from).normalize_or(Vec3::X);
             let age = (r.tick - e.tick) as f32;
-            for (p, u, t) in [
-                (e.from, -1., 1.),
-                (e.from, 1., 1.),
-                (e.to, 1., 0.),
-                (e.to, 1., 0.),
-                (e.to, -1., 0.),
-                (e.from, -1., 1.),
-            ] {
-                let life = 1. - (age + t) / WAKE_TICKS as f32;
-                self.plume
-                    .extend((p + across * u * (0.8 - 0.48 * life)).to_array());
-                self.plume.extend([
-                    0.,
-                    1.,
-                    0.,
-                    color.x,
-                    color.y,
-                    color.z,
-                    -3.,
-                    0.,
-                    u,
-                    life * life * 0.72,
-                    0.,
-                ]);
-            }
+            let life = |t: f32| 1. - (age + t) / WAKE_TICKS as f32;
+            let fade = [life(1.), life(0.)];
+            self.strip(
+                &art::WAKE,
+                [e.from, e.to],
+                fade.map(|l| across * (0.8 - 0.48 * l)),
+                color,
+                fade.map(|l| l * l * 0.72),
+            );
         }
         self.explosions(r, eye);
         self.world(eye, look, sky(k), r.time, fov)

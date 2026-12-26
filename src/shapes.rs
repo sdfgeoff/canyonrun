@@ -1,0 +1,107 @@
+// Same position, normal, colour, metallic and emission stream as pickup meshes.
+use crate::render::Gfx;
+use glam::*;
+use std::sync::LazyLock;
+pub type Vertex = [f32; 11];
+type Shape = LazyLock<Vec<Vertex>>;
+macro_rules! shapes {
+ ($($id:ident = $name:literal),*) => {$(
+ pub static $id:Shape=LazyLock::new(|| {
+ let bytes=include_bytes!(concat!("../assets/",$name,".mesh"));
+ assert!(!bytes.is_empty() && bytes.len().is_multiple_of(132));
+ bytes.chunks_exact(44).map(|v| std::array::from_fn(|i| f32::from_le_bytes(v[i*4..i*4+4].try_into().unwrap()))).collect()
+ });
+ )*}
+}
+shapes!(
+    PANEL = "panel",
+    CARTRIDGE = "cartridge",
+    ROCKET = "missile_icon",
+    FLIGHT = "flight_marker",
+    LOCK = "lock",
+    GAUGE = "gauge",
+    BRACKET = "bracket",
+    OPEN = "bracket_open",
+    SELECT = "selection_ring",
+    ARROW_BOARD = "chevron",
+    START = "start",
+    FINISH = "finish",
+    PYLON = "timing_pylon",
+    TRACER = "tracer",
+    WAKE = "wake",
+    SPARK = "spark",
+    CHAFF = "chaff",
+    CONTRAIL = "contrail",
+    SHARD = "shard",
+    SLICE = "fire_slice",
+    NOZZLE = "nozzle"
+);
+
+impl Gfx {
+    pub(crate) fn icon(&mut self, shape: &[Vertex], at: Vec2, scale: Vec2, tint: Vec4, fill: f32) {
+        for v in shape {
+            let fixed = v[10] > 0.;
+            let mut p = vec2(v[0], -v[1]);
+            let color = if fixed {
+                Vec3::from_slice(&v[6..]).extend(v[10])
+            } else {
+                p.x *= fill;
+                Vec3::from_slice(&v[6..]).extend(1.) * tint
+            };
+            p = at + p * scale;
+            self.hud
+                .extend([p.x, p.y, -1., -1., color.x, color.y, color.z, color.w]);
+        }
+    }
+    pub(crate) fn stamp(&mut self, shape: &[Vertex], pos: Vec3, basis: Mat3, power: f32) {
+        let normal = basis.inverse().transpose();
+        for v in shape {
+            let p = Vec3::from_slice(v);
+            self.mesh.extend((pos + basis * p).to_array());
+            self.mesh.extend(
+                (normal * Vec3::from_slice(&v[3..]))
+                    .normalize_or_zero()
+                    .to_array(),
+            );
+            self.mesh.extend_from_slice(&v[6..10]);
+            self.mesh.push(v[10] * power);
+            self.mesh.extend(p.to_array());
+        }
+    }
+    pub(crate) fn filament(&mut self, shape: &[Vertex], start: Vec3, end: Vec3, width: f32) {
+        let d = end - start;
+        if d.length_squared() < 1e-10 || width <= 0. {
+            return;
+        }
+        let (u, v) = d.normalize().any_orthonormal_pair();
+        self.stamp(shape, start, Mat3::from_cols(u * width, v * width, d), 1.);
+    }
+    pub(crate) fn strip(
+        &mut self,
+        shape: &[Vertex],
+        points: [Vec3; 2],
+        sides: [Vec3; 2],
+        tint: Vec3,
+        alpha: [f32; 2],
+    ) {
+        for v in shape {
+            let (u, t) = (v[0], v[1]);
+            let p = points[0].lerp(points[1], t) + sides[0].lerp(sides[1], t) * u;
+            let c = tint * Vec3::from_slice(&v[6..]);
+            self.plume.extend(p.to_array());
+            self.plume.extend([
+                0.,
+                1.,
+                0.,
+                c.x,
+                c.y,
+                c.z,
+                -3.,
+                0.,
+                u,
+                alpha[0] + t * (alpha[1] - alpha[0]),
+                0.,
+            ]);
+        }
+    }
+}

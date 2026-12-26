@@ -13,6 +13,7 @@ mod lighting;
 mod post;
 mod render;
 mod scene;
+mod shapes;
 mod sim;
 mod terrain_cache;
 mod wreck;
@@ -275,6 +276,14 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
     game.action(0, Action::Ok);
     snap(&game, g, "ship");
     game.action(0, Action::Ok);
+    snap(&game, g, "start");
+    let mut finish = Game::new();
+    finish.start();
+    finish.race.time = 5.;
+    let k = finish.race.k;
+    finish.race.pilots[0].p = sim::point(k, sim::LENGTH[k] - 132., 0., 35.);
+    finish.race.pilots[0].speed = sim::CRUISE;
+    snap(&finish, g, "finish");
     for _ in 0..470 {
         game.race.step([Input::default(); 4]);
     }

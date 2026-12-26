@@ -1,3 +1,4 @@
+use crate::shapes as art;
 // Camera-facing volume slices share a world-oriented density field. All views
 // evaluate the same immutable burst records and deterministic fragment paths.
 use crate::{
@@ -63,10 +64,14 @@ impl Effects {
             .collect()
     }
     pub unsafe fn new(g: &Context) -> Self {
-        let shader = program(g, include_str!("burst.vert"), include_str!("burst.frag"));
+        let shader = program(
+            g,
+            include_str!("burst.vert"),
+            include_str!("../art/vfx/burst.frag"),
+        );
         let noise = g.create_texture().unwrap();
         g.bind_texture(TEXTURE_3D, Some(noise));
-        let bytes: Vec<_> = (0..64 * 64 * 64).map(|i| (rand(i) * 255.) as u8).collect();
+        let bytes = include_bytes!("../art/vfx/density.r8");
         g.tex_image_3d(
             TEXTURE_3D,
             0,
@@ -77,7 +82,7 @@ impl Effects {
             0,
             RED,
             UNSIGNED_BYTE,
-            PixelUnpackData::Slice(Some(&bytes)),
+            PixelUnpackData::Slice(Some(bytes)),
         );
         g.generate_mipmap(TEXTURE_3D);
         g.tex_parameter_i32(TEXTURE_3D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
@@ -117,7 +122,8 @@ impl Effects {
             for i in 0..n {
                 let z = 1. - (2. * i as f32 + 1.) / n as f32;
                 let w = (1. - z * z).sqrt();
-                for (u, v) in [(-w, -w), (w, -w), (w, w), (-w, -w), (w, w), (-w, w)] {
+                for vertex in art::SLICE.iter() {
+                    let (u, v) = (vertex[0] * w, vertex[1] * w);
                     let q = x * u + y * v + view * z;
                     self.vertices.extend((c.p + q * c.radius).to_array());
                     self.vertices.extend(q.to_array());
@@ -257,17 +263,15 @@ impl Gfx {
             let tail = path((t - 0.085).max(0.));
             let side = (head - tail).cross(eye - head).normalize_or_zero() * 0.68;
             let strength = 1. - t / 0.75;
-            self.face(
-                [
-                    head + side * 0.35,
-                    head - side * 0.35,
-                    head - side * 0.15 + axis * 0.85,
-                    head + side * 0.15 + axis * 0.85,
-                ],
-                vec3(0.24, 0.067, 0.01),
-                0.,
-                4. * strength,
-            );
+            let normal = side.cross(axis);
+            if normal.length_squared() > 1e-9 {
+                self.stamp(
+                    &art::SHARD,
+                    head,
+                    Mat3::from_cols(side, axis, normal),
+                    strength,
+                );
+            }
             self.streak(head, tail, side, strength);
             for j in 0..5 {
                 let u = t - 0.042 * j as f32;
@@ -287,18 +291,13 @@ impl Gfx {
         }
     }
     fn streak(&mut self, a: Vec3, end: Vec3, side: Vec3, heat: f32) {
-        for (pos, u, v) in [
-            (a, -1., 1.),
-            (a, 1., 1.),
-            (end, -1., 0.),
-            (a, 1., 1.),
-            (end, 1., 0.),
-            (end, -1., 0.),
-        ] {
-            self.plume.extend((pos + side * u).to_array());
-            self.plume
-                .extend([0., 1., 0., 1., 0.54 * heat, 0.035, -3., 0., u, v * heat, 0.]);
-        }
+        self.strip(
+            &art::SPARK,
+            [end, a],
+            [side; 2],
+            vec3(1., heat, 1.),
+            [0., heat],
+        );
     }
     pub fn explosions(&mut self, r: &Race, eye: Vec3) {
         for b in &r.bursts {

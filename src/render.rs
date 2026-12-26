@@ -1,3 +1,4 @@
+use crate::shapes as art;
 use glam::*;
 use glow::{Context, HasContext};
 pub type Rect = [i32; 4];
@@ -17,7 +18,7 @@ pub struct Gfx {
     font: glow::Texture,
     widths: [f32; 128],
     pub mesh: Vec<f32>,
-    hud: Vec<f32>,
+    pub(crate) hud: Vec<f32>,
     pub plume: Vec<f32>,
     pub translucent: Vec<f32>,
     pub rect: Rect,
@@ -49,7 +50,12 @@ pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
 }
 impl Gfx {
     pub unsafe fn new(gl: Context) -> Self {
-        let world = program(&gl, include_str!("world.vert"), include_str!("world.frag"));
+        let world = program(
+            &gl,
+            include_str!("world.vert"),
+            &include_str!("world.frag")
+                .replace("// PLUME_MATERIALS", include_str!("../art/vfx/plume.glsl")),
+        );
         let ui = program(
             &gl,
             r#"#version 330 core
@@ -280,12 +286,6 @@ impl Gfx {
         }
         self.hud.clear()
     }
-    pub fn segment(&mut self, a: Vec2, b: Vec2, width: f32, c: Vec4) {
-        let n = (b - a).normalize_or_zero().perp() * width * 0.5;
-        for p in [a + n, a - n, b + n, b + n, a - n, b - n] {
-            self.hud.extend([p.x, p.y, -1., -1., c.x, c.y, c.z, c.w]);
-        }
-    }
     fn quad(&mut self, x: f32, y: f32, w: f32, h: f32, uv: Vec2, c: Vec4) {
         for (a, b) in [(0., 0.), (1., 0.), (1., 1.), (0., 0.), (1., 1.), (0., 1.)] {
             self.hud.extend([
@@ -301,7 +301,7 @@ impl Gfx {
         }
     }
     pub fn panel(&mut self, x: f32, y: f32, w: f32, h: f32, c: Vec4) {
-        self.quad(x, y, w, h, Vec2::NEG_ONE, c)
+        self.icon(&art::PANEL, vec2(x, y), vec2(w, h), c, 1.)
     }
     pub fn text(&mut self, mut x: f32, y: f32, h: f32, s: &str, c: Vec4) {
         let sc = h / 36.;
