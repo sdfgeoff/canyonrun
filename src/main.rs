@@ -18,6 +18,7 @@ mod scene;
 mod shapes;
 mod sim;
 mod terrain_cache;
+mod vector;
 mod wreck;
 use game::{Action, Game, Page};
 use gilrs::{Axis, Button as B, EventType, GamepadId, Gilrs};

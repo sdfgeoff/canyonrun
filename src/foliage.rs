@@ -196,8 +196,12 @@ impl Gfx {
                 if dry && rand(key) < 0.74 {
                     continue;
                 }
-                let p = crate::landscape::edge(k, i, side, l)
+                let mut p = crate::landscape::edge(k, i, side, l)
                     .lerp(crate::landscape::edge(k, i + 1, side, l), rand(key + 1));
+                if crate::vector::active(k, i) {
+                    p.y = p.y.min(rim(k, -p.z) - 4.);
+                    p.x = crate::vector::wall(k, -p.z, p.y, side);
+                }
                 let size = if dry {
                     0.48 + rand(key + 2) * 1.51
                 } else {

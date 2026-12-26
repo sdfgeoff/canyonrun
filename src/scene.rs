@@ -124,7 +124,18 @@ impl Gfx {
                     } else {
                         21. + 13. * (s / 77. + r / 26.).sin() + 4. * rand(j)
                     };
-                    point(k, s, side * (width(k, s) + 2. + r), h)
+                    point(
+                        k,
+                        s,
+                        side * (width(k, s)
+                            + (if k == 0 && (41..64).contains(&j) {
+                                23.
+                            } else {
+                                2.
+                            })
+                            + r),
+                        h,
+                    )
                 };
                 for [inner, outer] in [[0., 49.], [49., 147.], [147., 360.], [360., 1100.]] {
                     self.face(
@@ -140,7 +151,17 @@ impl Gfx {
                     );
                 }
             }
-            if step > 51 {
+            if crate::vector::active(k, i) {
+                crate::vector::draw(self, i, side, step);
+                if step == 0 {
+                    self.plant(k, i, side);
+                }
+                if step <= 51 && i % 8 == 0 {
+                    self.marker(k, dist, side);
+                }
+                continue;
+            }
+            if step > 51 && !(k == 0 && (i == 39 || i == 64)) {
                 let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
                 self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
                 continue;
@@ -268,9 +289,8 @@ impl Gfx {
         if r.time >= 0. && a.end == 0. {
             eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
         }
-        let c = center(k, -eye.z);
-        let w = width(k, -eye.z) - 2.;
-        eye.x = eye.x.clamp(c - w, c + w);
+        let wall = |side| crate::vector::wall(k, -eye.z, eye.y, side) - side * 2.;
+        eye.x = eye.x.clamp(wall(-1.), wall(1.));
         let mut look = a.p + forward * 15. + Vec3::Y * (1.8 + 8. * pitch);
         if a.grounded() {
             look = a.p + Vec3::Y * 3.5;

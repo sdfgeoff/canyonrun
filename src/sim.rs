@@ -346,7 +346,7 @@ pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
     let q = pillar(k, i);
     p.y < r
         || p.y > rim(k, s) - r
-        || (p.x - center(k, s)).abs() > width(k, s) - r
+        || crate::vector::hit(k, p, r).is_some()
         || (i > 0 && s < LENGTH[k] - 40. && (p - q).xz().length() < 6. + r && p.y < 32. + r)
         || crate::ground::hit(k, p, r).is_some()
 }

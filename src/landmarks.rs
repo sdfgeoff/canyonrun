@@ -13,6 +13,9 @@ pub fn span_at(k: usize, i: i32) -> bool {
     if i < 0 || i as f32 * 12. > LENGTH[k] - 65. || (k != 0 && k != 2) {
         return false;
     }
+    if crate::vector::active(k, i) {
+        return i == crate::vector::arch();
+    }
     let sector = i / 40;
     let key = sector * 127 + k as i32 * 31;
     let offset = if sector < 2 {
@@ -504,7 +507,16 @@ impl Gfx {
 
 impl Gfx {
     pub fn marker(&mut self, k: usize, s: f32, side: f32) {
-        let centre = point(k, s, side * (width(k, s) - 1.6), 18.);
+        let mut centre = point(k, s, side * (width(k, s) - 1.6), 18.);
+        if crate::vector::active(k, (s / 12.) as i32) {
+            // Clear the projecting lip over the entire height of the sign.
+            for dz in -2..=2 {
+                for y in 14..=23 {
+                    let x = crate::vector::wall(k, s + dz as f32, y as f32, side);
+                    centre.x = side * (centre.x * side).min(x * side - 4.5);
+                }
+            }
+        }
         self.stamp(
             &art::ARROW_BOARD,
             centre,

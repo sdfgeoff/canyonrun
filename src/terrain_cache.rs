@@ -77,7 +77,7 @@ impl Gfx {
                 let horizon = self.mesh.len();
                 self.horizon(k, group);
                 crate::erosion::shade(&mut self.mesh);
-                crate::erosion::fracture(&mut self.mesh, horizon, k == 1);
+                crate::erosion::fracture(&mut self.mesh, horizon, k);
                 let (vao, buffer) = unsafe {
                     let g = &self.gl;
                     let vao = g.create_vertex_array().unwrap();

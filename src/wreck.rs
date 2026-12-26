@@ -63,14 +63,13 @@ pub fn sweep(k: usize, start: Vec3, q: Quat, a: &Pilot) -> Option<(f32, Cause)> 
                 first = hi;
                 let p = from.lerp(to, hi);
                 let s = -p.z;
-                let side = (p.x - center(k, s)).signum();
+
                 let n = if p.y <= radius {
                     Vec3::Y
                 } else if p.y >= rim(k, s) - radius {
                     Vec3::NEG_Y
-                } else if (p.x - center(k, s)).abs() >= width(k, s) - radius {
-                    let slope = tangent(k, s) + side * (width(k, s + 1.) - width(k, s - 1.)) * 0.5;
-                    vec3(-side, 0., -side * slope).normalize()
+                } else if let Some(n) = crate::vector::hit(k, p, radius) {
+                    n
                 } else if let Some(n) = crate::ground::hit(k, p, radius) {
                     n
                 } else {
