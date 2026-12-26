@@ -53,8 +53,19 @@ impl Gfx {
         let world = program(
             &gl,
             include_str!("world.vert"),
-            &include_str!("world.frag")
-                .replace("// PLUME_MATERIALS", include_str!("../art/vfx/plume.glsl")),
+            concat!(
+                include_str!("shaders/common.glsl"),
+                include_str!("shaders/sky.glsl"),
+                include_str!("shaders/terrain.glsl"),
+                include_str!("shaders/vehicles.glsl"),
+                include_str!("shaders/water.glsl"),
+                include_str!("shaders/lighting.glsl"),
+                include_str!("shaders/fog.glsl"),
+                include_str!("shaders/effects.glsl"),
+                include_str!("world.frag"),
+            )
+            .replace("// PLUME_MATERIALS", include_str!("../art/vfx/plume.glsl"))
+            .as_str(),
         );
         let ui = program(
             &gl,
