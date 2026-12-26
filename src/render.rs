@@ -52,7 +52,7 @@ impl Gfx {
     pub unsafe fn new(gl: Context) -> Self {
         let world = program(
             &gl,
-            include_str!("world.vert"),
+            include_str!("shaders/world.vert"),
             concat!(
                 include_str!("shaders/common.glsl"),
                 include_str!("shaders/sky.glsl"),
@@ -62,20 +62,15 @@ impl Gfx {
                 include_str!("shaders/lighting.glsl"),
                 include_str!("shaders/fog.glsl"),
                 include_str!("shaders/effects.glsl"),
-                include_str!("world.frag"),
+                include_str!("shaders/world.frag"),
             )
-            .replace("// PLUME_MATERIALS", include_str!("../art/vfx/plume.glsl"))
+            .replace("// PLUME_MATERIALS", include_str!("shaders/plume.glsl"))
             .as_str(),
         );
         let ui = program(
             &gl,
-            r#"#version 330 core
- layout(location=0) in vec2 p;layout(location=1) in vec2 tex;layout(location=2) in vec4 c;
- out vec4 col;out vec2 uv;uniform vec2 size;
- void main(){gl_Position=vec4(p/size*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);col=c;uv=tex;}"#,
-            r#"#version 330 core
- in vec4 col;in vec2 uv;uniform sampler2D atlas;out vec4 pixel;
- void main(){pixel=vec4(col.rgb,col.a*(uv.x<0.?1.:texture(atlas,uv).r));}"#,
+            include_str!("shaders/ui.vert"),
+            include_str!("shaders/ui.frag"),
         );
         let vao = gl.create_vertex_array().unwrap();
         let buf = gl.create_buffer().unwrap();

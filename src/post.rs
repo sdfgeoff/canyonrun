@@ -14,7 +14,14 @@ pub struct Post {
 }
 impl Post {
     pub unsafe fn new(g: &Context) -> Self {
-        Self{shader:program(g,"#version 330 core\nout vec2 uv; void main(){ uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(uv*2.-1.,0.,1.);}",include_str!("post.frag")),targets:Vec::new()}
+        Self {
+            shader: program(
+                g,
+                include_str!("shaders/post.vert"),
+                include_str!("shaders/post.frag"),
+            ),
+            targets: Vec::new(),
+        }
     }
     pub unsafe fn begin(&mut self, g: &Context, w: i32, h: i32) -> usize {
         let index = if let Some(i) = self.targets.iter().position(|x| x.size == [w, h]) {

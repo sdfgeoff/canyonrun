@@ -112,8 +112,8 @@ impl Lighting {
         g.bind_framebuffer(FRAMEBUFFER, None);
         let depth_program = program(
             g,
-            include_str!("world.vert"),
-            "#version 330 core\nin vec2 M; in vec3 Q; uniform sampler2D leaves; void main(){if(M.y>0.||M.x<-.5)discard;if(M.x<-.4 && texture(leaves,Q.xy).a<.4)discard;}",
+            include_str!("shaders/world.vert"),
+            include_str!("shaders/shadow.frag"),
         );
         Self {
             biome: 0,

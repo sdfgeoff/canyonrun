@@ -50,8 +50,8 @@ impl Effects {
     pub unsafe fn new(g: &Context) -> Self {
         let shader = program(
             g,
-            include_str!("burst.vert"),
-            include_str!("../art/vfx/burst.frag"),
+            include_str!("shaders/burst.vert"),
+            include_str!("shaders/burst.frag"),
         );
         let noise = g.create_texture().unwrap();
         g.bind_texture(TEXTURE_3D, Some(noise));

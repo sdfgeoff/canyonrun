@@ -175,9 +175,11 @@ and edges into one indexed glTF LINES primitive with POSITION only.
    then fly rigidly. Broken edges follow triangle boundaries and can expose
    open skin. There are no interior fracture caps.
 
-## World shaders
+## Shaders
 
-src/world.frag routes materials to modules in src/shaders/. Edit sky,
+All GLSL lives in `src/shaders/`. The shadow pass pairs `world.vert` with
+`shadow.frag`. The UI, post and burst programs each have a matching
+vertex and fragment file. `world.frag` routes materials to the GLSL modules. Edit sky,
 terrain, water, vehicles and effects separately. They share common declarations,
 lighting and fog. src/render.rs assembles one world program to preserve batching.
 
