@@ -36,6 +36,7 @@ shapes!(
     CONTRAIL = "contrail",
     SHARD = "shard",
     SLICE = "fire_slice",
+    GLOW = "missile_glow",
     NOZZLE = "nozzle"
 );
 
@@ -107,3 +108,38 @@ impl Gfx {
         }
     }
 }
+
+pub struct Presets {
+    pub nozzle: [Vec3; 2],
+    pub trail: [Vec3; 2],
+    pub widths: [f32; 2],
+    pub chaff: (i32, f32, f32),
+    pub bursts: [(f32, i32); 3],
+}
+
+pub static FX: LazyLock<Presets> = LazyLock::new(|| {
+    fn values<const N: usize>(name: &str) -> [f32; N] {
+        let mut fields = include_str!("../art/vfx/presets.txt")
+            .lines()
+            .map(str::split_whitespace)
+            .find_map(|mut f| (f.next() == Some(name)).then_some(f))
+            .unwrap_or_else(|| panic!("Missing VFX preset {name}"));
+        let a = std::array::from_fn(|_| fields.next().unwrap().parse::<f32>().unwrap());
+        assert!(
+            fields.next().is_none() && a.iter().all(|x| x.is_finite() && *x >= 0.),
+            "Bad preset {name}"
+        );
+        a
+    }
+    let [count, speed, width] = values("chaff");
+    Presets {
+        nozzle: ["engine", "burner"].map(|n| Vec3::from_array(values(n))),
+        trail: ["trail", "boost_trail"].map(|n| Vec3::from_array(values(n))),
+        widths: values("widths"),
+        chaff: (count as i32, speed, width),
+        bursts: ["missile", "aircraft", "ground"].map(|n| {
+            let [r, count] = values(n);
+            (r, count as i32)
+        }),
+    }
+});

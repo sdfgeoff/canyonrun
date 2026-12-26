@@ -71,6 +71,7 @@ pub struct Pilot {
     pub ammo: i32,
     pub rockets: i32,
     pub flare: f32,
+    pub release: (Vec3, Vec3),
     pub burn: bool,
     pub slow: f32,
     pub wreck: Option<Wreck>,
@@ -95,6 +96,7 @@ impl Pilot {
             ammo: 80,
             rockets: 4,
             flare: 0.,
+            release: (Vec3::ZERO, Vec3::ZERO),
             burn: false,
             slow: 0.,
             wreck: None,
@@ -507,6 +509,7 @@ impl Race {
                 *b = (*b - DT).max(0.)
             }
             if u.chaff && a.flare <= 0. {
+                a.release = (a.p + a.rot() * Vec3::Z * 2., a.velocity);
                 a.flare = 5.
             }
             a.burn = u.boost && a.fuel > 0. && a.slow == 0.;

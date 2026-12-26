@@ -380,24 +380,15 @@ impl Gfx {
             }
         }
         if burning {
-            for (distance, radius, strength) in [(1.22, 0.32, 0.86), (1.60, 0.55, 0.26)] {
-                let center = pos - dir * distance;
+            for v in art::GLOW.iter() {
+                let center = pos - dir * v[2];
                 let view = (eye - center).normalize_or(Vec3::Z);
                 let (x, y) = view.any_orthonormal_pair();
-                for (u, v) in [
-                    (-1., -1.),
-                    (1., -1.),
-                    (1., 1.),
-                    (-1., -1.),
-                    (1., 1.),
-                    (-1., 1.),
-                ] {
-                    self.plume
-                        .extend((center + (x * u + y * v) * radius).to_array());
-                    self.plume.extend(view.to_array());
-                    self.plume.extend(tint.to_array());
-                    self.plume.extend([-5., 0., u, v, strength]);
-                }
+                self.plume.extend((center + x * v[0] + y * v[1]).to_array());
+                self.plume.extend(view.to_array());
+                self.plume.extend(tint.to_array());
+                self.plume
+                    .extend([-5., 0., v[0] / v[6], v[1] / v[6], v[10]]);
             }
         }
     }

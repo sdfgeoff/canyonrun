@@ -1,0 +1,13 @@
+# Linear RGB
+engine 0.068 0.36 1
+burner 1 0.29 0.046
+trail 0.04 0.57 1
+boost_trail 1 0.21 0.018
+# Trail half widths in metres at cruise and on boost
+widths 0.49 0.82
+# Count, dispersion speed and strip half width
+chaff 26 32 0.10
+# Burst radius and spark count
+missile 9 96
+aircraft 14 145
+ground 11 180

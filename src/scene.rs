@@ -159,11 +159,7 @@ impl Gfx {
     // Cross-sections of the hot gas column. The first slices sit inside
     // the petals, so the near lip masks them naturally at oblique angles.
     fn exhaust_light(&mut self, root: Vec3, q: Quat, burner: bool, time: f32) {
-        let tint = if burner {
-            vec3(1., 0.29, 0.046)
-        } else {
-            vec3(0.068, 0.36, 1.)
-        };
+        let tint = art::FX.nozzle[burner as usize];
         let flicker = 1. + 0.035 * (time * 92. + root.x).sin();
         for v in art::NOZZLE.iter() {
             let p = Vec3::from_slice(v);
@@ -309,13 +305,7 @@ impl Gfx {
                 }
             }
             self.mounted_missiles(b.ship, eye, b.p, q, i, b.rockets);
-            let tint = |on| {
-                if on {
-                    vec3(1., 0.21, 0.018)
-                } else {
-                    vec3(0.04, 0.57, 1.)
-                }
-            };
+            let tint = |on: bool| art::FX.trail[on as usize];
             self.lamps
                 .push((b.p + q * Vec3::Z * 4., tint(b.burn) * 9., 9.));
             for side in [-1., 1.] {
@@ -333,7 +323,7 @@ impl Gfx {
                     let next = pos + rot * engine;
                     let w = 1. - j as f32 / 36.;
                     let across = rot * Vec3::X;
-                    let rad = if burn { 0.82 } else { 0.49 };
+                    let rad = art::FX.widths[burn as usize];
                     let c = tint(burn);
                     self.strip(
                         &art::WAKE,
@@ -353,12 +343,16 @@ impl Gfx {
             }
             if b.flare > 3.8 {
                 let t = 5. - b.flare;
-                for j in 0..26 {
-                    let p = b.p
+                let (count, dispersion, width) = art::FX.chaff;
+                let (origin, velocity) = b.release;
+                let center =
+                    origin + velocity * ((1. - (-4. * t).exp()) / 4.) - Vec3::Y * 4.9 * t * t;
+                for j in 0..count {
+                    let p = center
                         + vec3(rand(j * 123) - 0.5, rand(j * 11) - 0.5, rand(j * 55) + 0.7)
                             * t
-                            * 32.;
-                    self.filament(&art::CHAFF, p, p + Vec3::Z, 0.1);
+                            * dispersion;
+                    self.filament(&art::CHAFF, p, p + Vec3::Z, width);
                 }
             }
         }
@@ -403,5 +397,5 @@ fn missile_budget_including_wake() {
     let bytes = include_bytes!("../assets/missile.mesh");
     assert_eq!(bytes.len() % (11 * 4 * 3), 0);
     let model = bytes.len() / (11 * 4 * 3);
-    assert!(model + 4 + 2 * WAKE_TICKS as usize <= 1000);
+    assert!(model + art::GLOW.len() / 3 + art::WAKE.len() / 3 * WAKE_TICKS as usize <= 1000);
 }

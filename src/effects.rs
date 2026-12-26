@@ -309,9 +309,9 @@ impl Gfx {
             let age = b.age(r.tick);
             let phase = age / b.duration();
             let (size, count) = match b.kind {
-                Blast::Missile => (9., 96),
-                Blast::Aircraft => (14., 145),
-                Blast::Wreck(..) => (11., 180),
+                Blast::Missile => art::FX.bursts[0],
+                Blast::Aircraft => art::FX.bursts[1],
+                Blast::Wreck(..) => art::FX.bursts[2],
             };
             let seed = (b.tick % 4093) as i32 + (b.p.x * 37.) as i32;
             let drift = b.velocity * ((1. - (-3. * age).exp()) / 3.);
