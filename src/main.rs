@@ -285,6 +285,18 @@ fn capture(g: &mut Gfx, w: i32, h: i32) {
         game.draw(g, w, h);
         save(g, name);
     };
+    for (name, bank) in [("level", 0.), ("medium", 0.62), ("hard", 1.)] {
+        let mut demo = Game::new();
+        demo.start();
+        demo.race.approach(0.);
+        demo.race.time = 1.;
+        let mut inputs = [Input::default(); 4];
+        inputs[0].x = bank;
+        for _ in 0..46 {
+            demo.update(sim::DT, inputs);
+        }
+        snap(&demo, g, &format!("tips-{name}"));
+    }
     for (case, dx) in [("graze", 0.25), ("wall", 0.8)] {
         let mut demo = Game::new();
         demo.start();

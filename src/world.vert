@@ -25,7 +25,7 @@ void main() {
     float far = smoothstep(204., 279., abs(pos.z + station));
     P.y = mix(P.y, -1., far);
   }
-  if (material.x < -9.5) {
+  if (material.x < -9.5 && material.x > -11.5) {
     float life = fract(time * (.13 + .28 * local.z) + local.z * 7.);
     float phase = 5. * life + 23. * local.z;
     P += vec3(life * life * 18. + sin(phase) * 2., life * (17. + local.z * 27.),

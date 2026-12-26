@@ -41,6 +41,8 @@ Courses span 10.8–14.4 km along the race axis.
 Tap to bank and release before reaching your desired
 heading. Level wings hold that heading, so steer back to straighten out.
 There is no course steering for humans. Release boost to recharge.
+Wingtip vapour builds with the lift and trim force perpendicular to flight.
+Width and opacity follow the load at emission and fade along the wake.
 Use W/S or left stick up/down to climb or dive. The small winged circle
 marks the cannon bore at 100 m. Race position and speed sit above the
 action, with boost and ammunition below. Hull appears after damage and

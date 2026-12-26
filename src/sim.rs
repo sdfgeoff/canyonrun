@@ -117,7 +117,8 @@ pub struct Pilot {
     pub ship: usize,
     fire: u64,
     lock: f32,
-    pub trail: VecDeque<(Vec3, Quat, bool, bool)>,
+    pub condensation: f32,
+    pub trail: VecDeque<(Vec3, Quat, bool, f32)>,
 }
 impl Pilot {
     fn new(k: usize, i: usize, ship: usize) -> Self {
@@ -142,15 +143,17 @@ impl Pilot {
             ship,
             fire: 0,
             lock: 0.,
+            condensation: 0.,
             trail: VecDeque::new(),
         }
     }
     fn trail_sample(&mut self) {
         self.trail
-            .push_front((self.p, self.rot(), self.burn, self.roll.abs() > 0.65));
+            .push_front((self.p, self.rot(), self.burn, self.condensation));
         self.trail.truncate(36);
     }
     fn depart(&mut self, k: usize, id: usize, age: f32) {
+        self.condensation *= (-12. * DT).exp();
         // Ease out of the actual crossing pose, then climb above the course.
         self.roll *= (-4. * DT).exp();
         self.surfaces *= (-5. * DT).exp();
@@ -197,6 +200,7 @@ impl Pilot {
         self.flare = 0.;
         self.flash = 0.24;
         self.fire_time = ENGINE_FIRE;
+        self.condensation = 0.;
         self.trail.clear();
         if ground {
             self.break_up(tick, bursts, true, Vec3::Y);
@@ -243,7 +247,7 @@ impl Pilot {
         wreck.advance(&mut self.velocity);
         self.p += self.velocity * DT;
         self.speed = self.velocity.length();
-        self.trail.push_front((self.p, self.rot(), false, false));
+        self.trail.push_front((self.p, self.rot(), false, 0.));
         self.trail.truncate(36);
         if solid(k, self.p, 1.) {
             self.break_up(tick, bursts, false, crate::wreck::normal(k, self.p, 1.));
@@ -266,6 +270,7 @@ impl Pilot {
         w.rebound = crate::wreck::rebound(self.velocity, normal);
         self.fire_time = 0.;
         self.speed = 0.;
+        self.condensation = 0.;
         self.trail.clear();
     }
 }
@@ -484,12 +489,14 @@ impl Race {
         a.velocity = vec3(tangent(self.k, s), 0., -1.).normalize() * 18.;
         a.roll = 0.;
         a.slow = 1.;
+        a.condensation = 0.;
         a.trail.clear();
         a.fire_time = 0.;
     }
     pub fn approach(&mut self, time: f32) {
         if (self.time - time).abs() > DT * 1.5 {
             for a in &mut self.pilots {
+                a.condensation = 0.;
                 a.trail.clear();
             }
         }
@@ -647,6 +654,14 @@ impl Race {
                 vec2(pitch - bank, pitch + bank).clamp(Vec2::splat(-0.314), Vec2::splat(0.314));
             a.surfaces += (demand - a.surfaces) * (DT * 17.);
             let trim = 9.81 - lift.y + 2.9 * (climb - a.velocity.y);
+            // Excess normal force per unit mass. Exclude thrust and drag so
+            // straight-line acceleration cannot create wingtip vortices.
+            let support = lift + Vec3::Y * trim;
+            let normal_load = support
+                .reject_from_normalized(a.velocity.normalize_or(forward))
+                .length();
+            let demand = ((normal_load - 9.81) / 300.).clamp(0., 1.);
+            a.condensation += (demand - a.condensation) * (1. - (-18. * DT).exp());
             let accel = forward * thrust - a.velocity * drag + lift + gravity + Vec3::Y * trim;
             a.velocity += accel * DT;
             if a.velocity.dot(forward) < 14. {
@@ -1308,6 +1323,29 @@ mod tests {
             let v = r.pilots[0].velocity;
             assert!((v.x.atan2(-v.z).to_degrees() / DT - stats.turn).abs() < 0.01);
         }
+    }
+    #[test]
+    fn condensation_follows_load() {
+        let fly = |x, y, boost| {
+            let mut r = Race::new(0, 2, [0; 4]);
+            r.approach(0.);
+            let mut u = [Input::default(); 4];
+            u[0] = Input {
+                x,
+                y,
+                boost,
+                ..Default::default()
+            };
+            for _ in 0..24 {
+                r.step(u);
+            }
+            r.pilots[0].condensation
+        };
+        let mid = fly(0.55, 0., false);
+        let hard = fly(1., 0., false);
+        assert!(fly(0., 0., true) < 0.001);
+        assert!(mid > 0.05 && mid < hard && hard < fly(1., 0., true));
+        assert!(fly(0., 1., false) > 0.05);
     }
     #[test]
     fn gun_stays_on_boresight_with_a_lock() {

@@ -69,6 +69,24 @@ impl Gfx {
             self.mesh.extend(p.to_array());
         }
     }
+    pub(crate) fn contrail(&mut self, start: Vec3, end: Vec3, a: f32, b: f32) {
+        let d = end - start;
+        if a.max(b) < 0.001 || d.length_squared() < 1e-10 {
+            return;
+        }
+        let (u, v) = d.normalize().any_orthonormal_pair();
+        for vertex in CONTRAIL.iter() {
+            let local = Vec3::from_slice(vertex);
+            let load = a + (b - a) * local.z;
+            let width = 0.035 + 0.070 * load;
+            let p = start + d * local.z + (u * local.x + v * local.y) * width;
+            self.translucent.extend(p.to_array());
+            self.translucent.extend(Vec3::Y.to_array());
+            self.translucent.extend_from_slice(&vertex[6..9]);
+            self.translucent.extend([-12., load]);
+            self.translucent.extend(local.to_array());
+        }
+    }
     pub(crate) fn filament(&mut self, shape: &[Vertex], start: Vec3, end: Vec3, width: f32) {
         let d = end - start;
         if d.length_squared() < 1e-10 || width <= 0. {

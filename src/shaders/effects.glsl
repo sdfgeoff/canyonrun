@@ -1,4 +1,9 @@
 void effectMaterial() {
+  if (M.x < -11.5) {
+    float profile = 1. - smoothstep(0., 1., dot(Q.xy, Q.xy));
+    color = vec4(C, profile * M.y * .82);
+    return;
+  }
   if (M.x < -9.5) {
     float alpha = (1. - smoothstep(.04, 1., dot(Q.xy, Q.xy))) *
                   smoothstep(.0, .12, Q.z) * (1. - smoothstep(.43, 1., Q.z));

@@ -414,7 +414,8 @@ impl Gfx {
                 let mut prev_side = q * Vec3::X;
                 let wing = SOCKETS[b.ship][6] * mirror;
                 let mut tip = b.p + q * wing;
-                for (j, &(pos, rot, burn, hard)) in b.trail.iter().enumerate() {
+                let mut strength = b.condensation;
+                for (j, &(pos, rot, burn, load)) in b.trail.iter().enumerate() {
                     let next = pos + rot * engine;
                     let w = 1. - j as f32 / 36.;
                     let across = rot * Vec3::X;
@@ -429,9 +430,9 @@ impl Gfx {
                     );
                     prev_side = across;
                     let edge = pos + rot * wing;
-                    if hard && j < 16 {
-                        self.filament(&art::CONTRAIL, tip, edge, 0.042 * w)
-                    }
+                    let next_strength = load * (1. - j as f32 / 18.).max(0.).powi(2);
+                    self.contrail(tip, edge, strength, next_strength);
+                    strength = next_strength;
                     last = next;
                     tip = edge;
                 }
