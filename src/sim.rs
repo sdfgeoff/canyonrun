@@ -13,7 +13,39 @@ pub const MOTOR: u64 = 4 * CLOCK;
 // Fixed reference in metres per second, independent of biome.
 const MACH: f32 = 343.;
 pub const CRUISE: f32 = 1000. / 3.6;
-pub const BOOST: f32 = 2. * MACH;
+#[derive(Clone, Copy)]
+pub struct FlightStats {
+    pub cruise: f32,
+    pub burner: f32,
+    pub turn: f32,  // degrees per second at full bank and cruise
+    pub climb: f32, // commanded vertical speed in m/s
+}
+pub const FLIGHT: [FlightStats; 4] = [
+    FlightStats {
+        cruise: CRUISE,
+        burner: 2. * MACH,
+        turn: 62.,
+        climb: 48.,
+    },
+    FlightStats {
+        cruise: 980. / 3.6,
+        burner: 2.08 * MACH,
+        turn: 60.,
+        climb: 52.,
+    },
+    FlightStats {
+        cruise: 1040. / 3.6,
+        burner: 2.03 * MACH,
+        turn: 58.,
+        climb: 45.,
+    },
+    FlightStats {
+        cruise: 965. / 3.6,
+        burner: 1.95 * MACH,
+        turn: 67.,
+        climb: 50.,
+    },
+];
 pub const MISSILE_SPEED: f32 = 2.5 * MACH;
 const MISSILE_DAMAGE: f32 = 100.;
 const GUN_DAMAGE: f32 = 10.;
@@ -168,8 +200,8 @@ impl Pilot {
                 let s = (-wreck.origin.z).max(0.);
                 // Separate simultaneous returns and clear every pillar.
                 self.p = point(k, s, (id as f32 - 1.5) * 7., 39.);
-                self.velocity = vec3(tangent(k, s), 0., -1.).normalize() * CRUISE;
-                self.speed = CRUISE;
+                self.speed = FLIGHT[self.ship].cruise;
+                self.velocity = vec3(tangent(k, s), 0., -1.).normalize() * self.speed;
                 self.roll = 0.;
                 self.surfaces = Vec2::ZERO;
                 self.hull = 100.;
@@ -522,27 +554,31 @@ impl Race {
             // Arcade force model in metres and seconds. No course input.
             let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
             let right = forward.cross(Vec3::Y);
-            a.roll += (-1.2 * u.x.clamp(-1., 1.) - a.roll) * DT * 7.;
+            let stats = FLIGHT[a.ship];
+            const BANK: f32 = 1.2;
+            a.roll += (-BANK * u.x.clamp(-1., 1.) - a.roll) * DT * 7.;
             const DRAG: f32 = 0.0025;
             let drag = DRAG * a.velocity.length();
             let thrust = if a.slow > 0. {
                 -110.
             } else if a.burn {
-                DRAG * BOOST * BOOST
+                DRAG * stats.burner.powi(2)
             } else {
-                DRAG * CRUISE * CRUISE
+                DRAG * stats.cruise.powi(2)
             };
+            // At full bank, horizontal lift / speed equals the specified yaw rate.
+            let lift_gain = (stats.turn.to_radians() / BANK.sin() - 9.81 / stats.cruise) / BANK;
             let lift = (Vec3::Y * a.roll.cos() - right * a.roll.sin())
-                * (9.81 + 0.93 * a.speed * a.roll.abs());
+                * (9.81 + lift_gain * a.speed * a.roll.abs());
             let gravity = -9.81 * Vec3::Y;
             // Vertical thrust trim keeps neutral flight level even while banking.
             // Ease out of climbs before the upper bound. A falling rim can also
             // push us down, but never changes heading or steers around a bend.
             let clearance = rim(k, s) - a.p.y - 5.;
-            let climb = (u.y.clamp(-1., 1.) * 48.).min(clearance * 2.8);
+            let climb = (u.y.clamp(-1., 1.) * stats.climb).min(clearance * 2.8);
             // Visual elevon demand follows the existing controller, with servo lag.
-            let pitch = ((climb - a.velocity.y) / 48.).clamp(-1., 1.) * 0.23;
-            let bank = (u.x + a.roll / 1.2).clamp(-1., 1.) * 0.28;
+            let pitch = ((climb - a.velocity.y) / stats.climb).clamp(-1., 1.) * 0.23;
+            let bank = (u.x + a.roll / BANK).clamp(-1., 1.) * 0.28;
             let demand =
                 vec2(pitch - bank, pitch + bank).clamp(Vec2::splat(-0.314), Vec2::splat(0.314));
             a.surfaces += (demand - a.surfaces) * (DT * 17.);
@@ -1128,21 +1164,45 @@ mod tests {
     }
     #[test]
     fn flight_speeds() {
-        let mut r = Race::new(0, 2, [0; 4]);
-        r.time = 0.;
-        r.pilots[1].end = 1.;
-        for (boost, steps, expected) in [(false, 1000, 1000. / 3.6), (true, 387, 686.)] {
-            for _ in 0..steps {
-                // Keep the test in clear air to isolate level-flight equilibrium.
-                r.pilots[0].p = vec3(0., 20., 0.);
-                r.step(
-                    [Input {
-                        boost,
-                        ..Default::default()
-                    }; 4],
-                );
+        for (ship, stats) in FLIGHT.iter().enumerate() {
+            let mut r = Race::new(0, 2, [ship; 4]);
+            r.time = 0.;
+            r.pilots[1].end = 1.;
+            for (boost, steps, expected) in [(false, 1000, stats.cruise), (true, 387, stats.burner)]
+            {
+                for _ in 0..steps {
+                    // Keep the test in clear air to isolate level-flight equilibrium.
+                    r.pilots[0].p = vec3(0., 20., 0.);
+                    r.step(
+                        [Input {
+                            boost,
+                            ..Default::default()
+                        }; 4],
+                    );
+                }
+                assert!((r.pilots[0].speed - expected).abs() < 0.15);
             }
-            assert!((r.pilots[0].speed - expected).abs() < 0.15);
+        }
+    }
+    #[test]
+    fn full_bank_matches_hangar() {
+        for (ship, stats) in FLIGHT.iter().enumerate() {
+            let mut r = Race::new(0, 2, [ship; 4]);
+            r.time = 0.;
+            r.pilots[1].end = 1.;
+            let a = &mut r.pilots[0];
+            a.p = vec3(0., 20., 0.);
+            a.velocity = Vec3::NEG_Z * stats.cruise;
+            a.speed = stats.cruise;
+            a.roll = -1.2;
+            r.step(
+                [Input {
+                    x: 1.,
+                    ..Default::default()
+                }; 4],
+            );
+            let v = r.pilots[0].velocity;
+            assert!((v.x.atan2(-v.z).to_degrees() / DT - stats.turn).abs() < 0.01);
         }
     }
     #[test]

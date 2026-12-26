@@ -67,7 +67,8 @@ impl Audio {
             .take(players)
             .filter(|p| p.wreck.is_none() && p.end == 0.)
         {
-            throttle += 0.36 + 0.64 * (pilot.speed / 686.).clamp(0., 1.);
+            throttle +=
+                0.36 + 0.64 * (pilot.speed / crate::sim::FLIGHT[pilot.ship].burner).clamp(0., 1.);
             if pilot.burn {
                 boost += 1.;
             }

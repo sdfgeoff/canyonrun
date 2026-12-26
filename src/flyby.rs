@@ -24,8 +24,8 @@ fn setup(k: usize, n: usize) -> Game {
     game.race.time = 1.;
     for (i, a) in game.race.pilots.iter_mut().enumerate() {
         a.p = point(k, 64. * i as f32, [26., -10., 5., -16.][i], 33.);
-        a.velocity = Vec3::NEG_Z * CRUISE;
-        a.speed = CRUISE;
+        a.velocity = Vec3::NEG_Z * FLIGHT[a.ship].cruise;
+        a.speed = FLIGHT[a.ship].cruise;
     }
     game
 }
@@ -74,7 +74,7 @@ fn flight_checks_cover_two_kilometres_without_respawn() {
     for k in 0..COURSES.len() {
         for n in [2, 4] {
             let mut game = setup(k, n);
-            for _ in 0..450 {
+            for _ in 0..480 {
                 advance(&mut game);
                 for a in &game.race.pilots {
                     assert!(a.wreck.is_none(), "course {k} at {:?}", a.p);

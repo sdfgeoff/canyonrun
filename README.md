@@ -30,8 +30,11 @@ Disconnecting a claimed controller pauses the race.
 
 ## Flying
 
-Thrust is automatic. Level flight settles at 1,000 km/h. Afterburner
-reaches Mach 2 (2,470 km/h), with a fixed reference of 343 m/s for Mach 1.
+Thrust is automatic. The hangar shows level cruise and afterburner speeds,
+full-bank turn rate at cruise and commanded climb speed. Drag and canyon
+headroom limit the actual climb. Arrow sets the baseline at 1,000 km/h and
+Mach 2 (2,470 km/h). Volt has the highest boost and climb, Comet the fastest
+cruise and Swift the quickest turn. Tune FLIGHT in src/sim.rs.
 Courses span 10.8–14.4 km along the race axis.
 
 Tap to bank and release before reaching your desired

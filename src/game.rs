@@ -159,12 +159,12 @@ impl Game {
                 }
             }
             Results => match a {
-                Ok => self.start(),
-                Back => {
+                Ok if self.choice == 0 => self.start(),
+                Back | Ok => {
                     self.page = Home;
                     self.choice = self.n - 1
                 }
-                _ => {}
+                Prev | Next => self.choice = cycle(self.choice, a, 2),
             },
         }
     }
@@ -182,6 +182,7 @@ impl Game {
                 self.race.step(inputs);
                 self.acc -= DT;
                 if self.race.done() {
+                    self.choice = 0;
                     self.page = Results;
                     break;
                 }
@@ -205,7 +206,7 @@ impl Game {
                     g.stamp(&art::SELECT, Vec3::ZERO, Mat3::IDENTITY, 1.);
                     g.lamps.push((vec3(2., 4., 4.), vec3(5., 6., 8.), 12.));
                     g.world(
-                        vec3(0., 8., 10.) * (1.5 / (sw / sh)).max(1.),
+                        vec3(0., 8., 10.) * 1.09 * (1.5 / (sw / sh)).max(1.),
                         Vec3::ZERO,
                         c,
                         t,
@@ -226,28 +227,33 @@ impl Game {
                         &format!("{}    /    0{} ", SHIPS[model].to_uppercase(), model + 1),
                         WHITE,
                     );
-                    g.panel(0., sh - 82., sw, 82., INK);
-                    g.center(
-                        sh - 62.,
-                        18.,
-                        if self.ready[i] {
-                            "READY    /    Confirm to unlock"
-                        } else {
-                            [
-                                "A / D     ENTER to ready",
-                                "LEFT / RIGHT     RCTRL to ready",
-                                "J / L     O to ready",
-                                "NUM4 / NUM6     NUM0 to ready",
-                            ][i]
-                        },
-                        if self.ready[i] { ICE } else { WHITE },
-                    );
-                    g.center(
-                        sh - 29.,
-                        12.,
-                        "PAD    D-pad to select     /     A to ready     /     B to go back",
-                        DIM,
-                    );
+                    if self.ready[i] {
+                        g.text(sw - 117., 34., 21., "READY", GOLD);
+                    }
+                    let stats = FLIGHT[model];
+                    g.panel(0., sh - 88., sw, 88., INK);
+                    let width = sw.min(1120.);
+                    for (j, (label, value, unit)) in [
+                        ("CRUISE", stats.cruise * 3.6, "km/h"),
+                        ("AFTERBURNER", stats.burner * 3.6, "km/h"),
+                        ("TURN", stats.turn, "deg/s"),
+                        ("CLIMB", stats.climb, "m/s"),
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        let x = (sw - width) * 0.5 + width * j as f32 / 4. + 28.;
+                        g.text(x, sh - 73., 15., label, ICE);
+                        let number = format!("{value:.0}");
+                        g.text(x, sh - 47., 27., &number, WHITE);
+                        g.text(
+                            x + g.text_width(27., &number) + 9.,
+                            sh - 39.,
+                            16.,
+                            unit,
+                            DIM,
+                        );
+                    }
                 } else {
                     let r = &self.race;
                     let camera = g.race(r, i);
@@ -301,12 +307,14 @@ impl Game {
                             if j == 0 { ICE } else { WHITE },
                         )
                     }
-                    g.center(
-                        450.,
-                        16.,
-                        "ENTER   Rematch       /       ESC   Main menu",
-                        DIM,
-                    )
+                    for (j, label) in ["Rematch", "Main menu"].iter().enumerate() {
+                        g.center(
+                            398. + j as f32 * 43.,
+                            21.,
+                            label,
+                            if self.choice == j { ICE } else { DIM },
+                        );
+                    }
                 }
                 g.flush();
             }
@@ -340,10 +348,10 @@ impl Game {
         if self.page == Course {
             g.panel(0., 0., sw, 84., INK);
             g.text(40., 32., 19., "02    /    SELECT COURSE", ICE);
-            g.panel(0., sh - 165., sw, 165., INK);
+            g.panel(0., sh - 132., sw, 132., INK);
             g.text(
                 40.,
-                sh - 137.,
+                sh - 106.,
                 15.,
                 &format!(
                     "0{}   /   04      +      {:.1} KM",
@@ -352,17 +360,10 @@ impl Game {
                 ),
                 GOLD,
             );
-            g.text(40., sh - 104., 34., &COURSES[k].to_uppercase(), WHITE);
-            g.text(
-                40.,
-                sh - 42.,
-                14.,
-                "LEFT / RIGHT    Change       ENTER    Select fighters       ESC    Back",
-                DIM,
-            );
+            g.text(40., sh - 72., 34., &COURSES[k].to_uppercase(), WHITE);
         } else if self.page == Help {
             g.panel(0., 0., sw, sh, INK);
-            g.center(43., 34., "FLIGHT CONTROLS", WHITE);
+            g.center(43., 34., "CONTROLS", WHITE);
             g.text(
                 48.,
                 106.,
@@ -410,7 +411,13 @@ impl Game {
                 "Orange refills ammo. Green repairs hull. Release boost to recharge.",
                 WHITE,
             );
-            g.center(sh - 43., 14., "ENTER   /   Return", GOLD)
+            g.center(sh-47.,14.,"Menu     Steer / D-pad to move     Gun / A to select or ready     Chaff / B to go back",GOLD);
+            g.center(
+                sh - 24.,
+                13.,
+                "Enter selects or readies P1     /     Esc goes back",
+                WHITE,
+            )
         } else {
             g.panel(0., 0., 416., sh, INK);
             g.panel(42., 46., 46., 5., GOLD);
@@ -440,13 +447,6 @@ impl Game {
                     if self.choice == j { INK } else { WHITE },
                 )
             }
-            g.text(
-                42.,
-                sh - 36.,
-                12.,
-                "UP / DOWN    Move      ENTER    Select",
-                DIM,
-            );
         }
         g.flush();
     }
