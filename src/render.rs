@@ -20,6 +20,7 @@ pub struct Gfx {
     font: glow::Texture,
     widths: [f32; 128],
     pub mesh: Vec<f32>,
+    pub prop_draws: Vec<(i32, i32, glow::Texture)>,
     pub(crate) hud: Vec<f32>,
     pub plume: Vec<f32>,
     pub translucent: Vec<f32>,
@@ -150,6 +151,7 @@ impl Gfx {
             post: crate::post::Post::new(&gl),
             effects,
             light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
+            prop_draws: vec![],
             gl,
             world,
             ui,
@@ -279,6 +281,7 @@ impl Gfx {
                 &*t
             });
             let batch = crate::lighting::Batch {
+                prop_draws: &self.prop_draws,
                 terrain,
                 frames: &self.frames,
                 vao: self.vao,
@@ -304,6 +307,7 @@ impl Gfx {
             self.draw_clouds(eye, look, p * v);
             self.post.finish(&self.gl, view, self.rect);
         }
+        self.prop_draws.clear();
         self.mesh.clear();
         self.lamps.clear();
         p * v

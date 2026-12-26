@@ -1,3 +1,4 @@
+uniform bool propTexture;
 // Material routing for the shared, batched world draw.
 void main() {
   v = normalize(eye - P);
@@ -31,6 +32,7 @@ void main() {
   if (water) waterMaterial();
   else if (abs(M.x+.28)<.001) fieldMaterial();
   else if (M.x < 0.) terrainMaterial();
+  else if (M.x==2.375) {metal=-M.y; rough=max(.08,Q.z); if(propTexture)base*=texture(aircraftBase,Q.xy).rgb;}
   else vehicleMaterial();
 
   vec3 rgb = illuminate();

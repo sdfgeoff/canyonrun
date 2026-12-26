@@ -218,6 +218,14 @@ pub fn hit(k: usize, p: Vec3, r: f32) -> Option<Vec3> {
     })
 }
 
+pub(crate) fn editor_grid() -> crate::field::Grid {
+    crate::field::Grid {
+        width: ROWS,
+        height: COLS,
+        points: MAP.samples.clone(),
+        pin: vec![],
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

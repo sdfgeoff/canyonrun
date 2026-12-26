@@ -243,6 +243,7 @@ impl Lighting {
 
 // Alpha-blended water sheets and mist must also appear in the river reflection.
 pub struct Batch<'a> {
+    pub prop_draws: &'a [(i32, i32, glow::Texture)],
     pub terrain: Option<&'a crate::field::Terrain>,
     pub frames: &'a [crate::render::Airframe; 4],
     pub vao: VertexArray,
@@ -276,13 +277,27 @@ impl Batch<'_> {
         // The array sampler must never alias a 2D sampler, even on a
         // frame with no terrain draws.
         g.uniform_1_i32(g.get_uniform_location(program, "fieldTiles").as_ref(), 12);
+        g.uniform_1_i32(g.get_uniform_location(program, "fieldDetail").as_ref(), 15);
         if let Some(t) = self.terrain {
             t.draw(g, program);
         }
         self.cache.draw(g, shadow);
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;
-        g.draw_arrays(TRIANGLES, 0, transparent.start);
+        let mut first = 0;
+        if !shadow && !self.prop_draws.is_empty() {
+            let flag = g.get_uniform_location(program, "propTexture");
+            g.active_texture(TEXTURE8);
+            for &(start, count, t) in self.prop_draws {
+                g.draw_arrays(TRIANGLES, first, start - first);
+                g.bind_texture(TEXTURE_2D, Some(t));
+                g.uniform_1_i32(flag.as_ref(), 1);
+                g.draw_arrays(TRIANGLES, start, count);
+                g.uniform_1_i32(flag.as_ref(), 0);
+                first = start + count;
+            }
+        }
+        g.draw_arrays(TRIANGLES, first, transparent.start - first);
         fighters(false);
         if !shadow {
             g.bind_vertex_array(Some(self.vao));

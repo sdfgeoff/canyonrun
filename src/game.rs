@@ -10,6 +10,7 @@ pub enum Page {
     Pause,
     Results,
     Help,
+    Editor,
 }
 use Page::*;
 #[derive(Clone, Copy)]
@@ -91,12 +92,13 @@ impl Game {
     pub fn action(&mut self, i: usize, a: Action) {
         match self.page {
             Home => {
-                self.choice = cycle(self.choice, a, 6);
+                self.choice = cycle(self.choice, a, 7);
                 match a {
                     Back => self.quit = true,
                     Ok => match self.choice {
                         4 => self.page = Help,
-                        5 => self.quit = true,
+                        5 => self.page = Editor,
+                        6 => self.quit = true,
                         c => {
                             self.n = c + 1;
                             self.page = Course
@@ -105,6 +107,7 @@ impl Game {
                     _ => {}
                 }
             }
+            Editor => {}
             Help => {
                 if matches!(a, Back | Ok) {
                     self.page = Home
@@ -485,6 +488,7 @@ impl Game {
                 "3 players",
                 "4 players",
                 "Controls",
+                "Map editor",
                 "Quit",
             ]
             .iter()

@@ -2,43 +2,50 @@
 // the orientation or monotonicity of the displaced surface.
 use glam::*;
 use glow::{Context, HasContext};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
-struct Description {
-    map: PathBuf,
-    origin: [f32; 3],
-    spacing: f32,
-    materials: Vec<Material>,
+pub struct Description {
+    pub map: PathBuf,
+    pub origin: [f32; 3],
+    pub spacing: f32,
+    pub materials: Vec<Material>,
     #[serde(default)]
-    camera: Option<Camera>,
+    pub camera: Option<Camera>,
+    #[serde(default)]
+    pub course: crate::editor::Course,
 }
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Serialize, Clone, Copy)]
 pub struct Camera {
     pub eye: [f32; 3],
     pub target: [f32; 3],
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
-struct Material {
-    color: PathBuf,
+pub struct Material {
+    pub color: PathBuf,
     #[serde(default)]
-    height: Option<PathBuf>,
-    metres: f32,
-    relief: f32,
-    roughness: f32,
+    pub height: Option<PathBuf>,
+    #[serde(default)]
+    pub normal: Option<PathBuf>,
+    #[serde(default)]
+    pub orm: Option<PathBuf>,
+    pub metres: f32,
+    pub relief: f32,
+    pub roughness: f32,
     #[serde(default = "white")]
-    tint: [f32; 3],
+    pub tint: [f32; 3],
 }
 fn white() -> [f32; 3] {
     [1.; 3]
 }
+#[derive(Clone)]
 pub struct Grid {
     pub width: usize,
     pub height: usize,
@@ -216,10 +223,11 @@ struct Resident {
     last: u64,
 }
 pub struct Terrain {
-    grid: Arc<Grid>,
+    pub grid: Arc<Grid>,
+    pad: f32,
     patches: Vec<Patch>,
     spacing: f32,
-    textures: [glow::Texture; 3],
+    textures: [glow::Texture; 4],
     buffers: HashMap<usize, Resident>,
     topology: HashMap<(usize, usize, usize), (glow::Buffer, i32)>,
     draws: Vec<(glow::VertexArray, glow::Buffer, i32)>,
@@ -236,6 +244,14 @@ impl Terrain {
             serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
         let root = path.parent().unwrap_or(Path::new("."));
+        Self::build(g, root, desc, supplied)
+    }
+    pub unsafe fn build(
+        g: &Context,
+        root: &Path,
+        desc: Description,
+        supplied: Option<Arc<Grid>>,
+    ) -> Result<Self, String> {
         let grid = match supplied {
             Some(grid) => grid,
             None => Arc::new(Grid::read(
@@ -267,6 +283,7 @@ impl Terrain {
             ));
         }
         let mut layers = Vec::new();
+        let mut details = vec![];
         let mut params = Vec::new();
         let mut pad = 0f32;
         for mat in desc.materials {
@@ -290,9 +307,46 @@ impl Terrain {
             for (pixel, h) in tex.pixels_mut().zip(heights.pixels()) {
                 pixel[3] = h[0];
             }
+            let sample = |p: &Option<PathBuf>| -> Result<_, String> {
+                p.as_ref()
+                    .map(|path| {
+                        open(path).map(|im| {
+                            im.resize_exact(
+                                tex.width(),
+                                tex.height(),
+                                image::imageops::FilterType::Triangle,
+                            )
+                            .into_rgb8()
+                        })
+                    })
+                    .transpose()
+            };
+            let normal = sample(&mat.normal)?;
+            let orm = sample(&mat.orm)?;
+            details.push(image::RgbaImage::from_fn(
+                tex.width(),
+                tex.height(),
+                |x, y| {
+                    let n = normal
+                        .as_ref()
+                        .map(|im| im.get_pixel(x, y).0)
+                        .unwrap_or([128, 128, 255]);
+                    let o = orm
+                        .as_ref()
+                        .map(|im| im.get_pixel(x, y).0)
+                        .unwrap_or([255, 255, 0]);
+                    image::Rgba([n[0], n[1], o[1], o[2]])
+                },
+            ));
             layers.push(tex);
             params.extend(mat.tint);
-            params.extend([mat.metres, mat.roughness, mat.relief, 0., 0.]);
+            params.extend([
+                mat.metres,
+                mat.roughness,
+                mat.relief,
+                (normal.is_some() || orm.is_some()) as u8 as f32,
+                0.,
+            ]);
             pad = pad.max(mat.relief.abs());
         }
         let res = layers
@@ -301,42 +355,48 @@ impl Terrain {
             .max()
             .unwrap()
             .min(1024);
-        let array = g.create_texture()?;
-        g.bind_texture(glow::TEXTURE_2D_ARRAY, Some(array));
-        g.tex_image_3d(
-            glow::TEXTURE_2D_ARRAY,
-            0,
-            glow::SRGB8_ALPHA8 as i32,
-            res as i32,
-            res as i32,
-            count as i32,
-            0,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(None),
-        );
-        for (i, t) in layers.into_iter().enumerate() {
-            let data = image::imageops::resize(&t, res, res, image::imageops::FilterType::Triangle);
-            g.tex_sub_image_3d(
+        let make_array = |layers: Vec<image::RgbaImage>, format: u32| -> Result<_, String> {
+            let array = g.create_texture()?;
+            g.bind_texture(glow::TEXTURE_2D_ARRAY, Some(array));
+            g.tex_image_3d(
                 glow::TEXTURE_2D_ARRAY,
                 0,
-                0,
-                0,
-                i as i32,
+                format as i32,
                 res as i32,
                 res as i32,
-                1,
+                count as i32,
+                0,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(data.as_raw())),
+                glow::PixelUnpackData::Slice(None),
             );
-        }
-        g.generate_mipmap(glow::TEXTURE_2D_ARRAY);
-        g.tex_parameter_i32(
-            glow::TEXTURE_2D_ARRAY,
-            glow::TEXTURE_MIN_FILTER,
-            glow::LINEAR_MIPMAP_LINEAR as i32,
-        );
+            for (i, t) in layers.into_iter().enumerate() {
+                let data =
+                    image::imageops::resize(&t, res, res, image::imageops::FilterType::Triangle);
+                g.tex_sub_image_3d(
+                    glow::TEXTURE_2D_ARRAY,
+                    0,
+                    0,
+                    0,
+                    i as i32,
+                    res as i32,
+                    res as i32,
+                    1,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(data.as_raw())),
+                );
+            }
+            g.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+            g.tex_parameter_i32(
+                glow::TEXTURE_2D_ARRAY,
+                glow::TEXTURE_MIN_FILTER,
+                glow::LINEAR_MIPMAP_LINEAR as i32,
+            );
+            Ok(array)
+        };
+        let array = make_array(layers, glow::SRGB8_ALPHA8)?;
+        let detail = make_array(details, glow::RGBA8)?;
         let upload =
             |w: usize, h: usize, fmt: u32, channels: u32, data: &[f32]| -> Result<_, String> {
                 let t = g.create_texture()?;
@@ -362,6 +422,7 @@ impl Terrain {
             array,
             upload(grid.width, grid.height, glow::R32F, glow::RED, &weights)?,
             upload(2, count, glow::RGBA32F, glow::RGBA, &params)?,
+            detail,
         ];
         let patches = Patch::bounds(&grid, pad);
         let p = grid.at(grid.width / 2, grid.height / 2);
@@ -374,6 +435,7 @@ impl Terrain {
         }
         Ok(Self {
             grid,
+            pad,
             patches,
             spacing: desc.spacing,
             textures,
@@ -454,10 +516,13 @@ impl Terrain {
         });
     }
     pub unsafe fn draw(&self, g: &Context, program: glow::Program) {
-        for (i, name) in ["fieldTiles", "fieldIDs", "fieldParams"].iter().enumerate() {
+        for (i, name) in ["fieldTiles", "fieldIDs", "fieldParams", "fieldDetail"]
+            .iter()
+            .enumerate()
+        {
             g.active_texture(glow::TEXTURE0 + 12 + i as u32);
             g.bind_texture(
-                if i == 0 {
+                if i == 0 || i == 3 {
                     glow::TEXTURE_2D_ARRAY
                 } else {
                     glow::TEXTURE_2D
@@ -501,6 +566,17 @@ impl Camera {
         self.target = (eye + dir * 10.).into();
     }
     pub fn draw(self, g: &mut crate::render::Gfx, w: i32, h: i32) {
+        self.begin(g, w, h);
+        g.world(
+            self.eye.into(),
+            self.target.into(),
+            crate::scene::sky(0),
+            1.,
+            1.,
+        );
+        g.flush();
+    }
+    pub fn begin(self, g: &mut crate::render::Gfx, w: i32, h: i32) {
         let eye = Vec3::from(self.eye);
         g.begin([0, 0, w, h], crate::scene::sky(0));
         g.show_field = true;
@@ -511,11 +587,132 @@ impl Camera {
                 g.face(corners, Vec3::ONE, -2., 0.);
             }
         }
-        g.world(eye, self.target.into(), crate::scene::sky(0), 1., 1.);
-        g.flush();
     }
 }
 
+impl Terrain {
+    pub unsafe fn dispose(mut self, g: &Context) {
+        for t in self.textures {
+            g.delete_texture(t)
+        }
+        for (b, _) in self.topology.into_values() {
+            g.delete_buffer(b)
+        }
+        for (_, v) in self.buffers.drain() {
+            g.delete_vertex_array(v.vao);
+            g.delete_buffer(v.buffer)
+        }
+    }
+    pub unsafe fn update_layer(&mut self, g: &Context, i: usize, m: &Material) {
+        let values = [m.metres, m.roughness, m.relief];
+        let data = [
+            m.tint[0],
+            m.tint[1],
+            m.tint[2],
+            values[0],
+            values[1],
+            values[2],
+            (m.normal.is_some() || m.orm.is_some()) as u8 as f32,
+            0.,
+        ];
+        g.bind_texture(glow::TEXTURE_2D, Some(self.textures[2]));
+        g.tex_sub_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            0,
+            i as i32,
+            2,
+            1,
+            glow::RGBA,
+            glow::FLOAT,
+            glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
+        );
+        if m.relief.abs() > self.pad {
+            self.pad = m.relief.abs();
+            self.patches = Patch::bounds(&self.grid, self.pad);
+        }
+    }
+    // Normals read the adjacent grid samples. Invalidate a one-sample halo,
+    // including both copies of a shared tile edge.
+    pub unsafe fn refresh(&mut self, g: &Context, lo: [usize; 2], hi: [usize; 2], paint: bool) {
+        for (i, p) in self.patches.iter_mut().enumerate() {
+            if p.x > hi[0] + 1 || p.y > hi[1] + 1 || p.x + p.w + 1 < lo[0] || p.y + p.h + 1 < lo[1]
+            {
+                continue;
+            }
+            if let Some(v) = self.buffers.remove(&i) {
+                g.delete_vertex_array(v.vao);
+                g.delete_buffer(v.buffer)
+            }
+            if !paint {
+                p.min = Vec3::splat(f32::INFINITY);
+                p.max = -p.min;
+                for y in p.y..=p.y + p.h {
+                    for x in p.x..=p.x + p.w {
+                        let q = self.grid.at(x, y);
+                        p.min = p.min.min(q);
+                        p.max = p.max.max(q);
+                    }
+                }
+                p.min -= self.pad;
+                p.max += self.pad;
+            }
+        }
+        if paint {
+            let mut ids = vec![];
+            for y in lo[1]..=hi[1] {
+                for x in lo[0]..=hi[0] {
+                    ids.push(self.grid.points[y * self.grid.width + x].w)
+                }
+            }
+            g.bind_texture(glow::TEXTURE_2D, Some(self.textures[1]));
+            g.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                lo[0] as i32,
+                lo[1] as i32,
+                (hi[0] - lo[0] + 1) as i32,
+                (hi[1] - lo[1] + 1) as i32,
+                glow::RED,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&ids))),
+            );
+        }
+    }
+    pub fn pick(&self, o: Vec3, d: Vec3) -> Option<Vec3> {
+        let mut best = 1500f32;
+        for p in &self.patches {
+            let a = (p.min - o) / d;
+            let b = (p.max - o) / d;
+            if a.min(b).max_element().max(0.) > a.max(b).min_element().min(best) {
+                continue;
+            }
+            for y in p.y..p.y + p.h {
+                for x in p.x..p.x + p.w {
+                    let a = self.grid.at(x, y);
+                    let b = self.grid.at(x + 1, y + 1);
+                    for c in [self.grid.at(x + 1, y), self.grid.at(x, y + 1)] {
+                        let u = b - a;
+                        let v = c - a;
+                        let h = d.cross(v);
+                        let det = u.dot(h);
+                        if det.abs() < 1e-7 {
+                            continue;
+                        }
+                        let q = o - a;
+                        let i = q.dot(h) / det;
+                        let j = d.dot(q.cross(u)) / det;
+                        let t = v.dot(q.cross(u)) / det;
+                        if i >= 0. && j >= 0. && i + j <= 1. && t > 0. && t < best {
+                            best = t
+                        }
+                    }
+                }
+            }
+        }
+        (best < 1500.).then_some(o + d * best)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

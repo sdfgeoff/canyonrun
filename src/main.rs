@@ -2,6 +2,7 @@ mod asset;
 mod audio;
 mod cage;
 mod caldera;
+mod editor;
 mod effects;
 mod erosion;
 mod field;
@@ -642,114 +643,167 @@ fn main() {
         }
         game.race.approach(0.);
     }
+    let mut editing: Option<editor::Editor> = None;
     el.set_control_flow(ControlFlow::Poll);
     el.run(move |event, el| match event {
         Event::AboutToWait => win.request_redraw(),
-        Event::WindowEvent { event, .. } => match event {
-            WindowEvent::CloseRequested => el.exit(),
-            WindowEvent::Focused(false) => {
-                held.clear();
-                if game.page == Page::Fly {
-                    game.action(0, Action::Back)
-                }
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(key) = event.physical_key {
-                    if event.state == ElementState::Pressed {
-                        if held.insert(key) {
-                            if key == F11 {
-                                win.set_fullscreen(if win.fullscreen().is_some() {
-                                    None
-                                } else {
-                                    Some(Fullscreen::Borderless(None))
-                                })
-                            } else if let Some(c) = camera.as_mut() {
-                                match key {
-                                    Escape => el.exit(),
-                                    KeyR => *c = g.field.as_ref().unwrap().camera,
-                                    _ => {}
-                                }
-                            } else {
-                                menu_key(key, &mut game)
-                            }
-                        }
-                    } else {
-                        held.remove(&key);
-                    }
-                }
-            }
-            WindowEvent::Resized(s) => surf.resize(&ctx, nz(s.width), nz(s.height)),
-            WindowEvent::RedrawRequested => {
-                let now = Instant::now();
-                let dt = (now - last).as_secs_f32();
-                last = now;
-                if let Some(c) = camera.as_mut() {
-                    let s = win.inner_size();
-                    if s.width > 4 && s.height > 4 {
-                        if !held.is_empty() {
-                            c.fly(&held, dt.min(0.1));
-                        }
-                        c.draw(&mut g, s.width as i32, s.height as i32);
-                        surf.swap_buffers(&ctx).unwrap();
-                    }
-                    return;
-                }
-                let mut inputs = pads.inputs(&mut game, &held);
-                if smoke {
-                    if frames == 5 {
-                        start = now
-                    }
-                    if frames == 125 {
-                        unsafe {
-                            g.gl.finish();
-                            assert_eq!(g.gl.get_error(), glow::NO_ERROR);
-                        }
-                        println!(
-                            "120 frames, no swap: {:.2} ms/frame",
-                            start.elapsed().as_secs_f64() * 1000. / 120.
-                        );
-                        el.exit();
-                        return;
-                    }
-                    for (j, u) in inputs.iter_mut().enumerate() {
-                        u.gun = true;
-                        u.missile = true;
-                        u.boost = j % 2 == 0;
-                        u.x = if frames < 25 { 0. } else { 0.6 };
-                    }
-                    frames += 1;
-                }
-                if game.quit {
-                    el.exit();
-                    return;
-                }
-                if stress && frames == 6 {
-                    let r = &mut game.race;
-                    for a in &mut r.pilots {
-                        a.hit(100., r.tick, &mut r.bursts);
-                    }
-                }
-                game.update(if smoke { 1. / 60. } else { dt }, inputs);
-                if game.page == Page::Fly {
-                    if let Some(audio) = &audio {
-                        audio.submit(&game, now);
-                    }
-                }
-                if game.page != Page::Fly {
+        Event::WindowEvent { event, .. } => {
+            if game.page == Page::Editor {
+                if editing.is_none() {
+                    held.clear();
                     if let Some(audio) = &audio {
                         audio.idle()
                     }
-                }
-                let s = win.inner_size();
-                if s.width > 4 && s.height > 4 {
-                    game.draw(&mut g, s.width as i32, s.height as i32);
-                    if !smoke {
-                        surf.swap_buffers(&ctx).unwrap()
+                    match editor::Editor::new(&g) {
+                        Ok(ed) => editing = Some(ed),
+                        Err(e) => {
+                            eprintln!("Editor: {e}");
+                            game.page = Page::Home;
+                            return;
+                        }
                     }
                 }
+                let ed = editing.as_mut().unwrap();
+                ed.event(&event);
+                match event {
+                    WindowEvent::CloseRequested => ed.close(),
+                    WindowEvent::Resized(s) => surf.resize(&ctx, nz(s.width), nz(s.height)),
+                    WindowEvent::Focused(false) => held.clear(),
+                    WindowEvent::KeyboardInput { event, .. } => {
+                        if let PhysicalKey::Code(key) = event.physical_key {
+                            if event.state == ElementState::Released {
+                                held.remove(&key);
+                            } else {
+                                held.insert(key);
+                            }
+                        }
+                    }
+                    WindowEvent::RedrawRequested => {
+                        let s = win.inner_size();
+                        let now = Instant::now();
+                        let dt = (now - last).as_secs_f32().min(0.08);
+                        last = now;
+                        if s.width > 4 && s.height > 4 {
+                            ed.render(&mut g, s.width as i32, s.height as i32, dt, &held);
+                            surf.swap_buffers(&ctx).unwrap();
+                        }
+                    }
+                    _ => {}
+                }
+                if ed.exit {
+                    let ed = editing.take().unwrap();
+                    ed.dispose(&g);
+                    held.clear();
+                    game.page = Page::Home;
+                }
+                return;
             }
-            _ => {}
-        },
+            match event {
+                WindowEvent::CloseRequested => el.exit(),
+                WindowEvent::Focused(false) => {
+                    held.clear();
+                    if game.page == Page::Fly {
+                        game.action(0, Action::Back)
+                    }
+                }
+                WindowEvent::KeyboardInput { event, .. } => {
+                    if let PhysicalKey::Code(key) = event.physical_key {
+                        if event.state == ElementState::Pressed {
+                            if held.insert(key) {
+                                if key == F11 {
+                                    win.set_fullscreen(if win.fullscreen().is_some() {
+                                        None
+                                    } else {
+                                        Some(Fullscreen::Borderless(None))
+                                    })
+                                } else if let Some(c) = camera.as_mut() {
+                                    match key {
+                                        Escape => el.exit(),
+                                        KeyR => *c = g.field.as_ref().unwrap().camera,
+                                        _ => {}
+                                    }
+                                } else {
+                                    menu_key(key, &mut game)
+                                }
+                            }
+                        } else {
+                            held.remove(&key);
+                        }
+                    }
+                }
+                WindowEvent::Resized(s) => surf.resize(&ctx, nz(s.width), nz(s.height)),
+                WindowEvent::RedrawRequested => {
+                    let now = Instant::now();
+                    let dt = (now - last).as_secs_f32();
+                    last = now;
+                    if let Some(c) = camera.as_mut() {
+                        let s = win.inner_size();
+                        if s.width > 4 && s.height > 4 {
+                            if !held.is_empty() {
+                                c.fly(&held, dt.min(0.1));
+                            }
+                            c.draw(&mut g, s.width as i32, s.height as i32);
+                            surf.swap_buffers(&ctx).unwrap();
+                        }
+                        return;
+                    }
+                    let mut inputs = pads.inputs(&mut game, &held);
+                    if smoke {
+                        if frames == 5 {
+                            start = now
+                        }
+                        if frames == 125 {
+                            unsafe {
+                                g.gl.finish();
+                                assert_eq!(g.gl.get_error(), glow::NO_ERROR);
+                            }
+                            println!(
+                                "120 frames, no swap: {:.2} ms/frame",
+                                start.elapsed().as_secs_f64() * 1000. / 120.
+                            );
+                            el.exit();
+                            return;
+                        }
+                        for (j, u) in inputs.iter_mut().enumerate() {
+                            u.gun = true;
+                            u.missile = true;
+                            u.boost = j % 2 == 0;
+                            u.x = if frames < 25 { 0. } else { 0.6 };
+                        }
+                        frames += 1;
+                    }
+                    if game.quit {
+                        el.exit();
+                        return;
+                    }
+                    if stress && frames == 6 {
+                        let r = &mut game.race;
+                        for a in &mut r.pilots {
+                            a.hit(100., r.tick, &mut r.bursts);
+                        }
+                    }
+                    game.update(if smoke { 1. / 60. } else { dt }, inputs);
+                    if game.page == Page::Fly {
+                        if let Some(audio) = &audio {
+                            audio.submit(&game, now);
+                        }
+                    }
+                    if game.page != Page::Fly {
+                        if let Some(audio) = &audio {
+                            audio.idle()
+                        }
+                    }
+                    let s = win.inner_size();
+                    if s.width > 4 && s.height > 4 {
+                        game.draw(&mut g, s.width as i32, s.height as i32);
+                        if !smoke {
+                            surf.swap_buffers(&ctx).unwrap()
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         _ => {}
     })
     .unwrap()

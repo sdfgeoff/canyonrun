@@ -1,6 +1,7 @@
 // Alpha is a palette coordinate. Interpolate decoded neighbours so a seam
 // between layers 0 and 4 never visits layers 1, 2, 3.
-uniform sampler2DArray fieldTiles;
+uniform sampler2DArray fieldTiles,fieldDetail;
+vec3 fieldBump;
 uniform sampler2D fieldIDs, fieldParams;
 vec3 fieldDx, fieldDy, fieldAxis;
 
@@ -14,6 +15,14 @@ void fieldLayer(int id, float weight, inout vec4 surface, inout float gloss) {
       textureGrad(fieldTiles,vec3(p.xy,id),dx.xy,dy.xy)*fieldAxis.z;
   vec2 props = texelFetch(fieldParams,ivec2(1,id),0).xy;
   surface += weight * albedo * vec4(setting.rgb,props.y);
+  if(texelFetch(fieldParams,ivec2(1,id),0).z>0.) {
+    vec4 x=textureGrad(fieldDetail,vec3(p.zy,id),dx.zy,dy.zy)*fieldAxis.x;
+    vec4 y=textureGrad(fieldDetail,vec3(p.xz,id),dx.xz,dy.xz)*fieldAxis.y;
+    vec4 z=textureGrad(fieldDetail,vec3(p.xy,id),dx.xy,dy.xy)*fieldAxis.z;
+    props.x*=(x.b+y.b+z.b);
+    metal+=weight*(x.a+y.a+z.a);
+    fieldBump+=weight*(2.*vec3(y.r+z.r,x.g+z.g,x.r+y.g)-1.+fieldAxis);
+  }
   gloss += props.x*weight;
 }
 void fieldMix(float id,float w,inout vec4 surface,inout float r) {
@@ -30,7 +39,7 @@ void fieldMaterial() {
   vec4 ids=vec4(texelFetch(fieldIDs,lo,0).r,texelFetch(fieldIDs,ivec2(hi.x,lo.y),0).r,
                 texelFetch(fieldIDs,ivec2(lo.x,hi.y),0).r,texelFetch(fieldIDs,hi,0).r);
   vec4 s=vec4(0.);
-  rough=0.;
+  rough=0.; fieldBump=vec3(0.);
   if(all(equal(ids,ids.xxxx))) {
     fieldMix(ids.x,1.,s,rough);
   } else {
@@ -43,5 +52,5 @@ void fieldMaterial() {
   base=s.rgb;
   vec3 a=cross(fieldDy,n), b=cross(n,fieldDx);
   float det=dot(fieldDx,a);
-  n=normalize(n-sign(det)*(dFdx(s.a)*a+dFdy(s.a)*b)/max(abs(det),.00001));
+  n=normalize(n+fieldBump-n*dot(n,fieldBump)-sign(det)*(dFdx(s.a)*a+dFdy(s.a)*b)/max(abs(det),.00001));
 }

@@ -342,6 +342,40 @@ after the camera pass.
    The race line, ceiling, pillars, bridge geometry and plants remain
    separate. The other courses still use the procedural terrain path.
 
+### Map editor
+
+Choose **Map editor** on the home screen. The editor uses the game renderer
+and winit. File dialogs use Zenity on Linux.
+
+1. **Open** reads a JSON map, including Highland and the Redrock bend in
+   `art/terrain`. **New** creates a flat grid with the current palette.
+   **Import race** makes an editable copy of the original Redrock grid or
+   samples the other three courses' banks and cliffs. It copies the pickup
+   positions and creates an approximate centreline, approach, departure
+   and one ceiling. Water, vegetation, bridges and other generated scenery
+   stay in the race renderer.
+2. **Save as** writes a JSON document and a matching `.terrain.exr` with
+   half-float XYZ offsets and material coordinates. Save also records the
+   current camera. Keep external textures and GLBs with the map when moving
+   it. They are linked by relative paths. Use **Save as** to keep an
+   existing map unchanged.
+3. Fly with WASD, Q/E and Shift. Right-drag to look. Scroll to dolly.
+   Left-drag to sculpt, smooth or paint. **+ Material** starts with a PNG
+   or JPEG. Add optional height, normal and packed ORM images. Green
+   multiplies roughness and blue supplies metallic. The AO channel is
+   unused. Drag a value or scroll over it to change the tile size or relief.
+4. Choose **Assets** to load a static GLB, or choose **Pickups** or a
+   flight path. Click terrain to place an item at the selected offset.
+   Select a marker and drag an axis, or Shift-click to relocate it.
+   Assets also have rotation rings and a uniform scale handle. Static
+   triangle meshes use node transforms, vertex colours, base colour textures
+   and scalar roughness and metallic factors.
+5. **Fly route** previews the ordered approach, route and departure at
+   the selected speed. The ceiling limits route points in world Y. The
+   preview follows straight segments and does not run combat or collision.
+   Saved maps are editor documents. The race selector still runs the four
+   built-in courses.
+
 ### Vector terrain and free camera
 
 From the project root, try either scene.
