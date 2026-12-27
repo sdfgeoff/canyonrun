@@ -445,6 +445,7 @@ impl Lighting {
 }
 
 pub struct Scenery {
+    pub water: bool,
     pub vao: VertexArray,
     pub count: i32,
     pub transform: Mat4,
@@ -498,29 +499,8 @@ impl Batch<'_> {
                 self.terrain.is_some_and(|t| t.has_background()) as i32,
             );
         }
-        if let Some(t) = self.terrain {
-            if let Some(l) = lighting {
-                let field = l.terrain_program;
-                g.use_program(Some(field));
-                g.uniform_1_f32(
-                    g.get_uniform_location(field, "editCeiling").as_ref(),
-                    t.ceiling.unwrap_or(1e8),
-                );
-                // Clip the mirrored terrain at the waterline before fragment shading.
-                if auxiliary {
-                    g.enable(CLIP_DISTANCE0);
-                }
-                t.draw(g, field, !auxiliary, clip);
-                if auxiliary {
-                    g.disable(CLIP_DISTANCE0);
-                }
-                g.use_program(Some(program));
-            } else {
-                t.draw(g, program, false, clip);
-            }
-        }
-
-        self.hardware.draw(g, program, false);
+        // Draw opaque water and scenery before the terrain so hidden
+        // riverbed and cliff fragments can fail the early depth test.
         if !self.scenery.is_empty() {
             let planes = crate::field::planes(clip).map(|p| p / p.truncate().length().max(1e-8));
             let model = g.get_uniform_location(program, "propModel");
@@ -529,6 +509,9 @@ impl Batch<'_> {
             g.uniform_1_i32(active.as_ref(), 1);
             g.active_texture(TEXTURE8);
             for part in self.scenery {
+                if auxiliary && part.water {
+                    continue;
+                }
                 if planes
                     .iter()
                     .any(|p| p.dot(part.transform.w_axis) < -part.radius)
@@ -552,6 +535,29 @@ impl Batch<'_> {
             g.uniform_1_i32(flag.as_ref(), 0);
             g.uniform_1_i32(active.as_ref(), 0);
         }
+        if let Some(t) = self.terrain {
+            if let Some(l) = lighting {
+                let field = l.terrain_program;
+                g.use_program(Some(field));
+                g.uniform_1_f32(
+                    g.get_uniform_location(field, "editCeiling").as_ref(),
+                    t.ceiling.unwrap_or(1e8),
+                );
+                // Clip the mirrored terrain at the waterline before fragment shading.
+                if auxiliary {
+                    g.enable(CLIP_DISTANCE0);
+                }
+                t.draw(g, field, !auxiliary, clip);
+                if auxiliary {
+                    g.disable(CLIP_DISTANCE0);
+                }
+                g.use_program(Some(program));
+            } else {
+                t.draw(g, program, false, clip);
+            }
+        }
+
+        self.hardware.draw(g, program, false);
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;
         let mut first = 0;

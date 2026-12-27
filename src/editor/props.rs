@@ -131,7 +131,7 @@ impl Model {
             for part in &mut parts {
                 // Keep the small cards in the shared dynamic batch, but upload
                 // large meshes once instead of expanding every copy per view.
-                if part.vertices.len() >= 100 {
+                if part.vertices.len() >= 100 || part.is_water() {
                     unsafe { part.upload(gl)? }
                 }
             }
@@ -171,6 +171,7 @@ impl Model {
         for p in &self.0 {
             if let Some((vao, _, radius)) = p.gpu {
                 g.scenery.push(crate::lighting::Scenery {
+                    water: p.is_water(),
                     vao,
                     count: p.vertices.len() as i32,
                     transform: Mat4::from_scale_rotation_translation(
@@ -216,6 +217,10 @@ impl Model {
 }
 
 impl Part {
+    // The same material interval selects water and lava in world.frag.
+    fn is_water(&self) -> bool {
+        self.surface.is_some_and(|m| (-1.5..-0.5).contains(&m))
+    }
     fn append(&self, mesh: &mut Vec<f32>, pos: Vec3, q: Quat, scale: f32) {
         let m = self.surface.unwrap_or(2.375);
         for &(v, n, c, uv) in &self.vertices {
