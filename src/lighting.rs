@@ -86,7 +86,7 @@ impl Environment {
         ];
         OLD.get(index).copied().unwrap_or(OLD[0])
     }
-    fn direction(self) -> Vec3 {
+    pub(crate) fn direction(self) -> Vec3 {
         let (x, z) = self.azimuth.to_radians().sin_cos();
         let (y, r) = self.elevation.clamp(0., 89.9).to_radians().sin_cos();
         vec3(r * x, y, -r * z)
@@ -168,7 +168,7 @@ pub struct Lighting {
     water: Texture,
     depth_fb: Framebuffer,
     reflection_fb: Framebuffer,
-    depth_program: Program,
+    pub(crate) depth_program: Program,
     air: Air,
     pub(crate) terrain_program: Program,
 }
@@ -347,11 +347,23 @@ impl Lighting {
             self.air
                 .integrate(g, batch, self.depth, shadow, res as f32 / RES as f32, eye);
         }
+        let far = batch.terrain.and_then(crate::field::Terrain::sun_map);
+        g.active_texture(TEXTURE4);
+        g.bind_texture(TEXTURE_2D, Some(far.map_or(self.depth, |(tex, _)| tex)));
         for program in [self.terrain_program, world] {
             g.use_program(Some(program));
             let u = |s| g.get_uniform_location(program, s);
 
             g.uniform_1_i32(u("depthMap").as_ref(), 2);
+            g.uniform_1_i32(u("farMap").as_ref(), 4);
+            g.uniform_1_i32(u("hasFar").as_ref(), far.is_some() as i32);
+            if let Some((_, transform)) = far {
+                g.uniform_matrix_4_f32_slice(
+                    u("farVP").as_ref(),
+                    false,
+                    &transform.to_cols_array(),
+                );
+            }
             g.uniform_1_i32(u("airMap").as_ref(), 15);
             g.uniform_1_f32(u("airScale").as_ref(), if batch.compact { 0.5 } else { 1. });
             g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());

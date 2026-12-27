@@ -278,6 +278,11 @@ impl Gfx {
             let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
             let terrain = self.field.as_mut().filter(|_| self.show_field);
             let terrain = terrain.map(|t| {
+                t.update_sun(
+                    g,
+                    self.light.depth_program,
+                    self.light.environment.direction(),
+                );
                 t.prepare(g, eye, p * v);
                 &*t
             });

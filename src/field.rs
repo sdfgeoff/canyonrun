@@ -123,6 +123,7 @@ impl Grid {
     }
 }
 
+mod sun;
 const TILE: usize = 32;
 struct Patch {
     x: usize,
@@ -278,6 +279,7 @@ struct Topology {
     tiles: Vec<usize>,
 }
 pub struct Terrain {
+    sun: Option<sun::Sun>,
     pub grid: Arc<Grid>,
     pad: f32,
     patches: Vec<Patch>,
@@ -563,10 +565,17 @@ impl Terrain {
             camera,
             origin,
             vao: g.create_vertex_array()?,
+            sun: None,
             topology: Default::default(),
         })
     }
     pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, clip: Mat4) {
+        self.prepare_grid(g, Some((eye, clip)));
+    }
+    // A camera can omit distant patches. The shared sun map needs the
+    // whole terrain at a consistent tessellation across camera positions.
+    unsafe fn prepare_grid(&mut self, g: &Context, camera: Option<(Vec3, Mat4)>) {
+        let (eye, clip) = camera.unwrap_or((Vec3::ZERO, Mat4::IDENTITY));
         g.bind_vertex_array(Some(self.vao));
         for topology in self.topology.values_mut() {
             topology.tiles.clear()
@@ -575,7 +584,13 @@ impl Terrain {
         let mut steps: Vec<_> = self
             .patches
             .iter()
-            .map(|t| lod_step(t.distance(eye) / self.spacing))
+            .map(|t| {
+                if camera.is_none() {
+                    1
+                } else {
+                    lod_step(t.distance(eye) / self.spacing)
+                }
+            })
             .collect();
         balance(&mut steps, cols);
         let view = planes(clip);
@@ -583,8 +598,9 @@ impl Terrain {
         for (i, t) in self.patches.iter().enumerate() {
             let distance = t.distance(eye);
             // Keep nearby off-camera casters for the 324 × 324 × 720 m sun volume.
-            if distance > VIEW_DISTANCE
-                || (distance > 550. && !t.visible(&view) && !t.visible(&reflection))
+            if camera.is_some()
+                && (distance > VIEW_DISTANCE
+                    || (distance > 550. && !t.visible(&view) && !t.visible(&reflection)))
             {
                 continue;
             }
@@ -764,6 +780,9 @@ impl Camera {
 
 impl Terrain {
     pub unsafe fn dispose(self, g: &Context) {
+        if let Some(sun) = self.sun {
+            sun.dispose(g)
+        }
         if let Some(t) = self.backdrop {
             g.delete_texture(t)
         }
@@ -776,6 +795,9 @@ impl Terrain {
         g.delete_vertex_array(self.vao);
     }
     pub unsafe fn update_layer(&mut self, g: &Context, i: usize, m: &Material) {
+        if let Some(sun) = self.sun.take() {
+            sun.dispose(g)
+        }
         let data = m.parameters(self.spacing);
         g.bind_texture(glow::TEXTURE_2D, Some(self.textures[2]));
         g.tex_sub_image_2d(
@@ -796,11 +818,16 @@ impl Terrain {
     }
     // Neighbour normals are reconstructed by the vertex shader on every draw.
     pub unsafe fn refresh(&mut self, g: &Context, lo: [usize; 2], hi: [usize; 2], geometry: bool) {
-        if geometry {
-            for p in &mut self.patches {
-                if p.x > hi[0] || p.y > hi[1] || p.x + p.w < lo[0] || p.y + p.h < lo[1] {
-                    continue;
-                }
+        for p in &mut self.patches {
+            // Adjacent samples also contribute to the displacement normal.
+            if p.x > hi[0] + 1 || p.y > hi[1] + 1 || p.x + p.w + 1 < lo[0] || p.y + p.h + 1 < lo[1]
+            {
+                continue;
+            }
+            if let Some(s) = &mut self.sun {
+                s.changed(p)
+            }
+            if geometry {
                 p.min = Vec3::splat(f32::INFINITY);
                 p.max = -p.min;
                 for y in p.y..=p.y + p.h {
@@ -812,6 +839,9 @@ impl Terrain {
                 }
                 p.min -= self.pad;
                 p.max += self.pad;
+                if let Some(s) = &mut self.sun {
+                    s.changed(p)
+                }
             }
         }
         let data = self.grid.region(lo, hi, self.origin, self.spacing);
