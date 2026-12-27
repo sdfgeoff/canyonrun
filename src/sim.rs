@@ -54,6 +54,7 @@ const GUN_DAMAGE: f32 = 10.;
 const RESPAWN_TICKS: u64 = CLOCK / STEP;
 pub const ENGINE_FIRE: f32 = 1.65;
 const BULLET_SPEED: f32 = 1000.;
+const ROUND_RADIUS: f32 = 0.04;
 
 pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
 pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
@@ -335,6 +336,28 @@ impl Shot {
 }
 
 impl Race {
+    // Predict only a short straight flight. The gun itself stays fixed to the airframe.
+    fn gun_solution(&self, i: usize) -> bool {
+        const HORIZON: f32 = 0.35;
+        let shooter = &self.pilots[i];
+        let pose = shooter.rot();
+        let origin = shooter.p + pose * SOCKETS[shooter.ship][0];
+        let velocity = pose * Vec3::NEG_Z * BULLET_SPEED;
+        self.pilots.iter().enumerate().any(|(j, target)| {
+            let delta = target.p - origin;
+            if j == i || target.end > 0. || target.wreck.is_some() || delta.dot(velocity) <= 0. {
+                return false;
+            }
+            let local = target.rot().conjugate();
+            let travel = (velocity - target.velocity) * HORIZON;
+            crate::asset::cage(target.ship)
+                .contact(local * -delta, local * travel, ROUND_RADIUS)
+                .is_some_and(|fraction| {
+                    let hit = origin + velocity * (fraction * HORIZON);
+                    self.track.sweep(origin, hit, 0.).is_none()
+                })
+        })
+    }
     pub fn missile_lock(&self, i: usize) -> Option<usize> {
         let a = &self.pilots[i];
         if a.wreck.is_some() || a.rockets == 0 || a.lock > 0. || a.end > 0. || self.time < 0. {
@@ -462,6 +485,14 @@ impl Race {
         let mut old: Vec<_> = self.pilots.iter().map(|a| a.p).collect();
         // Snapshot before moving anyone so launch sees exactly the HUD's candidate.
         let locks: Vec<_> = (0..old.len()).map(|i| self.missile_lock(i)).collect();
+        let mut gun_ready = [false; 4];
+        for (i, a) in self.pilots.iter().enumerate().skip(self.humans) {
+            gun_ready[i] = a.ammo > 0
+                && a.fire < now + STEP
+                && a.end == 0.
+                && a.wreck.is_none()
+                && self.gun_solution(i);
+        }
         let mut launches = Vec::new();
 
         for (i, a) in self.pilots.iter_mut().enumerate() {
@@ -494,10 +525,15 @@ impl Race {
                 let error = heading.perp_dot(aim).atan2(heading.dot(aim));
                 u.x = error * 6.8 + a.roll * 0.32;
                 u.y = (target.y - a.p.y + 2. * t.sin()) * 0.08;
-                u.gun = t % 3.2 < 0.34;
-                u.missile = t % 9. < 0.1;
+                u.gun = gun_ready[i];
+                u.missile = locks[i].is_some() && t % 9. < 0.1;
                 u.boost = t % 8. < 1.1 && dir.dot(a.velocity.normalize_or_zero()) > 0.985;
-                u.chaff = t % 7. < 0.12;
+                u.chaff = self.shots.iter().any(|shot| {
+                    shot.missile
+                        && shot.target == Some(i)
+                        && shot.p.distance_squared(a.p) < 90. * 90.
+                        && (shot.v - a.velocity).dot(a.p - shot.p) > 0.
+                });
             }
             if u.missile && a.lock == 0. && a.rockets > 0 {
                 a.lock = 0.7;
@@ -706,7 +742,7 @@ impl Race {
                     let offset = b.p - start;
                     let delta = travel - (a.p - start);
                     let rot = a.rot().conjugate();
-                    let extra = if b.missile { 1.4 } else { 0.04 };
+                    let extra = if b.missile { 1.4 } else { ROUND_RADIUS };
                     let origin = rot * offset;
                     let ray = rot * delta;
                     crate::asset::cage(a.ship)
@@ -854,6 +890,33 @@ mod tests {
             .gun_events
             .windows(2)
             .all(|p| p[1].born - p[0].born == 960));
+    }
+    #[test]
+    fn ai_leader_holds_fire_and_chaff() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.humans = 0;
+        r.time = 0.;
+        r.pilots[1].p = r.pilots[0].p + Vec3::Z * 60.;
+        let a = &r.pilots[0];
+        let before = (a.ammo, a.rockets, a.flare);
+        r.step(Default::default());
+        let a = &r.pilots[0];
+        assert_eq!(before, (a.ammo, a.rockets, a.flare));
+    }
+    #[test]
+    fn ai_needs_a_moving_gun_solution_even_with_lock() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.humans = 0;
+        r.time = 0.;
+        r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 100.;
+        let ammo = r.pilots[0].ammo;
+        assert!(r.gun_solution(0));
+        r.pilots[1].velocity.x = 150.;
+        assert!(!r.gun_solution(0));
+        assert_eq!(r.missile_lock(0), Some(1));
+        r.step(Default::default());
+        assert_eq!(r.pilots[0].ammo, ammo);
+        assert!(r.shots.iter().any(|b| b.owner == 0 && b.target == Some(1)));
     }
     #[test]
     fn swept_hit_preserves_final_tracer() {
