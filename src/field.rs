@@ -107,27 +107,20 @@ impl Grid {
     fn at(&self, x: usize, y: usize) -> Vec3 {
         self.points[y * self.width + x].truncate()
     }
-    fn vertex(&self, x: usize, y: usize) -> [f32; 14] {
-        let p = self.at(x, y);
-        let dx = self.at((x + 1).min(self.width - 1), y) - self.at(x.saturating_sub(1), y);
-        let dy = self.at(x, (y + 1).min(self.height - 1)) - self.at(x, y.saturating_sub(1));
-        let n = dx.cross(dy).normalize_or(Vec3::Y);
-        [
-            p.x,
-            p.y,
-            p.z,
-            n.x,
-            n.y,
-            n.z,
-            p.x,
-            p.y,
-            p.z,
-            -0.28,
-            0.,
-            x as f32,
-            y as f32,
-            self.points[y * self.width + x].w,
-        ]
+    pub(crate) fn offset(&self, x: usize, y: usize, origin: Vec3, spacing: f32) -> Vec4 {
+        let point = self.points[y * self.width + x];
+        let rest = origin + vec3(x as f32, 0., -(y as f32)) * spacing;
+        (point.truncate() - rest).extend(point.w)
+    }
+
+    fn region(&self, lo: [usize; 2], hi: [usize; 2], origin: Vec3, spacing: f32) -> Vec<f32> {
+        let mut data = Vec::with_capacity((hi[0] + 1 - lo[0]) * (hi[1] + 1 - lo[1]) * 4);
+        for y in lo[1]..=hi[1] {
+            for x in lo[0]..=hi[0] {
+                data.extend(self.offset(x, y, origin, spacing).to_array())
+            }
+        }
+        data
     }
 }
 
@@ -279,10 +272,11 @@ fn balance(steps: &mut [usize], cols: usize) {
         }
     }
 }
-struct Resident {
-    vao: glow::VertexArray,
-    buffer: glow::Buffer,
-    last: u64,
+// One index list for every combination of tile dimensions, LOD and edge stitches.
+struct Topology {
+    ebo: glow::Buffer,
+    count: i32,
+    tiles: Vec<usize>,
 }
 pub struct Terrain {
     pub grid: Arc<Grid>,
@@ -290,10 +284,9 @@ pub struct Terrain {
     patches: Vec<Patch>,
     spacing: f32,
     textures: [glow::Texture; 4],
-    buffers: HashMap<usize, Resident>,
-    topology: HashMap<(usize, usize, usize, u8), (glow::Buffer, i32)>,
-    draws: Vec<(usize, glow::VertexArray, glow::Buffer, i32)>,
-    generation: u64,
+    origin: Vec3,
+    vao: glow::VertexArray,
+    topology: HashMap<(usize, usize, usize, u8), Topology>,
     pub camera: Camera,
     pub wire: bool,
     pub ceiling: Option<f32>,
@@ -493,10 +486,21 @@ impl Terrain {
                 }
                 Ok(t)
             };
-        let weights = grid.points.iter().map(|p| p.w).collect::<Vec<_>>();
+        let origin = Vec3::from(desc.origin);
         let textures = [
             array,
-            upload(grid.width, grid.height, glow::R32F, glow::RED, &weights)?,
+            upload(
+                grid.width,
+                grid.height,
+                glow::RGBA16F,
+                glow::RGBA,
+                &grid.region(
+                    [0, 0],
+                    [grid.width - 1, grid.height - 1],
+                    origin,
+                    desc.spacing,
+                ),
+            )?,
             upload(2, count, glow::RGBA32F, glow::RGBA, &params)?,
             detail,
         ];
@@ -543,15 +547,16 @@ impl Terrain {
             spacing: desc.spacing,
             textures,
             camera,
-            buffers: Default::default(),
+            origin,
+            vao: g.create_vertex_array()?,
             topology: Default::default(),
-            draws: vec![],
-            generation: 0,
         })
     }
     pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, clip: Mat4) {
-        self.generation += 1;
-        self.draws.clear();
+        g.bind_vertex_array(Some(self.vao));
+        for topology in self.topology.values_mut() {
+            topology.tiles.clear()
+        }
         let cols = (self.grid.width - 1).div_ceil(TILE);
         let mut steps: Vec<_> = self
             .patches
@@ -576,38 +581,7 @@ impl Terrain {
                     mask |= 1 << side
                 }
             }
-            let resident = self.buffers.entry(i).or_insert_with(|| {
-                let vao = g.create_vertex_array().unwrap();
-                let buffer = g.create_buffer().unwrap();
-                g.bind_vertex_array(Some(vao));
-                g.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
-                let mut vertices = Vec::with_capacity((t.w + 1) * (t.h + 1));
-                for y in t.y..=t.y + t.h {
-                    for x in t.x..=t.x + t.w {
-                        vertices.push(self.grid.vertex(x, y));
-                    }
-                }
-                g.buffer_data_u8_slice(
-                    glow::ARRAY_BUFFER,
-                    bytemuck::cast_slice(&vertices),
-                    glow::STATIC_DRAW,
-                );
-                let mut offset = 0;
-                for (j, n) in [3, 3, 3, 2, 3].into_iter().enumerate() {
-                    g.enable_vertex_attrib_array(j as u32);
-                    g.vertex_attrib_pointer_f32(j as u32, n, glow::FLOAT, false, 56, offset);
-                    offset += n * 4;
-                }
-                Resident {
-                    vao,
-                    buffer,
-                    last: 0,
-                }
-            });
-            resident.last = self.generation;
-            g.bind_vertex_array(Some(resident.vao));
-            let (ebo, count) = *self
-                .topology
+            self.topology
                 .entry((t.w, t.h, step, mask))
                 .or_insert_with(|| {
                     let data = indices(t.w, t.h, step, mask);
@@ -618,21 +592,18 @@ impl Terrain {
                         bytemuck::cast_slice(&data),
                         glow::STATIC_DRAW,
                     );
-                    (ebo, data.len() as i32)
-                });
-            self.draws.push((i, resident.vao, ebo, count));
+                    Topology {
+                        ebo,
+                        count: data.len() as i32,
+                        tiles: Vec::new(),
+                    }
+                })
+                .tiles
+                .push(i);
         }
-        self.buffers.retain(|_, b| {
-            if self.generation - b.last <= 12 {
-                return true;
-            }
-            g.delete_vertex_array(b.vao);
-            g.delete_buffer(b.buffer);
-            false
-        });
     }
     pub(crate) unsafe fn bind_maps(&self, g: &Context, program: glow::Program) {
-        for (i, name) in ["fieldTiles", "fieldIDs", "fieldParams", "fieldDetail"]
+        for (i, name) in ["fieldTiles", "fieldMap", "fieldParams", "fieldDetail"]
             .iter()
             .enumerate()
         {
@@ -658,14 +629,44 @@ impl Terrain {
             g.bind_texture(glow::TEXTURE_2D, Some(t))
         }
         let frustum = planes(clip);
+        g.bind_vertex_array(Some(self.vao));
+        let tile_loc = g.get_uniform_location(program, "fieldTile[0]");
+        let active = g.get_uniform_location(program, "terrainPass");
+        g.uniform_1_i32(active.as_ref(), 1);
+        g.uniform_4_f32_slice(
+            g.get_uniform_location(program, "gridRest").as_ref(),
+            &self.origin.extend(self.spacing).to_array(),
+        );
         let draw = || {
-            for &(i, vao, ebo, count) in &self.draws {
-                if !self.patches[i].visible(&frustum) {
-                    continue;
+            let mut batch = [[0i32; 3]; 128];
+            for topology in self.topology.values() {
+                let mut n = 0;
+                let submit = |tiles: &[[i32; 3]]| {
+                    g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(topology.ebo));
+                    g.uniform_3_i32_slice(tile_loc.as_ref(), bytemuck::cast_slice(tiles));
+                    g.draw_elements_instanced(
+                        glow::TRIANGLES,
+                        topology.count,
+                        glow::UNSIGNED_SHORT,
+                        0,
+                        tiles.len() as i32,
+                    );
+                };
+                for &i in &topology.tiles {
+                    let t = &self.patches[i];
+                    if !t.visible(&frustum) {
+                        continue;
+                    }
+                    batch[n] = [t.x as i32, t.y as i32, t.w as i32 + 1];
+                    n += 1;
+                    if n == batch.len() {
+                        submit(&batch);
+                        n = 0;
+                    }
                 }
-                g.bind_vertex_array(Some(vao));
-                g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
-                g.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
+                if n > 0 {
+                    submit(&batch[..n])
+                }
             }
         };
         draw();
@@ -680,6 +681,7 @@ impl Terrain {
             g.disable(glow::POLYGON_OFFSET_LINE);
             g.uniform_1_i32(loc.as_ref(), 0);
         }
+        g.uniform_1_i32(active.as_ref(), 0);
     }
     pub fn has_background(&self) -> bool {
         self.backdrop.is_some()
@@ -737,20 +739,17 @@ impl Camera {
 }
 
 impl Terrain {
-    pub unsafe fn dispose(mut self, g: &Context) {
+    pub unsafe fn dispose(self, g: &Context) {
         if let Some(t) = self.backdrop {
             g.delete_texture(t)
         }
         for t in self.textures {
             g.delete_texture(t)
         }
-        for (b, _) in self.topology.into_values() {
-            g.delete_buffer(b)
+        for t in self.topology.into_values() {
+            g.delete_buffer(t.ebo);
         }
-        for (_, v) in self.buffers.drain() {
-            g.delete_vertex_array(v.vao);
-            g.delete_buffer(v.buffer)
-        }
+        g.delete_vertex_array(self.vao);
     }
     pub unsafe fn update_layer(&mut self, g: &Context, i: usize, m: &Material) {
         let data = m.parameters(self.spacing);
@@ -771,26 +770,13 @@ impl Terrain {
             self.patches = Patch::bounds(&self.grid, self.pad);
         }
     }
-    // Normals read the adjacent grid samples. Invalidate a one-sample halo,
-    // including both copies of a shared tile edge.
-    pub unsafe fn refresh(
-        &mut self,
-        g: &Context,
-        lo: [usize; 2],
-        hi: [usize; 2],
-        geometry: bool,
-        paint: bool,
-    ) {
-        for (i, p) in self.patches.iter_mut().enumerate() {
-            if p.x > hi[0] + 1 || p.y > hi[1] + 1 || p.x + p.w + 1 < lo[0] || p.y + p.h + 1 < lo[1]
-            {
-                continue;
-            }
-            if let Some(v) = self.buffers.remove(&i) {
-                g.delete_vertex_array(v.vao);
-                g.delete_buffer(v.buffer)
-            }
-            if geometry {
+    // Neighbour normals are reconstructed by the vertex shader on every draw.
+    pub unsafe fn refresh(&mut self, g: &Context, lo: [usize; 2], hi: [usize; 2], geometry: bool) {
+        if geometry {
+            for p in &mut self.patches {
+                if p.x > hi[0] || p.y > hi[1] || p.x + p.w < lo[0] || p.y + p.h < lo[1] {
+                    continue;
+                }
                 p.min = Vec3::splat(f32::INFINITY);
                 p.max = -p.min;
                 for y in p.y..=p.y + p.h {
@@ -804,26 +790,19 @@ impl Terrain {
                 p.max += self.pad;
             }
         }
-        if paint {
-            let mut ids = vec![];
-            for y in lo[1]..=hi[1] {
-                for x in lo[0]..=hi[0] {
-                    ids.push(self.grid.points[y * self.grid.width + x].w)
-                }
-            }
-            g.bind_texture(glow::TEXTURE_2D, Some(self.textures[1]));
-            g.tex_sub_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                lo[0] as i32,
-                lo[1] as i32,
-                (hi[0] - lo[0] + 1) as i32,
-                (hi[1] - lo[1] + 1) as i32,
-                glow::RED,
-                glow::FLOAT,
-                glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&ids))),
-            );
-        }
+        let data = self.grid.region(lo, hi, self.origin, self.spacing);
+        g.bind_texture(glow::TEXTURE_2D, Some(self.textures[1]));
+        g.tex_sub_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            lo[0] as i32,
+            lo[1] as i32,
+            (hi[0] + 1 - lo[0]) as i32,
+            (hi[1] + 1 - lo[1]) as i32,
+            glow::RGBA,
+            glow::FLOAT,
+            glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
+        );
     }
     pub fn pick(&self, o: Vec3, d: Vec3) -> Option<(Vec3, Vec3, usize)> {
         let mut seed = 0;
@@ -881,6 +860,29 @@ mod tests {
         assert_eq!(&m.parameters(2.)[5..7], &[0.75, 3.]);
         m.normal = None;
         assert_eq!(&m.parameters(2.)[5..7], &[0.75, 2.]);
+    }
+    #[test]
+    fn partial_upload_uses_absolute_grid_coordinates() {
+        let origin = vec3(-87., 32., 100.);
+        let grid = Grid {
+            width: 35,
+            height: 4,
+            points: (0..140)
+                .map(|i| {
+                    let x = (i % 35) as f32;
+                    let y = (i / 35) as f32;
+                    let rest = origin + vec3(x, 0., -y) * 2.;
+                    (rest + vec3(-y, x * 0.5, y * 0.25)).extend(1.25)
+                })
+                .collect(),
+        };
+        let region = grid.region([31, 1], [34, 3], origin, 2.);
+        assert_eq!(region.len(), 4 * 3 * 4);
+        for (i, p) in region.chunks_exact(4).enumerate() {
+            let x = 31. + (i % 4) as f32;
+            let y = 1. + (i / 4) as f32;
+            assert_eq!(p, [-y, x * 0.5, y * 0.25, 1.25]);
+        }
     }
     #[test]
     fn distant_tiles_and_lod() {

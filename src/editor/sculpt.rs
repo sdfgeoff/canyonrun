@@ -116,7 +116,7 @@ impl Editor {
         }
         terrain.grid = self.doc.grid.clone();
         if lo[0] < w {
-            unsafe { terrain.refresh(&g.gl, lo, hi, self.brush != 3, self.brush == 3) }
+            unsafe { terrain.refresh(&g.gl, lo, hi, self.brush != 3) }
         }
     }
 }

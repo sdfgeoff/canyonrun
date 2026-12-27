@@ -89,8 +89,10 @@ all racers (including solo AI) to cross and all human pilots to climb out.
    relief and cutout foliage do not participate in collision.
 2. One winit window and glutin context serve all cameras. src/render.rs bins
    up to 32 nearby lights per view into an 8 x 5 x 12 logarithmic grid for
-   the glow forward shader with GGX highlights. Cameras share static
-   terrain buffers. Dynamic geometry is streamed per view. A depth map
+   the glow forward shader with GGX highlights. Cameras share the terrain texture and index buffers.
+   Race hardware uses static indexed meshes and streams one 80-byte
+   instance record per placement per view. The material gallery uses one
+   instanced draw with a dedicated shader and no world passes. A depth map
    handles sun shadows. A lower-resolution mirrored pass provides water
    reflections on the three water courses. Generated sandstone and aircraft skin maps
    in assets/ supply surface detail. First-pass limitations include simple
@@ -426,6 +428,12 @@ normally covered by water.
    tiles differ by at most one level. The coarser tile splits boundary
    triangles only where the finer neighbour needs an extra sample. The editor and race
    use the same terrain renderer.
+6. The vertex shader reads an RGBA16F texture containing XYZ offsets and
+   the material coordinate. It reconstructs the surface and samples
+   adjacent texels at full resolution for the normal. The CPU keeps the
+   editable world-space grid for picking and physics. A brush update
+   uploads the changed rectangle. Tiles with the same dimensions, LOD and
+   edge stitching share an index list and draw in groups of up to 128.
 
 ## Firing and audio
 

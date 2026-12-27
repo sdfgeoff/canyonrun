@@ -82,7 +82,7 @@ impl Editor {
         let width = grid.width;
         terrain.grid = self.doc.grid.clone();
         if lo[0] < width {
-            unsafe { terrain.refresh(&g.gl, lo, hi, true, true) }
+            unsafe { terrain.refresh(&g.gl, lo, hi, true) }
         }
     }
 }

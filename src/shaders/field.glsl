@@ -2,7 +2,7 @@
 // between layers 0 and 4 never visits layers 1, 2, 3.
 uniform sampler2DArray fieldTiles,fieldDetail;
 vec2 fieldBump;
-uniform sampler2D fieldIDs, fieldParams;
+uniform sampler2D fieldMap, fieldParams;
 vec2 gridUV, gridDx, gridDy, viewSlope;
 float meshHeight;
 
@@ -49,10 +49,10 @@ void fieldMaterial() {
   vec3 gradV=(gridDx.y*a+gridDy.y*b)*inv;
   viewSlope=vec2(dot(gradU,v),dot(gradV,v))/max(dot(n,v),.25);
   meshHeight=dot(P-C,n);
-  vec2 coord=clamp(Q.xy,vec2(0.),vec2(textureSize(fieldIDs,0)-1));
-  ivec2 lo=ivec2(coord), hi=min(lo+1,textureSize(fieldIDs,0)-1);
-  vec4 ids=vec4(texelFetch(fieldIDs,lo,0).r,texelFetch(fieldIDs,ivec2(hi.x,lo.y),0).r,
-                texelFetch(fieldIDs,ivec2(lo.x,hi.y),0).r,texelFetch(fieldIDs,hi,0).r);
+  vec2 coord=clamp(Q.xy,vec2(0.),vec2(textureSize(fieldMap,0)-1));
+  ivec2 lo=ivec2(coord), hi=min(lo+1,textureSize(fieldMap,0)-1);
+  vec4 ids=vec4(texelFetch(fieldMap,lo,0).a,texelFetch(fieldMap,ivec2(hi.x,lo.y),0).a,
+                texelFetch(fieldMap,ivec2(lo.x,hi.y),0).a,texelFetch(fieldMap,hi,0).a);
   vec3 s=vec3(0.);
   rough=0.; fieldBump=vec2(0.);
   if(abs(M.x+.29)<.001) fieldLayer(int(Q.z+.5),1.,s,rough);

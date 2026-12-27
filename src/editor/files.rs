@@ -109,11 +109,7 @@ pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
         }
     });
     let g = &doc.grid;
-    let offset = |x: usize, y: usize| {
-        let p = g.points[y * g.width + x];
-        let v = p.truncate() - Vec3::from(d.origin) - vec3(x as f32, 0., -(y as f32)) * d.spacing;
-        v.extend(p.w)
-    };
+    let offset = |x, y| g.offset(x, y, d.origin.into(), d.spacing);
     if (0..g.points.len()).any(|i| offset(i % g.width, i / g.width).abs().max_element() > 65504.) {
         return Err("Offset outside half-float range".into());
     }

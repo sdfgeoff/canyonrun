@@ -18,16 +18,45 @@ uniform float time, station, originZ;
 out vec3 P, N, C;
 out vec2 M;
 uniform sampler2DArray fieldTiles;
-uniform sampler2D fieldParams;
+uniform sampler2D fieldParams,fieldMap;
+uniform bool terrainPass;
+uniform vec4 gridRest;
+uniform ivec3 fieldTile[128];
+
+vec3 gridPoint(ivec2 pixel, vec3 displacement) {
+  return gridRest.xyz+vec3(float(pixel.x),0.,-float(pixel.y))*gridRest.w+displacement;
+}
+vec3 neighbour(ivec2 pixel) {
+  pixel=clamp(pixel,ivec2(0),textureSize(fieldMap,0)-1);
+  return gridPoint(pixel,texelFetch(fieldMap,pixel,0).xyz);
+}
 float fieldHeight(int id) {
   float period=texelFetch(fieldParams,ivec2(0,id),0).w;
-  vec4 props=texelFetch(fieldParams,ivec2(1,id),0);
-  if(props.y==0.) return 0.;
-  float spacing=abs(material.x+.29)<.001 ? 1. : props.w;
-  float h=textureLod(fieldTiles,vec3(local.xy*spacing/period,id),2.).a;
-  return (h-.5)*props.y;
+  float relief=texelFetch(fieldParams,ivec2(1,id),0).y;
+  if(relief==0.) return 0.;
+  float h=textureLod(fieldTiles,vec3(Q.xy*gridRest.w/period,id),2.).a;
+  return (h-.5)*relief;
 }
 void main() {
+  if(terrainPass){
+    ivec3 tile=fieldTile[gl_InstanceID];
+    ivec2 pixel=tile.xy+ivec2(gl_VertexID%tile.z,gl_VertexID/tile.z);
+    vec4 sampleData=texelFetch(fieldMap,pixel,0);
+    C=gridPoint(pixel,sampleData.xyz);
+    // Always take adjacent full-resolution samples, even at coarse LODs.
+    vec3 dx=neighbour(pixel+ivec2(1,0))-neighbour(pixel-ivec2(1,0));
+    vec3 dy=neighbour(pixel+ivec2(0,1))-neighbour(pixel-ivec2(0,1));
+    vec3 face=cross(dx,dy);
+    N=dot(face,face)>1.e-20 ? normalize(face) : vec3(0.,1.,0.);
+    Q=vec3(pixel,sampleData.a);
+    M=vec2(-.28,0.);
+    int id=int(Q.z);
+    float h=fieldHeight(id);
+    if(fract(Q.z)>0.) h=mix(h,fieldHeight(id+1),fract(Q.z));
+    P=C+N*h;
+    gl_Position=vp*vec4(P.xy,P.z-originZ,1.);
+    return;
+  }
   if (hardware) {
     mat3 basis=mat3(instanceTransform);
     P=(instanceTransform*vec4(pos,1.)).xyz;
@@ -57,12 +86,6 @@ void main() {
   }
   Q = local;
   P = placed ? (propModel*vec4(pos,1.)).xyz : pos;
-  if (abs(material.x+.28)<.001 || abs(material.x+.29)<.001) {
-    int id=int(local.z);
-    float h=fieldHeight(id);
-    if (fract(local.z)>0.) h=mix(h,fieldHeight(id+1),fract(local.z));
-    P+=normal*h*(1.+material.y);
-  }
   if (abs(material.x + .18) < .001) {
     P.xz += vec2(sin(time * .4), cos(time * .31)) * .68;
     P.y += sin(time * 1.7 + P.x * .084 + P.z * .05) * .045;
