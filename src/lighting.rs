@@ -510,34 +510,48 @@ impl Batch<'_> {
         // riverbed and cliff fragments can fail the early depth test.
         if !self.scenery.is_empty() {
             let planes = crate::field::planes(clip).map(|p| p / p.truncate().length().max(1e-8));
-            let model = g.get_uniform_location(program, "propModel");
+            let model = g.get_uniform_location(program, "propModel[0]");
             let flag = g.get_uniform_location(program, "propTexture");
             let active = g.get_uniform_location(program, "placed");
             g.uniform_1_i32(active.as_ref(), 1);
             g.active_texture(TEXTURE8);
-            for part in self.scenery {
+            // Match propModel in world.vert. A small batch leaves room for
+            // fieldTile and control matrices on OpenGL 3.3 implementations.
+            let mut matrices = [[0f32; 16]; 16];
+            for group in self.scenery.chunk_by(|a, b| a.vao == b.vao) {
+                let part = &group[0];
                 if auxiliary && part.water {
                     continue;
                 }
-                if planes
-                    .iter()
-                    .any(|p| p.dot(part.transform.w_axis) < -part.radius)
-                {
-                    continue;
-                }
+                let mut n = 0;
+                let submit = |data: &[[f32; 16]]| {
+                    g.uniform_matrix_4_f32_slice(model.as_ref(), false, bytemuck::cast_slice(data));
+                    g.draw_arrays_instanced(TRIANGLES, 0, part.count, data.len() as i32);
+                };
                 g.bind_vertex_array(Some(part.vao));
-                g.uniform_matrix_4_f32_slice(
-                    model.as_ref(),
-                    false,
-                    &part.transform.to_cols_array(),
-                );
                 if !shadow {
                     g.uniform_1_i32(flag.as_ref(), part.texture.is_some() as i32);
                     if part.texture.is_some() {
                         g.bind_texture(TEXTURE_2D, part.texture)
                     }
                 }
-                g.draw_arrays(TRIANGLES, 0, part.count);
+                for instance in group {
+                    if planes
+                        .iter()
+                        .any(|p| p.dot(instance.transform.w_axis) < -instance.radius)
+                    {
+                        continue;
+                    }
+                    matrices[n] = instance.transform.to_cols_array();
+                    n += 1;
+                    if n == matrices.len() {
+                        submit(&matrices);
+                        n = 0;
+                    }
+                }
+                if n > 0 {
+                    submit(&matrices[..n]);
+                }
             }
             g.uniform_1_i32(flag.as_ref(), 0);
             g.uniform_1_i32(active.as_ref(), 0);

@@ -286,6 +286,9 @@ impl Gfx {
                 t.prepare(g, eye, p * v, self.light.environment.reflections);
                 &*t
             });
+            // One VAO belongs to exactly one GLB primitive and material.
+            // Group it once for the shadow, reflection and colour passes.
+            self.scenery.sort_by_key(|part| part.vao);
             self.hardware.upload(g);
             let batch = crate::lighting::Batch {
                 hardware: &self.hardware,

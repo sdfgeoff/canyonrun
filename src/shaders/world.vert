@@ -11,7 +11,7 @@ uniform vec3 eye;
 out vec3 Q;
 uniform mat4 vp, airframe;
 uniform bool useFrame, placed;
-uniform mat4 propModel;
+uniform mat4 propModel[16];
 uniform vec3 flight;
 uniform mat4 controls[6];
 uniform float time, station, originZ;
@@ -91,7 +91,7 @@ void main() {
     return;
   }
   Q = local;
-  P = placed ? (propModel*vec4(pos,1.)).xyz : pos;
+  P = placed ? (propModel[gl_InstanceID]*vec4(pos,1.)).xyz : pos;
   if (abs(material.x + .18) < .001) {
     P.xz += vec2(sin(time * .4), cos(time * .31)) * .68;
     P.y += sin(time * 1.7 + P.x * .084 + P.z * .05) * .045;
@@ -109,7 +109,7 @@ void main() {
               life * 6. + cos(phase) * 2.);
     Q.z = life;
   }
-  N = placed ? normalize(mat3(propModel)*normal) : normal;
+  N = placed ? normalize(mat3(propModel[gl_InstanceID])*normal) : normal;
   C = albedo;
   M = material;
   if (useFrame) {
