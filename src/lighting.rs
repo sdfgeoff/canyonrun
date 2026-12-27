@@ -92,6 +92,70 @@ impl Environment {
         vec3(r * x, y, -r * z)
     }
 }
+// Current-frame light integrals for aerial perspective. Reuse the target
+// only after each view has finished rendering into the postprocess buffer.
+struct Air {
+    program: Program,
+    vao: VertexArray,
+    fb: Framebuffer,
+    map: Texture,
+}
+impl Air {
+    const W: i32 = 384;
+    const H: i32 = 216;
+    unsafe fn new(g: &Context) -> Self {
+        let program = program(
+            g,
+            include_str!("shaders/post.vert"),
+            include_str!("shaders/air.frag"),
+        );
+        let vao = g.create_vertex_array().unwrap();
+        let map = texture(g, RGBA8, Self::W, Self::H, None);
+        let fb = g.create_framebuffer().unwrap();
+        g.bind_framebuffer(FRAMEBUFFER, Some(fb));
+        g.framebuffer_texture_2d(FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, Some(map), 0);
+        assert_eq!(
+            g.check_framebuffer_status(FRAMEBUFFER),
+            FRAMEBUFFER_COMPLETE
+        );
+        g.bind_framebuffer(FRAMEBUFFER, None);
+        Self {
+            program,
+            vao,
+            fb,
+            map,
+        }
+    }
+    unsafe fn integrate(
+        &self,
+        g: &Context,
+        batch: &Batch,
+        depth: Texture,
+        shadow: Mat4,
+        scale: f32,
+        eye: Vec3,
+    ) {
+        let div = if batch.compact { 2 } else { 1 };
+        g.bind_framebuffer(FRAMEBUFFER, Some(self.fb));
+        g.viewport(0, 0, Self::W / div, Self::H / div);
+        g.use_program(Some(self.program));
+        let u = |s| g.get_uniform_location(self.program, s);
+        g.uniform_matrix_4_f32_slice(
+            u("rayFromClip").as_ref(),
+            false,
+            &batch.ray_from_clip.to_cols_array(),
+        );
+        g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
+        g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
+        g.uniform_1_f32(u("shadowScale").as_ref(), scale);
+        g.active_texture(TEXTURE2);
+        g.bind_texture(TEXTURE_2D, Some(depth));
+        g.uniform_1_i32(u("depthMap").as_ref(), 2);
+        g.bind_vertex_array(Some(self.vao));
+        g.draw_arrays(TRIANGLES, 0, 3);
+    }
+}
+
 pub struct Lighting {
     pub environment: Environment,
     pub station: f32,
@@ -105,6 +169,7 @@ pub struct Lighting {
     depth_fb: Framebuffer,
     reflection_fb: Framebuffer,
     depth_program: Program,
+    air: Air,
     pub(crate) terrain_program: Program,
 }
 unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -> Texture {
@@ -199,6 +264,7 @@ impl Lighting {
             include_str!("shaders/shadow.frag"),
         );
         Self {
+            air: Air::new(g),
             environment: Environment::default(),
             station: 0.,
             foliage,
@@ -277,11 +343,17 @@ impl Lighting {
         );
         batch.draw(g, self.depth_program, None, true, shadow);
         g.disable(POLYGON_OFFSET_FILL);
+        if env.density > 0. {
+            self.air
+                .integrate(g, batch, self.depth, shadow, res as f32 / RES as f32, eye);
+        }
         for program in [self.terrain_program, world] {
             g.use_program(Some(program));
             let u = |s| g.get_uniform_location(program, s);
 
             g.uniform_1_i32(u("depthMap").as_ref(), 2);
+            g.uniform_1_i32(u("airMap").as_ref(), 15);
+            g.uniform_1_f32(u("airScale").as_ref(), if batch.compact { 0.5 } else { 1. });
             g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
             g.uniform_1_i32(u("leaves").as_ref(), 6);
             g.uniform_1_f32(u("shadowScale").as_ref(), res as f32 / RES as f32);
@@ -300,6 +372,8 @@ impl Lighting {
             g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
             g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         }
+        g.active_texture(TEXTURE15);
+        g.bind_texture(TEXTURE_2D, Some(self.air.map));
         let u = |s| g.get_uniform_location(world, s);
         for (i, name, t) in [
             (11, "detailAtlas", Some(self.detail)),
@@ -377,6 +451,7 @@ pub struct Batch<'a> {
 
     pub alpha: std::ops::Range<i32>,
     pub compact: bool,
+    pub ray_from_clip: Mat4,
     pub time: f32,
 }
 impl Batch<'_> {

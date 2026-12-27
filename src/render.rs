@@ -291,6 +291,7 @@ impl Gfx {
                 vao: self.vao,
 
                 alpha: solids..total,
+                ray_from_clip: (p * Mat4::from_mat3(Mat3::from_mat4(v))).inverse(),
                 compact: w * h < 520_000,
                 time,
             };
