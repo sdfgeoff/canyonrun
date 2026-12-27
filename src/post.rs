@@ -93,6 +93,10 @@ impl Post {
         g.disable(DEPTH_TEST);
         g.disable(BLEND);
         g.use_program(Some(self.shader));
+        g.uniform_1_f32(
+            g.get_uniform_location(self.shader, "viewDistance").as_ref(),
+            crate::render::VIEW_DISTANCE,
+        );
         for (i, name, t) in [(0, "frame", view.color), (1, "depth", view.depth)] {
             g.active_texture(TEXTURE0 + i);
             g.bind_texture(TEXTURE_2D, Some(t));

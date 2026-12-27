@@ -186,7 +186,7 @@ impl Lighting {
                 .as_ref(),
             self.station,
         );
-        batch.draw(g, self.depth_program, None, true);
+        batch.draw(g, self.depth_program, None, true, shadow);
         g.disable(POLYGON_OFFSET_FILL);
         g.use_program(Some(world));
         let u = |s| g.get_uniform_location(world, s);
@@ -230,7 +230,13 @@ impl Lighting {
             &(vp * Mat4::from_scale(mirror)).to_cols_array(),
         );
         g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
-        batch.draw(g, world, Some(self), true);
+        batch.draw(
+            g,
+            world,
+            Some(self),
+            true,
+            vp * Mat4::from_scale(mirror) * Mat4::from_translation(Vec3::NEG_Z * eye.z),
+        );
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
@@ -241,8 +247,17 @@ impl Lighting {
     }
 }
 
+pub struct Scenery {
+    pub vao: VertexArray,
+    pub count: i32,
+    pub transform: Mat4,
+    pub radius: f32,
+    pub texture: Option<Texture>,
+}
+
 // Alpha-blended water sheets and mist must also appear in the river reflection.
 pub struct Batch<'a> {
+    pub scenery: &'a [Scenery],
     pub prop_draws: &'a [(i32, i32, glow::Texture)],
     pub terrain: Option<&'a crate::field::Terrain>,
     pub frames: &'a [crate::render::Airframe; 4],
@@ -259,6 +274,7 @@ impl Batch<'_> {
         program: Program,
         lighting: Option<&Lighting>,
         auxiliary: bool,
+        clip: Mat4,
     ) {
         let shadow = lighting.is_none();
         let fighters = |glass| {
@@ -289,9 +305,40 @@ impl Batch<'_> {
             );
         }
         if let Some(t) = self.terrain {
-            t.draw(g, program, !auxiliary);
+            t.draw(g, program, !auxiliary, clip);
         }
 
+        if !self.scenery.is_empty() {
+            let planes = crate::field::planes(clip).map(|p| p / p.truncate().length().max(1e-8));
+            let model = g.get_uniform_location(program, "propModel");
+            let flag = g.get_uniform_location(program, "propTexture");
+            let active = g.get_uniform_location(program, "placed");
+            g.uniform_1_i32(active.as_ref(), 1);
+            g.active_texture(TEXTURE8);
+            for part in self.scenery {
+                if planes
+                    .iter()
+                    .any(|p| p.dot(part.transform.w_axis) < -part.radius)
+                {
+                    continue;
+                }
+                g.bind_vertex_array(Some(part.vao));
+                g.uniform_matrix_4_f32_slice(
+                    model.as_ref(),
+                    false,
+                    &part.transform.to_cols_array(),
+                );
+                if !shadow {
+                    g.uniform_1_i32(flag.as_ref(), part.texture.is_some() as i32);
+                    if part.texture.is_some() {
+                        g.bind_texture(TEXTURE_2D, part.texture)
+                    }
+                }
+                g.draw_arrays(TRIANGLES, 0, part.count);
+            }
+            g.uniform_1_i32(flag.as_ref(), 0);
+            g.uniform_1_i32(active.as_ref(), 0);
+        }
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;
         let mut first = 0;

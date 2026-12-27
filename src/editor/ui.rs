@@ -1406,7 +1406,8 @@ impl Editor {
         }
         let project = |q: Vec3| {
             let a = vp * q.extend(1.);
-            (a.w > 0.21 && a.w < 1500.).then(|| size * 0.5 * (Vec2::ONE + vec2(a.x, -a.y) / a.w))
+            (a.w > 0.21 && a.w < crate::render::VIEW_DISTANCE)
+                .then(|| size * 0.5 * (Vec2::ONE + vec2(a.x, -a.y) / a.w))
         };
         let mut hit = None;
         let mut best = 12.;
@@ -1414,6 +1415,9 @@ impl Editor {
         let mut last = None;
         let c = &self.doc.d.course;
         for t in [4, 1, 2] {
+            if self.tool != t && !matches!((self.tool, t), (1 | 2, 1 | 2)) {
+                continue;
+            }
             for i in 0..c.len(t) {
                 let point = project(c.position(t, i).into());
                 if let Some(q) = point {

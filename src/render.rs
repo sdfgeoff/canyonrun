@@ -1,6 +1,7 @@
 use crate::shapes as art;
 use glam::*;
 use glow::{Context, HasContext};
+pub const VIEW_DISTANCE: f32 = 6000.;
 pub type Rect = [i32; 4];
 pub const AIRFRAMES: [&str; 4] = ["arrow", "volt", "comet", "swift"];
 pub struct Gfx {
@@ -21,6 +22,7 @@ pub struct Gfx {
     font: glow::Texture,
     widths: [f32; 128],
     pub mesh: Vec<f32>,
+    pub scenery: Vec<crate::lighting::Scenery>,
     pub prop_draws: Vec<(i32, i32, glow::Texture)>,
     pub(crate) hud: Vec<f32>,
     pub plume: Vec<f32>,
@@ -152,6 +154,7 @@ impl Gfx {
             post: crate::post::Post::new(&gl),
             effects,
             light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
+            scenery: vec![],
             prop_draws: vec![],
             gl,
             world,
@@ -224,7 +227,7 @@ impl Gfx {
             Vec3::Y
         };
         let v = Mat4::look_at_rh(eye, look, up);
-        let p = Mat4::perspective_rh_gl(fov, w as f32 / h as f32, 0.2, 1500.);
+        let p = Mat4::perspective_rh_gl(fov, w as f32 / h as f32, 0.2, VIEW_DISTANCE);
         let mut bins = [0u32; 480];
         let mut lights = vec![];
         let mut power = vec![];
@@ -278,10 +281,11 @@ impl Gfx {
             let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
             let terrain = self.field.as_mut().filter(|_| self.show_field);
             let terrain = terrain.map(|t| {
-                t.prepare(g, eye, 1500.);
+                t.prepare(g, eye, p * v);
                 &*t
             });
             let batch = crate::lighting::Batch {
+                scenery: &self.scenery,
                 prop_draws: &self.prop_draws,
                 terrain,
                 frames: &self.frames,
@@ -294,7 +298,7 @@ impl Gfx {
             self.light.passes(g, self.world, eye, look, vp, &batch);
             let view = self.post.begin(g, w, h);
             g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
-            batch.draw(g, self.world, Some(&self.light), false);
+            batch.draw(g, self.world, Some(&self.light), false, p * v);
             g.active_texture(glow::TEXTURE0);
             if !self.plume.is_empty() {
                 let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
@@ -308,6 +312,7 @@ impl Gfx {
             self.draw_clouds(eye, look, p * v);
             self.post.finish(&self.gl, view, self.rect);
         }
+        self.scenery.clear();
         self.prop_draws.clear();
         self.mesh.clear();
         self.lamps.clear();

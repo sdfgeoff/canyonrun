@@ -1,9 +1,10 @@
 #version 330 core
 in vec2 uv;
 uniform sampler2D frame, depth;
+uniform float viewDistance;
 out vec4 color;
 float rangeAt(vec2 p) {
-  return .2 / (1. - texture(depth, p).r * (1. - .2 / 1500.));
+  return .2 / (1. - texture(depth, p).r * (1. - .2 / viewDistance));
 }
 // Trace the tangent of a high-contrast edge. Skip flat interiors and
 // keep the reconstruction within its local range of luminance.

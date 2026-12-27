@@ -3,6 +3,7 @@ use glow::HasContext;
 type Vertex = (Vec3, Vec3, Vec3, Vec2);
 struct Part {
     vertices: Vec<Vertex>,
+    gpu: Option<(glow::VertexArray, glow::Buffer, f32)>,
     texture: Option<glow::Texture>,
     surface: Option<f32>,
     metal: f32,
@@ -108,6 +109,7 @@ impl Model {
                     }
                 });
                 parts.push(Part {
+                    gpu: None,
                     vertices,
                     texture,
                     surface: prim
@@ -124,6 +126,15 @@ impl Model {
         }
         if parts.is_empty() {
             return Err("Expected a static GLB with triangle meshes".into());
+        }
+        if let Some(gl) = g {
+            for part in &mut parts {
+                // Keep the small cards in the shared dynamic batch, but upload
+                // large meshes once instead of expanding every copy per view.
+                if part.vertices.len() >= 100 {
+                    unsafe { part.upload(gl)? }
+                }
+            }
         }
         Ok(Self(parts))
     }
@@ -143,6 +154,12 @@ impl Model {
     }
     pub fn dispose(self, g: &glow::Context) {
         for p in self.0 {
+            if let Some((vao, buf, _)) = p.gpu {
+                unsafe {
+                    g.delete_vertex_array(vao);
+                    g.delete_buffer(buf)
+                }
+            }
             if let Some(t) = p.texture {
                 unsafe { g.delete_texture(t) }
             }
@@ -152,16 +169,22 @@ impl Model {
         let [x, y, z] = item.rotation.map(f32::to_radians);
         let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
         for p in &self.0 {
-            let start = (g.mesh.len() / 14) as i32;
-            for &(v, n, c, uv) in &p.vertices {
-                g.mesh
-                    .extend((Vec3::from(item.pos) + q * v * item.scale).to_array());
-                g.mesh.extend((q * n).to_array());
-                g.mesh.extend(c.to_array());
-                let m = p.surface.unwrap_or(2.375);
-                g.mesh
-                    .extend([m, if m < -1. { 2.4 } else { -p.metal }, uv.x, uv.y, p.rough]);
+            if let Some((vao, _, radius)) = p.gpu {
+                g.scenery.push(crate::lighting::Scenery {
+                    vao,
+                    count: p.vertices.len() as i32,
+                    transform: Mat4::from_scale_rotation_translation(
+                        Vec3::splat(item.scale),
+                        q,
+                        item.pos.into(),
+                    ),
+                    radius: radius * item.scale.abs(),
+                    texture: p.texture,
+                });
+                continue;
             }
+            let start = (g.mesh.len() / 14) as i32;
+            p.append(&mut g.mesh, item.pos.into(), q, item.scale);
             if let Some(t) = p.texture {
                 g.prop_draws.push((start, p.vertices.len() as i32, t))
             }
@@ -189,5 +212,50 @@ impl Model {
                 scale,
             },
         );
+    }
+}
+
+impl Part {
+    fn append(&self, mesh: &mut Vec<f32>, pos: Vec3, q: Quat, scale: f32) {
+        let m = self.surface.unwrap_or(2.375);
+        for &(v, n, c, uv) in &self.vertices {
+            mesh.extend((pos + q * v * scale).to_array());
+            mesh.extend((q * n).to_array());
+            mesh.extend(c.to_array());
+            mesh.extend([
+                m,
+                if m < -1. { 2.4 } else { -self.metal },
+                uv.x,
+                uv.y,
+                self.rough,
+            ]);
+        }
+    }
+    unsafe fn upload(&mut self, g: &glow::Context) -> Result<(), String> {
+        let mut data = Vec::with_capacity(self.vertices.len() * 14);
+        self.append(&mut data, Vec3::ZERO, Quat::IDENTITY, 1.);
+        let radius = self
+            .vertices
+            .iter()
+            .map(|v| v.0.length_squared())
+            .fold(0., f32::max)
+            .sqrt();
+        let vao = g.create_vertex_array()?;
+        let buf = g.create_buffer()?;
+        g.bind_vertex_array(Some(vao));
+        g.bind_buffer(glow::ARRAY_BUFFER, Some(buf));
+        g.buffer_data_u8_slice(
+            glow::ARRAY_BUFFER,
+            bytemuck::cast_slice(&data),
+            glow::STATIC_DRAW,
+        );
+        let mut offset = 0;
+        for (i, n) in [3, 3, 3, 2, 3].into_iter().enumerate() {
+            g.enable_vertex_attrib_array(i as u32);
+            g.vertex_attrib_pointer_f32(i as u32, n, glow::FLOAT, false, 56, offset);
+            offset += n * 4;
+        }
+        self.gpu = Some((vao, buf, radius));
+        Ok(())
     }
 }

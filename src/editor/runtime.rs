@@ -372,7 +372,7 @@ impl Course {
         g.light.biome = self.biome;
         g.light.station = -eye.z;
         for item in &self.props {
-            if eye.distance_squared(item.pos.into()) > 1350. * 1350. {
+            if eye.distance_squared(item.pos.into()) > crate::render::VIEW_DISTANCE.powi(2) {
                 continue;
             }
             if let Some(m) = models.get(&item.path) {
@@ -389,7 +389,7 @@ impl Course {
         if self.end() > self.start {
             for i in [self.start, self.end()] {
                 let p = Vec3::from(self.route[i]);
-                if eye.distance(p) > 1250. {
+                if eye.distance(p) > crate::render::VIEW_DISTANCE {
                     continue;
                 }
                 let f = if i == self.start {

@@ -1,3 +1,4 @@
+use crate::render::VIEW_DISTANCE;
 // World-space terrain. No track coordinates, waterline or assumptions about
 // the orientation or monotonicity of the displaced surface.
 use glam::*;
@@ -119,7 +120,42 @@ struct Patch {
     min: Vec3,
     max: Vec3,
 }
+// Clip against the displaced bounds, not the flat grid. The radial distance
+// check handles far range without subtracting nearly equal projection rows.
+pub(crate) fn planes(clip: Mat4) -> [Vec4; 6] {
+    let [x, y, z, w] = clip.transpose().to_cols_array_2d().map(Vec4::from);
+    [
+        w + x,
+        w - x,
+        w + y,
+        w - y,
+        w + z,
+        if w.truncate() == Vec3::ZERO {
+            w - z
+        } else {
+            Vec4::W
+        },
+    ]
+}
+fn lod_step(distance: f32) -> usize {
+    if distance < 128. {
+        1
+    } else if distance < 256. {
+        2
+    } else if distance < 512. {
+        4
+    } else {
+        8
+    }
+}
 impl Patch {
+    fn visible(&self, planes: &[Vec4; 6]) -> bool {
+        planes.iter().all(|p| {
+            let n = p.truncate();
+            let corner = Vec3::select(n.cmpge(Vec3::ZERO), self.max, self.min);
+            n.dot(corner) + p.w >= -0.01
+        })
+    }
     fn bounds(grid: &Grid, pad: f32) -> Vec<Self> {
         let mut out = Vec::new();
         for y in (0..grid.height - 1).step_by(TILE) {
@@ -236,7 +272,7 @@ pub struct Terrain {
     textures: [glow::Texture; 4],
     buffers: HashMap<usize, Resident>,
     topology: HashMap<(usize, usize, usize, u8), (glow::Buffer, i32)>,
-    draws: Vec<(glow::VertexArray, glow::Buffer, i32)>,
+    draws: Vec<(usize, glow::VertexArray, glow::Buffer, i32)>,
     generation: u64,
     pub camera: Camera,
     pub wire: bool,
@@ -498,7 +534,7 @@ impl Terrain {
             generation: 0,
         })
     }
-    pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, far: f32) {
+    pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, clip: Mat4) {
         if self.swatch {
             return;
         }
@@ -508,22 +544,17 @@ impl Terrain {
         let mut steps: Vec<_> = self
             .patches
             .iter()
-            .map(|t| {
-                let distance = t.distance(eye) / self.spacing;
-                if distance < 48. {
-                    1
-                } else if distance < 96. {
-                    2
-                } else if distance < 192. {
-                    4
-                } else {
-                    8
-                }
-            })
+            .map(|t| lod_step(t.distance(eye) / self.spacing))
             .collect();
         balance(&mut steps, cols);
+        let view = planes(clip);
+        let reflection = planes(clip * Mat4::from_scale(vec3(1., -1., 1.)));
         for (i, t) in self.patches.iter().enumerate() {
-            if t.distance(eye) > far {
+            let distance = t.distance(eye);
+            // Keep nearby off-camera casters for the 324 × 324 × 720 m sun volume.
+            if distance > VIEW_DISTANCE
+                || (distance > 550. && !t.visible(&view) && !t.visible(&reflection))
+            {
                 continue;
             }
             let step = steps[i];
@@ -577,7 +608,7 @@ impl Terrain {
                     );
                     (ebo, data.len() as i32)
                 });
-            self.draws.push((resident.vao, ebo, count));
+            self.draws.push((i, resident.vao, ebo, count));
         }
         self.buffers.retain(|_, b| {
             if self.generation - b.last <= 12 {
@@ -588,7 +619,7 @@ impl Terrain {
             false
         });
     }
-    pub unsafe fn draw(&self, g: &Context, program: glow::Program, main: bool) {
+    pub unsafe fn draw(&self, g: &Context, program: glow::Program, main: bool, clip: Mat4) {
         for (i, name) in ["fieldTiles", "fieldIDs", "fieldParams", "fieldDetail"]
             .iter()
             .enumerate()
@@ -614,8 +645,12 @@ impl Terrain {
         if self.swatch {
             return;
         }
+        let frustum = planes(clip);
         let draw = || {
-            for &(vao, ebo, count) in &self.draws {
+            for &(i, vao, ebo, count) in &self.draws {
+                if !self.patches[i].visible(&frustum) {
+                    continue;
+                }
                 g.bind_vertex_array(Some(vao));
                 g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
                 g.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
@@ -791,7 +826,7 @@ impl Terrain {
     pub fn pick(&self, o: Vec3, d: Vec3) -> Option<(Vec3, Vec3, usize)> {
         let mut seed = 0;
         let mut normal = Vec3::Y;
-        let mut best = 1500f32;
+        let mut best = VIEW_DISTANCE;
         for p in &self.patches {
             let a = (p.min - o) / d;
             let b = (p.max - o) / d;
@@ -823,12 +858,34 @@ impl Terrain {
                 }
             }
         }
-        (best < 1500.).then_some((o + d * best, normal, seed))
+        (best < VIEW_DISTANCE).then_some((o + d * best, normal, seed))
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn distant_tiles_and_lod() {
+        let clip = Mat4::perspective_rh_gl(1., 1., 0.2, VIEW_DISTANCE);
+        let mut tile = Patch {
+            x: 0,
+            y: 0,
+            w: 32,
+            h: 32,
+            min: vec3(-20., -10., -5000.),
+            max: vec3(20., 10., -4936.),
+        };
+        assert!(tile.visible(&planes(clip)));
+        tile.min.z = 10.;
+        tile.max.z = 20.;
+        assert!(!tile.visible(&planes(clip)));
+        tile.min.z = -10.;
+        assert!(tile.visible(&planes(clip)));
+        assert_eq!(
+            [127., 128., 255., 256., 511., 512.].map(lod_step),
+            [1, 2, 2, 4, 4, 8]
+        );
+    }
     #[test]
     fn all_steps_cover_partial_tiles_without_cracks() {
         for (w, h) in [(32, 32), (31, 29), (17, 32), (32, 3), (1, 2), (13, 7)] {

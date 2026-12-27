@@ -6,7 +6,8 @@ layout(location = 3) in vec2 material;
 layout(location = 4) in vec3 local;
 out vec3 Q;
 uniform mat4 vp, airframe;
-uniform bool useFrame;
+uniform bool useFrame, placed;
+uniform mat4 propModel;
 uniform vec3 flight;
 uniform mat4 controls[6];
 uniform float time, station, originZ;
@@ -22,7 +23,7 @@ float fieldHeight(int id) {
 }
 void main() {
   Q = local;
-  P = pos;
+  P = placed ? (propModel*vec4(pos,1.)).xyz : pos;
   if (abs(material.x+.28)<.001) {
     int id=int(local.z);
     float h=fieldHeight(id);
@@ -36,7 +37,7 @@ void main() {
   // Let low shoreline detail settle below the surface before its strip
   // changes level of detail. The depth and reflection passes use this too.
   if (material.x < -.15 && material.x > -.19) {
-    float far = smoothstep(204., 279., abs(pos.z + station));
+    float far = smoothstep(204., 279., abs(P.z + station));
     P.y = mix(P.y, -1., far);
   }
   if (material.x < -9.5 && material.x > -11.5) {
@@ -46,7 +47,7 @@ void main() {
               life * 6. + cos(phase) * 2.);
     Q.z = life;
   }
-  N = normal;
+  N = placed ? normalize(mat3(propModel)*normal) : normal;
   C = albedo;
   M = material;
   if (useFrame) {
@@ -68,4 +69,6 @@ void main() {
     }
   }
   gl_Position = vp * vec4(P.xy, P.z-originZ, 1.);
+  // The camera-centred sky cube supplies directions only.
+  if (material.x == -2.) gl_Position.z = gl_Position.w * .99999988;
 }

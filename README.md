@@ -401,7 +401,7 @@ normally covered by water.
    The minimum is 2 × 2. Both dimensions must fit GL_MAX_TEXTURE_SIZE.
 2. Set `camera.eye` and `camera.target` in world metres, or omit the camera
    to start above the middle sample. The two positions must be distinct.
-   Camera travel is unrestricted. The game draws to 1,500 m.
+   Camera travel is unrestricted. Terrain drawing and picking reach 6,000 m.
 3. Add one or more entries to `materials`, up to GL_MAX_ARRAY_TEXTURE_LAYERS.
    A material uses a PNG or JPEG `color`, optional greyscale `height`
    (default is colour luminance), tile period `metres`, peak-to-peak
@@ -416,7 +416,10 @@ normally covered by water.
    not introduce 1 and 2. One scalar cannot paint arbitrary independent
    weights across all layers at a single vertex.
 5. Geometry uses 32 × 32 cell tiles. Each camera chooses steps 1, 2, 4
-   or 8 in both axes from distance to the displaced tile bounds. Adjacent
+   or 8 in both axes from distance to the displaced tile bounds. The
+   transitions are at 128, 256 and 512 grid intervals (256, 512 and
+   1024 m on a default map). Main, shadow and reflection views cull
+   tiles against their own viewing volumes. Adjacent
    tiles differ by at most one level. The coarser tile splits boundary
    triangles only where the finer neighbour needs an extra sample. The editor and race
    use the same terrain renderer.

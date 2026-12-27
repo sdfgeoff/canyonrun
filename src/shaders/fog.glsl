@@ -17,7 +17,8 @@ vec3 applyFog(vec3 rgb) {
   float dist = length(eye - P);
   float valley = exp(-max(0., .5 * (eye.y + P.y)) * .026);
   float density = biome == 2 ? .00171 : (biome == 3 ? .002 : .00142);
-  float haze = 1. - exp(-pow(dist * density, 1.48) * (.77 + .94 * valley));
+  float opticalDistance = .26 * dist + 115. * (1. - exp(-dist / 235.));
+  float haze = 1. - exp(-pow(opticalDistance * density, 1.48) * (.77 + .94 * valley));
   float sunlit = airLight(-v, dist);
   float lightPath = 1. - exp(-min(dist, 208.) * .004);
   float scatter = lightPath * (.012 + .113 * valley) * sunlit * sunlit;
