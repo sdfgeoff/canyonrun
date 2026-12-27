@@ -1,6 +1,8 @@
+use crate::editor::runtime::Track;
 use crate::wreck::{self, Cause, Separation, Wreck};
 use glam::*;
 use std::collections::VecDeque;
+use std::sync::Arc;
 // Gun, inner R/L, outer R/L, starboard exhaust and starboard wingtip.
 pub static SOCKETS: std::sync::LazyLock<[[Vec3; 7]; 4]> =
     std::sync::LazyLock::new(|| std::array::from_fn(crate::asset::sockets));
@@ -50,42 +52,12 @@ pub const MISSILE_SPEED: f32 = 2.5 * MACH;
 const MISSILE_DAMAGE: f32 = 100.;
 const GUN_DAMAGE: f32 = 10.;
 const RESPAWN_TICKS: u64 = CLOCK / STEP;
-pub const PILLAR_STEPS: i32 = 60;
-pub(crate) const PILLAR_GAP: f32 = PILLAR_STEPS as f32 * 12.;
 pub const ENGINE_FIRE: f32 = 1.65;
 const BULLET_SPEED: f32 = 1000.;
 
 pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
 pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
-pub const LENGTH: [f32; 4] = [10800., 12300., 13200., 14400.];
 pub const FLYAWAY: f32 = 2.5;
-pub fn center(k: usize, s: f32) -> f32 {
-    // Straighten the runout beyond the timing beam without a kink at the line.
-    let end = LENGTH[k];
-    let s = if s > end {
-        end + 70. * (1. - (-(s - end) / 70.).exp())
-    } else {
-        s
-    };
-    // Straight launch area before the first bend.
-    let u = (s / 3. - 95.).max(0.);
-    let t = (u + 40. * ((-u / 40.).exp() - 1.)) * [1., 1.13, 1.21, 1.29][k];
-    40. * (t / 116.).sin() + 14. * (t / 54. + k as f32).sin() + 55. * (t / 260.).sin()
-}
-pub fn tangent(k: usize, s: f32) -> f32 {
-    (center(k, s + 2.) - center(k, s - 2.)) / 4.
-}
-// Continuous lower rim shared by the terrain, flight envelope and HUD.
-pub fn rim(k: usize, s: f32) -> f32 {
-    60. + 9. * (s / 153. + k as f32).sin() + 4. * (s / 85.).sin()
-}
-pub fn width(k: usize, s: f32) -> f32 {
-    let basin = ((s - 190.) / 93. + k as f32 * 0.56).cos() * 0.5 + 0.5;
-    46. + 6. * (s / 70. + k as f32).cos() + basin.powi(3) * 34. * ((s - 55.) / 85.).clamp(0., 1.)
-}
-pub fn point(k: usize, s: f32, x: f32, y: f32) -> Vec3 {
-    vec3(center(k, s) + x, y, -s)
-}
 #[derive(Default, Clone, Copy)]
 pub struct Input {
     pub x: f32,
@@ -97,6 +69,7 @@ pub struct Input {
 }
 #[derive(Clone)]
 pub struct Pilot {
+    pub distance: f32,
     pub p: Vec3,
     pub velocity: Vec3,
     pub speed: f32,
@@ -109,7 +82,6 @@ pub struct Pilot {
     pub flare: f32,
     pub release: (Vec3, Vec3),
     pub burn: bool,
-    pub slow: f32,
     pub wreck: Option<Wreck>,
     pub flash: f32,
     pub fire_time: f32,
@@ -121,9 +93,11 @@ pub struct Pilot {
     pub trail: VecDeque<(Vec3, Quat, bool, f32)>,
 }
 impl Pilot {
-    fn new(k: usize, i: usize, ship: usize) -> Self {
+    fn new(track: &Track, i: usize, ship: usize) -> Self {
         Self {
-            p: point(k, 0., (i as f32 - 1.5) * 12., 16.),
+            distance: 0.,
+            p: track.at(0.).0
+                + track.at(0.).1.cross(Vec3::Y).normalize_or(Vec3::X) * (i as f32 - 1.5) * 12.,
             velocity: vec3(0., 0., -1.),
             speed: 0.,
             roll: 0.,
@@ -135,7 +109,6 @@ impl Pilot {
             flare: 0.,
             release: (Vec3::ZERO, Vec3::ZERO),
             burn: false,
-            slow: 0.,
             wreck: None,
             flash: 0.,
             fire_time: 0.,
@@ -152,7 +125,7 @@ impl Pilot {
             .push_front((self.p, self.rot(), self.burn, self.condensation));
         self.trail.truncate(36);
     }
-    fn depart(&mut self, k: usize, id: usize, age: f32) {
+    fn depart(&mut self, track: &Track, id: usize, age: f32) {
         self.condensation *= (-12. * DT).exp();
         // Ease out of the actual crossing pose, then climb above the course.
         self.roll *= (-4. * DT).exp();
@@ -160,10 +133,12 @@ impl Pilot {
         self.flash = 0.;
         self.flare = 0.;
         self.fire_time = 0.;
-        let s = -self.p.z;
-        let spread = (id as f32 - 1.5) * ((s - LENGTH[k]) * 0.12).clamp(0., 58.);
-        let dir = vec3((center(k, s + 85.) + spread - self.p.x) / 85., 0.42, -1.).normalize();
         let cruise = FLIGHT[self.ship].cruise;
+        let d = track.length + age * cruise;
+        let right = track.at(d).1.cross(Vec3::Y).normalize_or(Vec3::X);
+        let dir = (track.departure(d + 85.) + right * (id as f32 - 1.5) * (age * 30.).min(58.)
+            - self.p)
+            .normalize_or(track.at(d).1);
         self.velocity = self.velocity.lerp(dir * cruise, 1. - (-7. * DT).exp());
         self.speed = self.velocity.length();
         self.p += self.velocity * DT;
@@ -219,42 +194,43 @@ impl Pilot {
         });
     }
     pub fn progress(&self) -> f32 {
-        -self.wreck.as_ref().map_or(self.p, |w| w.origin).z
+        self.distance
     }
     pub fn grounded(&self) -> bool {
         self.wreck.as_ref().is_some_and(|w| w.impact.is_some())
     }
-    fn tumble(&mut self, k: usize, id: usize, tick: u64, bursts: &mut Vec<Burst>) {
+    fn tumble(&mut self, track: &Track, id: usize, tick: u64, bursts: &mut Vec<Burst>) {
         let wreck = self.wreck.as_mut().unwrap();
         self.flash = (self.flash - DT).max(0.);
         if let Some(at) = wreck.impact {
             if tick - at >= RESPAWN_TICKS {
-                let s = (-wreck.origin.z).max(0.);
-                // Separate simultaneous returns and clear every pillar.
-                self.p = point(k, s, (id as f32 - 1.5) * 7., 39.);
+                let (pos, dir) = track.at(self.distance);
+                self.p = pos + dir.cross(Vec3::Y).normalize_or(Vec3::X) * (id as f32 - 1.5) * 7.;
                 self.speed = FLIGHT[self.ship].cruise;
-                self.velocity = vec3(tangent(k, s), 0., -1.).normalize() * self.speed;
+                self.velocity = dir * self.speed;
                 self.roll = 0.;
                 self.surfaces = Vec2::ZERO;
                 self.hull = 100.;
-                self.slow = 0.;
                 self.lock = 0.;
                 self.flash = 0.;
                 self.wreck = None;
             }
             return;
         }
+        let from = self.p;
         wreck.advance(&mut self.velocity);
         self.p += self.velocity * DT;
         self.speed = self.velocity.length();
-        self.trail.push_front((self.p, self.rot(), false, 0.));
+        self.trail.push_front((self.p, wreck.rot, false, 0.));
         self.trail.truncate(36);
-        if solid(k, self.p, 1.) {
-            self.break_up(tick, bursts, false, crate::wreck::normal(k, self.p, 1.));
+        if let Some((t, n)) = track.sweep(from, self.p, 1.) {
+            self.p = from.lerp(self.p, t);
+            self.break_up(tick, bursts, false, n);
+        } else if self.p.y < wreck.origin.y - 250. {
+            self.break_up(tick, bursts, false, Vec3::Y);
         }
     }
     fn break_up(&mut self, tick: u64, bursts: &mut Vec<Burst>, immediate: bool, normal: Vec3) {
-        self.p.y = self.p.y.max(1.);
         bursts.push(Burst {
             tick,
             kind: Blast::Wreck(self.ship, self.rot()),
@@ -327,6 +303,7 @@ pub struct GunEvent {
     pub offsets: [Vec3; 4],
 }
 pub struct Race {
+    pub track: Arc<Track>,
     pub pilots: Vec<Pilot>,
     pub shots: Vec<Shot>,
     pub exhaust: VecDeque<Exhaust>,
@@ -339,24 +316,6 @@ pub struct Race {
     pub humans: usize,
     pub time: f32,
     pub tick: u64,
-}
-pub fn pillar(k: usize, i: i32) -> Vec3 {
-    point(
-        k,
-        PILLAR_GAP * i as f32,
-        0. + (i as f32 * 2.4 + k as f32).sin() * 18.,
-        0.,
-    )
-}
-pub fn solid(k: usize, p: Vec3, r: f32) -> bool {
-    let s = -p.z;
-    let i = (s / PILLAR_GAP).round() as i32;
-    let q = pillar(k, i);
-    p.y < r
-        || p.y > rim(k, s) - r
-        || crate::vector::hit(k, p, r).is_some()
-        || (i > 0 && s < LENGTH[k] - 40. && (p - q).xz().length() < 6. + r && p.y < 32. + r)
-        || crate::ground::hit(k, p, r).is_some()
 }
 impl Shot {
     fn guide(&mut self, target: &Pilot, dt: f32) {
@@ -375,26 +334,6 @@ impl Shot {
     }
 }
 
-fn terrain_hit(k: usize, p: Vec3, travel: Vec3) -> Option<f32> {
-    let steps = (travel.length() / 1.5).ceil().max(1.) as i32;
-    // Bracket the first crossing of the procedural canyon, then refine its depth.
-    for i in 0..=steps {
-        let mut hi = i as f32 / steps as f32;
-        if solid(k, p + travel * hi, 0.) {
-            let mut lo = ((i - 1).max(0)) as f32 / steps as f32;
-            for _ in 0..8 {
-                let m = (lo + hi) * 0.5;
-                if solid(k, p + travel * m, 0.) {
-                    hi = m
-                } else {
-                    lo = m
-                }
-            }
-            return Some(hi);
-        }
-    }
-    None
-}
 impl Race {
     pub fn missile_lock(&self, i: usize) -> Option<usize> {
         let a = &self.pilots[i];
@@ -413,7 +352,7 @@ impl Race {
                     && b.flare <= 3.8
                     && delta.length_squared() < 210. * 210.
                     && delta.normalize_or_zero().dot(aim) > 0.68
-                    && terrain_hit(self.k, a.p, delta).is_none()
+                    && self.track.sweep(a.p, a.p + delta, 0.).is_none()
             })
             .min_by(|(_, b), (_, c)| {
                 b.p.distance_squared(a.p)
@@ -422,26 +361,17 @@ impl Race {
             .map(|(j, _)| j)
     }
     pub fn new(k: usize, humans: usize, ships: [usize; 4]) -> Self {
-        let n = if humans == 1 { 4 } else { humans };
-        let mut drops = vec![];
-        for j in 0..(LENGTH[k] / 360.) as usize {
-            let s = 270. + 360. * j as f32;
-            drops.push(Pickup {
-                p: point(
-                    k,
-                    s,
-                    ((j * 17 % 5) as f32 - 2.) * 9.,
-                    10. + (j % 3) as f32 * 7.,
-                ),
-                ammo: j % 2 == 0,
-                delay: 0.,
-            })
-        }
+        Self::on(Track::standard(k), humans, ships)
+    }
+    pub fn on(track: Arc<Track>, humans: usize, ships: [usize; 4]) -> Self {
+        let k = track.biome;
+        let n = if humans <= 1 { 4 } else { humans };
+        let drops = track.drops();
         Self {
             pilots: (0..n)
                 .map(|i| {
                     Pilot::new(
-                        k,
+                        &track,
                         i,
                         if i < humans {
                             ships[i]
@@ -456,6 +386,7 @@ impl Race {
             gun_events: vec![],
             impacts: vec![],
             bursts: vec![],
+            track,
             frame_start: 0,
             drops,
             k,
@@ -477,22 +408,6 @@ impl Race {
             })
             .count()
     }
-    pub fn recover(&mut self, i: usize) {
-        let Some(a) = self.pilots.get_mut(i) else {
-            return;
-        };
-        if a.wreck.is_some() || a.end > 0. || self.time < 0. {
-            return;
-        }
-        let s = (-a.p.z - 12.).max(0.);
-        a.p = point(self.k, s, 0., 39.);
-        a.velocity = vec3(tangent(self.k, s), 0., -1.).normalize() * 18.;
-        a.roll = 0.;
-        a.slow = 1.;
-        a.condensation = 0.;
-        a.trail.clear();
-        a.fire_time = 0.;
-    }
     pub fn approach(&mut self, time: f32) {
         if (self.time - time).abs() > DT * 1.5 {
             for a in &mut self.pilots {
@@ -505,13 +420,11 @@ impl Race {
         let descent = u * u * (3. - 2. * u);
         for (i, a) in self.pilots.iter_mut().enumerate() {
             let cruise = FLIGHT[a.ship].cruise;
-            // Same station at both ends of the countdown, individual cruise at green.
-            let diff = CRUISE - cruise;
-            let s = time * (cruise + diff * u);
+            let (p, dir) = self.track.approach(u);
             let side = (i as f32 - 1.5) * 12.;
-            a.p = point(self.k, s, side * (1. + 0.7 * descent), 22. + 164. * descent);
-            let rate = -2. * u * (1. - u);
-            a.velocity = vec3(side * 0.7 * rate, 164. * rate, -cruise - 2. * diff * u);
+            a.distance = 0.;
+            a.p = p + dir.cross(Vec3::Y).normalize_or(Vec3::X) * side * (1. + 0.7 * descent);
+            a.velocity = dir * cruise;
             a.speed = a.velocity.length();
             a.roll = side.signum() * 0.42 * (std::f32::consts::TAU * u).sin();
             if ((time * 120.).round() as i32) % 2 == 0 {
@@ -523,7 +436,7 @@ impl Race {
         self.pilots
             .iter()
             .enumerate()
-            .all(|(i, a)| a.end > 0. && (i >= self.humans || self.time - a.end >= FLYAWAY))
+            .all(|(i, a)| a.end > 0. && (i >= self.humans.max(1) || self.time - a.end >= FLYAWAY))
     }
     pub fn begin_frame(&mut self) {
         self.frame_start = self.tick;
@@ -542,7 +455,7 @@ impl Race {
         let now = self.tick * STEP;
         self.tick += 1;
         self.bursts.retain(|b| b.age(self.tick) < b.duration());
-        let k = self.k;
+        let track = &self.track;
         for d in &mut self.drops {
             d.delay -= DT
         }
@@ -555,7 +468,7 @@ impl Race {
             if a.end > 0. {
                 let age = self.time - a.end;
                 if age <= FLYAWAY + 0.1 {
-                    a.depart(k, i, age);
+                    a.depart(track, i, age);
                     if self.tick.is_multiple_of(2) {
                         a.trail_sample();
                     }
@@ -564,25 +477,26 @@ impl Race {
             }
 
             if a.wreck.is_some() {
-                a.tumble(k, i, self.tick, &mut self.bursts);
+                a.tumble(track, i, self.tick, &mut self.bursts);
                 if a.wreck.is_none() {
                     old[i] = a.p;
                 }
                 continue;
             }
-            let s = -a.p.z;
-
             let mut u = inputs[i];
             if i >= self.humans {
                 let t = self.time + i as f32 * 3.;
-                let target = center(k, s + 150.) + 12. * (t * 0.74).sin();
-                let desired = (target - a.p.x).atan2(150.);
-                let heading = a.velocity.x.atan2(-a.velocity.z);
-                u.x = (desired - heading) * 6.8 + a.roll * 0.32;
-                u.y = (39. + 3. * t.sin() - a.p.y) * 0.08;
+                let (target, dir) = track.at((a.distance + 150.).min(track.length));
+                let right = dir.cross(Vec3::Y).normalize_or(Vec3::X);
+                let target = target + right * (i as f32 - 1.5) * 6.;
+                let aim = (target - a.p).xz().normalize_or(dir.xz());
+                let heading = a.velocity.xz().normalize_or(aim);
+                let error = heading.perp_dot(aim).atan2(heading.dot(aim));
+                u.x = error * 6.8 + a.roll * 0.32;
+                u.y = (target.y - a.p.y + 2. * t.sin()) * 0.08;
                 u.gun = t % 3.2 < 0.34;
                 u.missile = t % 9. < 0.1;
-                u.boost = t % 8. < 1.1 && (tangent(k, s + 240.) - heading).abs() < 0.16;
+                u.boost = t % 8. < 1.1 && dir.dot(a.velocity.normalize_or_zero()) > 0.985;
                 u.chaff = t % 7. < 0.12;
             }
             if u.missile && a.lock == 0. && a.rockets > 0 {
@@ -598,20 +512,14 @@ impl Race {
                     launches.push((i, born, false, a.rot(), 0));
                 }
             }
-            for b in [
-                &mut a.fire_time,
-                &mut a.flash,
-                &mut a.lock,
-                &mut a.slow,
-                &mut a.flare,
-            ] {
+            for b in [&mut a.fire_time, &mut a.flash, &mut a.lock, &mut a.flare] {
                 *b = (*b - DT).max(0.)
             }
             if u.chaff && a.flare <= 0. {
                 a.release = (a.p + a.rot() * Vec3::Z * 2., a.velocity);
                 a.flare = 5.
             }
-            a.burn = u.boost && a.fuel > 0. && a.slow == 0.;
+            a.burn = u.boost && a.fuel > 0.;
             a.fuel = (a.fuel
                 + if a.burn {
                     -31.
@@ -630,9 +538,7 @@ impl Race {
             a.roll += (-BANK * u.x.clamp(-1., 1.) - a.roll) * DT * 7.;
             const DRAG: f32 = 0.0025;
             let drag = DRAG * a.velocity.length();
-            let thrust = if a.slow > 0. {
-                -110.
-            } else if a.burn {
+            let thrust = if a.burn {
                 DRAG * stats.burner.powi(2)
             } else {
                 DRAG * stats.cruise.powi(2)
@@ -645,7 +551,7 @@ impl Race {
             // Vertical thrust trim keeps neutral flight level even while banking.
             // Ease out of climbs before the upper bound. A falling rim can also
             // push us down, but never changes heading or steers around a bend.
-            let clearance = rim(k, s) - a.p.y - 5.;
+            let clearance = track.ceiling - a.p.y - 5.;
             let climb = (u.y.clamp(-1., 1.) * stats.climb).min(clearance * 2.8);
             // Visual elevon demand follows the existing controller, with servo lag.
             let pitch = ((climb - a.velocity.y) / stats.climb).clamp(-1., 1.) * 0.23;
@@ -669,21 +575,21 @@ impl Race {
             }
             a.speed = a.velocity.length();
             a.p += a.velocity * DT;
-            let max_alt = rim(k, -a.p.z) - 5.;
+            let max_alt = track.ceiling - 5.;
             if a.p.y > max_alt {
                 a.p.y = max_alt;
                 a.velocity.y = a.velocity.y.min(0.);
             }
-            // Keep the launch area bounded if the pilot turns around.
-            if a.p.z > 35. {
-                a.p.z = 34.;
-                a.velocity.z = -a.velocity.z.abs();
+            let (start, forward) = track.at(0.);
+            if a.distance < 1. && (a.p - start).dot(forward) < -35. {
+                a.p = start - forward * 34.;
+                a.velocity = forward * a.speed;
                 a.hit(12., self.tick, &mut self.bursts);
                 if a.wreck.is_some() {
                     continue;
                 }
             }
-            if let Some((t, cause)) = wreck::sweep(k, old[i], old_rot, a) {
+            if let Some((t, cause)) = wreck::sweep(track, old[i], old_rot, a) {
                 a.p = old[i].lerp(a.p, t);
                 a.damage(100., cause, self.tick, &mut self.bursts);
                 continue;
@@ -703,8 +609,14 @@ impl Race {
                     }
                 }
             }
-            if -a.p.z >= LENGTH[k] {
-                a.end = self.time - (-a.p.z - LENGTH[k]) / (-a.velocity.z).max(1.);
+            a.distance = track.project(a.p, a.distance);
+            if a.distance >= track.length - 0.001 {
+                let (finish, dir) = track.at(track.length);
+                let overshoot = (a.p - finish).dot(dir);
+                if overshoot >= 0. && a.velocity.dot(dir) > 0. {
+                    a.end = (self.time - (overshoot / a.velocity.dot(dir)).clamp(0., DT))
+                        .max(f32::EPSILON);
+                }
             }
         }
         // Transfer closing speed between ships without pushing either through a wall.
@@ -803,7 +715,7 @@ impl Race {
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let ray = travel * hit.map_or(1., |h| h.0);
-            let wall = terrain_hit(k, b.p, ray);
+            let wall = self.track.sweep(b.p, b.p + ray, 0.).map(|h| h.0);
             if b.missile && age <= MOTOR {
                 self.exhaust.push_back(Exhaust {
                     tick: self.tick,
@@ -958,9 +870,12 @@ mod tests {
         assert!(r.impacts[0].1.distance(p) < 4.);
         r.begin_frame();
         assert!(r.impacts.is_empty());
-        let q = pillar(0, 1) + Vec3::Y * 15.;
-        let t = terrain_hit(0, q + Vec3::Z * 10., Vec3::NEG_Z * 20.).unwrap();
-        assert!((t - 0.2).abs() < 0.001);
+        let q = vec3(42.43741, 15., -720.);
+        let (t, _) = r
+            .track
+            .sweep(q + Vec3::Z * 10., q - Vec3::Z * 10., 0.)
+            .unwrap();
+        assert!((0.0..0.5).contains(&t));
     }
     #[test]
     fn lock_matches_launch_and_expires() {
@@ -1188,7 +1103,7 @@ mod tests {
             r.step(u);
         }
         assert_eq!(r.bursts[0].kind, Blast::Missile);
-        assert!((r.bursts[0].p.x - width(0, 0.)).abs() < 0.01);
+        assert!((r.bursts[0].p.x - 52.).abs() < 0.01);
     }
     #[test]
     fn finish() {
@@ -1218,7 +1133,7 @@ mod tests {
                     }; 4],
                 );
                 let a = &r.pilots[0];
-                assert!(a.p.y <= rim(k, -a.p.z) - 4.99);
+                assert!(a.p.y <= r.track.ceiling - 4.99);
             }
             let high = r.pilots[0].p.y;
             assert!(high > 40.);
@@ -1389,7 +1304,7 @@ mod tests {
                 break;
             }
             hits = ((100. - a.hull) / 10.) as i32;
-            assert!((a.speed - CRUISE).abs() < 0.01 && a.slow == 0. && a.flash == 0.);
+            assert!((a.speed - CRUISE).abs() < 0.01 && a.flash == 0.);
             assert!(r.bursts.is_empty());
         }
         assert_eq!(hits, 9);
@@ -1425,7 +1340,6 @@ mod tests {
                 gun: true,
                 missile: true,
             };
-            r.recover(1);
             for _ in 0..120 {
                 if r.pilots[1].grounded() {
                     break;
@@ -1444,7 +1358,7 @@ mod tests {
             let a = &r.pilots[1];
             assert!(a.wreck.is_none() && a.hull == 100. && a.speed == CRUISE);
             assert!(a.ammo == 80 && a.rockets == 4 && a.flare == 0. && !a.burn);
-            assert!(a.trail.is_empty() && !solid(k, a.p, 4.));
+            assert!(a.trail.is_empty() && r.track.sweep(a.p, a.p, 4.).is_none());
             assert_eq!(a.progress(), lost);
         }
     }
@@ -1497,12 +1411,14 @@ fn countdown_hands_over_level_at_cruise() {
 
 #[test]
 fn finish_order_freezes_at_line_while_others_can_still_race() {
-    for (k, &length) in LENGTH.iter().enumerate() {
+    for k in 0..COURSES.len() {
         let mut r = Race::new(k, 2, [0, 1, 2, 3]);
         r.time = 30.;
         for (i, a) in r.pilots.iter_mut().enumerate() {
-            a.p = point(k, length - 1. - i as f32 * 16., 0., 28.);
-            a.velocity = Vec3::NEG_Z * CRUISE;
+            a.distance = r.track.length - 1. - i as f32 * 16.;
+            let (p, dir) = r.track.at(a.distance);
+            a.p = p;
+            a.velocity = dir * CRUISE;
             a.speed = CRUISE;
         }
         r.step([Input::default(); 4]);
@@ -1514,7 +1430,7 @@ fn finish_order_freezes_at_line_while_others_can_still_race() {
             r.step([Input::default(); 4]);
         }
         assert!(!r.done());
-        assert!(r.pilots[0].p.y > rim(k, length));
+        assert!(r.pilots[0].p.y > r.track.ceiling);
         assert_eq!(r.pilots[0].end, at);
         assert_eq!(r.rank(0), 1);
         for _ in 0..10 {

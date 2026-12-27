@@ -1,3 +1,4 @@
+pub const FOV: f32 = 1.1;
 use crate::shapes as art;
 use crate::{render::Gfx, sim::*};
 use glam::*;
@@ -45,162 +46,6 @@ impl Gfx {
         }
     }
 
-    pub fn canyon(&mut self, k: usize, s: f32) {
-        self.terrain(k, s, false, true);
-    }
-    fn terrain(&mut self, k: usize, s: f32, reverse: bool, launched: bool) {
-        self.show_field = k == 0 && self.field.is_some();
-        self.light.biome = k;
-        self.light.station = s;
-
-        let origin = point(k, s, 0., 0.);
-        let corners = [
-            vec3(-1160., 0., -1160.),
-            vec3(1160., 0., -1160.),
-            vec3(1160., 0., 1160.),
-            vec3(-1160., 0., 1160.),
-        ];
-        let top = Vec3::Y * 690.;
-        for n in 0..4 {
-            let a = origin + corners[n] - Vec3::Y * 120.;
-            let b = origin + corners[(n + 1) % 4] - Vec3::Y * 120.;
-            self.face([a, b, b + top, a + top], Vec3::ONE, -2., 0.);
-        }
-        self.face(
-            corners.map(|p| origin + p + top - Vec3::Y * 120.),
-            Vec3::ONE,
-            -2.,
-            0.,
-        );
-        self.strips(k, s, reverse);
-        for (station, banner) in [(158., &art::START), (LENGTH[k], &art::FINISH)] {
-            if (s - station).abs() > 1200. {
-                continue;
-            }
-            let span = width(k, station) + 0.8;
-            let height = (rim(k, station) + 2.) / 44.;
-            let base = point(k, station, 0., 0.);
-            if station != LENGTH[k] {
-                self.stamp(
-                    if launched { &art::GO } else { &art::HOLD },
-                    base,
-                    Mat3::from_diagonal(vec3(span / 50., height, 1.)),
-                    1.,
-                );
-            }
-            // Keep both supports outside the flyable volume.
-            for side in [-span, span] {
-                self.stamp(
-                    &art::PYLON,
-                    base + Vec3::X * side,
-                    Mat3::from_diagonal(vec3(1., height, 1.)),
-                    1.,
-                );
-            }
-            self.stamp(
-                banner,
-                base,
-                Mat3::from_diagonal(vec3(span / 50., height, 1.)),
-                1.,
-            );
-        }
-    }
-    pub fn station(&mut self, k: usize, i: i32, step: i32) {
-        let stone = crate::landscape::stone(k);
-        let dist = i as f32 * 12.;
-
-        let mapped = crate::vector::active(k, i);
-        if !mapped {
-            self.channel(k, i, step);
-        }
-        if crate::landmarks::span_at(k, i) {
-            if step >= 52 {
-                self.far_span(k, dist);
-            } else if k == 0 {
-                self.rock_bridge(dist);
-            } else {
-                self.aqueduct(dist);
-            }
-        }
-        for side in [-1., 1.] {
-            if mapped {
-                crate::vector::draw(self, i, side, step);
-                if step == 0 {
-                    self.plant(k, i, side);
-                }
-                if step <= 51 && i % 8 == 0 && dist >= 0. && dist < LENGTH[k] {
-                    self.marker(k, dist, side);
-                }
-                continue;
-            }
-            // The elevated approach and exit cameras can see between the
-            // distant spires. Continue the ground underneath them.
-            if dist < 1250. || dist > LENGTH[k] - 300. {
-                let shelf = |j: i32, r: f32| {
-                    let s = j as f32 * 12.;
-                    let h = if r == 0. {
-                        8.
-                    } else {
-                        21. + 13. * (s / 77. + r / 26.).sin() + 4. * rand(j)
-                    };
-                    point(k, s, side * (width(k, s) + 2. + r), h)
-                };
-                for [inner, outer] in [[0., 49.], [49., 147.], [147., 360.], [360., 1100.]] {
-                    self.face(
-                        [
-                            shelf(i, inner),
-                            shelf(i + 1, inner),
-                            shelf(i + 1, outer),
-                            shelf(i, outer),
-                        ],
-                        stone * 0.75,
-                        -0.1,
-                        0.,
-                    );
-                }
-            }
-            if step > 51 {
-                let p = |j: i32, h| crate::landscape::edge(k, i + j, side, h);
-                self.face([p(0, 0), p(1, 0), p(1, 15), p(0, 15)], stone, -0.1, 0.);
-                continue;
-            }
-            if k == 3 {
-                self.colonnade(i, side, step == 0);
-                if crate::landmarks::cascade_at(k, i, side) {
-                    self.overflow(i, side);
-                }
-            } else if k == 1 {
-                self.glacier(i, side, step == 0);
-            } else {
-                self.cliff(k, i, side);
-            }
-            if k == 2 && crate::landmarks::cascade_at(k, i, side) {
-                self.falls(i, side);
-            }
-            if step < 39 {
-                self.plant(k, i, side);
-            }
-            if i % 8 == 0 && dist >= 0. && dist < LENGTH[k] {
-                self.marker(k, dist, side);
-            }
-        }
-        if i > 0 && i % PILLAR_STEPS == 0 && dist < LENGTH[k] - 40. {
-            let p = pillar(k, i / PILLAR_STEPS);
-            if k == 3 {
-                self.spire(p, i);
-                return;
-            }
-            if k == 2 {
-                for l in 0..15 {
-                    let angle = l as f32 * 2.4;
-                    let top = p + vec3(4. * angle.sin(), 32., 4. * angle.cos());
-                    self.bush(top, 1.1 + rand(i + l) * 2.7, i + l, false);
-                    self.vines(top + Vec3::Z * 2., 1.7, 4. + rand(i + 3 * l) * 11., l + i);
-                }
-            }
-            self.needle(k, p, i);
-        }
-    }
     // Cross-sections of the hot gas column. The first slices sit inside
     // the petals, so the near lip masks them naturally at oblique angles.
     fn exhaust_light(&mut self, root: Vec3, q: Quat, burner: bool, time: f32) {
@@ -262,12 +107,29 @@ impl Gfx {
         }
         self.world(eye, mid + Vec3::Z * 0.55, sky(0), 0., 0.66);
     }
+    pub fn pickup(&mut self, p: Vec3, ammo: bool, time: f32) {
+        self.model(
+            4 + ammo as usize,
+            p,
+            Quat::from_rotation_y(-0.2 + 0.1 * (time * 1.9 + p.z).sin()),
+            3.4,
+        );
+        self.lamps.push((
+            p,
+            if ammo {
+                vec3(8., 3., 0.)
+            } else {
+                vec3(0., 9., 4.)
+            },
+            14.,
+        ));
+    }
     pub fn race(&mut self, r: &Race, id: usize) -> Mat4 {
         self.race_view(r, id, id, None)
     }
     pub fn race_view(&mut self, r: &Race, viewport: usize, id: usize, aerial: Option<f32>) -> Mat4 {
         let a = &r.pilots[id];
-        let s = -a.p.z;
+
         let k = r.k;
 
         let forward = a.wreck.as_ref().map_or_else(
@@ -292,10 +154,11 @@ impl Gfx {
             })
         });
         if r.time >= 0. && a.end == 0. {
-            eye.y = eye.y.min(rim(k, -eye.z) - 0.4);
+            eye.y = eye.y.min(r.track.ceiling - 0.4);
         }
-        let wall = |side| crate::vector::wall(k, -eye.z, eye.y, side) - side * 2.;
-        eye.x = eye.x.clamp(wall(-1.), wall(1.));
+        if let Some((t, _)) = r.track.sweep(a.p, eye, 0.1) {
+            eye = a.p.lerp(eye, (t - 0.03).max(0.));
+        }
         let mut look = a.p + forward * 15. + Vec3::Y * (1.8 + 8. * pitch);
         if let Some(target) = impact {
             look = target;
@@ -308,10 +171,12 @@ impl Gfx {
         if a.end > 0. {
             let t = (r.time - a.end).clamp(0., FLYAWAY);
             let lag = 34. * t * t;
-            let behind = s - lag - 13.;
+
             let u = (t * 2.).min(1.);
             let side = if id < 2 { -1. } else { 1. };
-            let target = vec3(a.p.x + side * 0.3 * lag, a.p.y - 0.09 * lag + 4., -behind);
+            let target = a.p - forward * (lag + 13.)
+                + forward.cross(Vec3::Y) * side * 0.3 * lag
+                + Vec3::Y * (4. - 0.09 * lag);
             eye = eye.lerp(target, u * u * (3. - 2. * u));
             look = look.lerp(a.p, u);
         }
@@ -322,7 +187,7 @@ impl Gfx {
             eye = a.p + Vec3::Y * height - heading * 18.;
             look = a.p + heading * 9.;
         }
-        self.terrain(k, -eye.z, a.velocity.z > 0., r.time >= 0.);
+        r.track.draw(self, eye, look, r.time);
         for b in &r.bursts {
             let age = b.age(r.tick);
             if age < 0.3 {
@@ -332,21 +197,7 @@ impl Gfx {
         }
         for d in &r.drops {
             if d.delay <= 0. && d.p.distance(eye) < 450. {
-                self.model(
-                    4 + d.ammo as usize,
-                    d.p,
-                    Quat::from_rotation_y(-0.2 + 0.1 * (r.time * 1.9 + d.p.z).sin()),
-                    3.4,
-                );
-                self.lamps.push((
-                    d.p,
-                    if d.ammo {
-                        vec3(8., 3., 0.)
-                    } else {
-                        vec3(0., 9., 4.)
-                    },
-                    14.,
-                ));
+                self.pickup(d.p, d.ammo, r.time);
             }
         }
         let fov: f32 = if aerial.is_some() {
@@ -356,7 +207,7 @@ impl Gfx {
         } else if a.burn {
             1.25
         } else {
-            1.1
+            FOV
         };
         let focus = self.rect[3] as f32 / (2. * (fov * 0.5).tan());
         let view = (look - eye).normalize();

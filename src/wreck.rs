@@ -36,67 +36,24 @@ pub enum Cause {
     Gun(Vec3),
 }
 
-pub fn normal(k: usize, p: Vec3, radius: f32) -> Vec3 {
-    let s = -p.z;
-
-    if p.y <= radius {
-        Vec3::Y
-    } else if p.y >= rim(k, s) - radius {
-        Vec3::NEG_Y
-    } else if let Some(n) = crate::vector::hit(k, p, radius) {
-        n
-    } else if let Some(n) = crate::ground::hit(k, p, radius) {
-        n
-    } else {
-        let d = p - pillar(k, (s / PILLAR_GAP).round() as i32);
-        if d.y > 32. + radius - 0.05 {
-            Vec3::Y
-        } else {
-            vec3(d.x, 0., d.z).normalize_or(Vec3::X)
-        }
-    }
-}
-
-// Interpolate moving probes, including the bank change during this tick.
-pub fn sweep(k: usize, start: Vec3, q: Quat, a: &Pilot) -> Option<(f32, Cause)> {
+pub fn sweep(
+    track: &crate::editor::runtime::Track,
+    start: Vec3,
+    q: Quat,
+    a: &Pilot,
+) -> Option<(f32, Cause)> {
     let end = a.rot();
-    let mut first = 2.;
-    let mut result = None;
-    for node in &cage(a.ship).nodes {
-        let local = *node;
-        let from = start + q * local;
-        let to = a.p + end * local;
-        let steps = (from.distance(to) / 0.75).ceil().max(1.) as usize;
-        let radius = RADIUS;
-        for j in 0..=steps {
-            let mut hi = j as f32 / steps as f32;
-            let mut lo = ((j as f32 - 1.) / steps as f32).max(0.);
-            if lo >= first {
-                break;
-            }
-            if !solid(k, from.lerp(to, hi), radius) {
-                continue;
-            }
-            for _ in 0..7 {
-                let mid = (lo + hi) * 0.5;
-                if solid(k, from.lerp(to, mid), radius) {
-                    hi = mid
-                } else {
-                    lo = mid
-                }
-            }
-            if hi < first {
-                first = hi;
-                let p = from.lerp(to, hi);
-                let n = normal(k, p, radius);
-                result = Some((hi, Cause::Wall(p, n)));
-            }
-            break;
-        }
-    }
-    result
+    cage(a.ship)
+        .nodes
+        .iter()
+        .filter_map(|&local| {
+            let from = start + q * local;
+            let to = a.p + end * local;
+            let (t, n) = track.sweep(from, to, RADIUS)?;
+            Some((t, Cause::Wall(from.lerp(to, t), n)))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
 }
-
 // A wreck sheds speed along the wall and rebounds into the open canyon.
 pub fn rebound(v: Vec3, n: Vec3) -> Vec3 {
     let inward = v.dot(n);

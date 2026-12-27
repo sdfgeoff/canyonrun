@@ -23,7 +23,10 @@ pub fn dialog(title: &str, filter: &str, save: bool) -> Result<Option<PathBuf>, 
         ));
     }
     if save {
-        cmd.args(["--save", "--confirm-overwrite", "--filename=course.json"]);
+        cmd.args(["--save", "--confirm-overwrite"]).arg(format!(
+            "--filename={}/art/terrain/course.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
     }
     let out = cmd
         .output()

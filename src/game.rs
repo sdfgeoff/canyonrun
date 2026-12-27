@@ -1,3 +1,4 @@
+use crate::editor::runtime::{self, Track};
 use crate::shapes as art;
 use crate::{render::*, scene::*, sim::*};
 use glam::*;
@@ -27,6 +28,8 @@ struct Aerial {
     since: f32,
 }
 pub struct Game {
+    levels: Vec<std::path::PathBuf>,
+    load_error: Option<String>,
     aerial: [Option<Aerial>; 4],
     pub page: Page,
     pub n: usize,
@@ -68,7 +71,25 @@ fn cycle(i: usize, a: Action, n: usize) -> usize {
 }
 impl Game {
     pub fn new() -> Self {
+        let (index, track) = runtime::catalog()
+            .iter()
+            .enumerate()
+            .find_map(|(i, p)| Track::load(p).ok().map(|track| (i, track)))
+            .expect("No readable race level in art/terrain");
+        let mut game = Self::with_race(Race::on(track, 1, [0, 1, 2, 3]));
+        game.k = index;
+        game
+    }
+    pub fn playtest(track: std::sync::Arc<Track>) -> Self {
+        let mut game = Self::with_race(Race::on(track, 0, [0, 1, 2, 3]));
+        game.page = Fly;
+        game.race.approach(-3.);
+        game
+    }
+    fn with_race(race: Race) -> Self {
         Self {
+            levels: runtime::catalog(),
+            load_error: None,
             aerial: [None; 4],
             page: Home,
             n: 1,
@@ -76,18 +97,34 @@ impl Game {
             ships: [0, 1, 2, 3],
             ready: [false; 4],
             clock: 0.,
-            race: Race::new(0, 1, [0, 1, 2, 3]),
+            race,
             quit: false,
             choice: 0,
             acc: 0.,
         }
     }
     pub fn start(&mut self) {
-        self.race = Race::new(self.k, self.n, self.ships);
+        if !matches!(self.page, Hangar | Pause | Results) && !self.load_course() {
+            return;
+        }
+        self.race = Race::on(self.race.track.clone(), self.n, self.ships);
         self.aerial = [None; 4];
         self.race.approach(-3.);
         self.acc = 0.;
         self.page = Fly;
+    }
+    fn load_course(&mut self) -> bool {
+        match Track::load(&self.levels[self.k]) {
+            Result::Ok(track) => {
+                self.race = Race::on(track, self.n, self.ships);
+                self.load_error = None;
+                true
+            }
+            Err(e) => {
+                self.load_error = Some(e);
+                false
+            }
+        }
     }
     pub fn action(&mut self, i: usize, a: Action) {
         match self.page {
@@ -101,6 +138,9 @@ impl Game {
                         6 => self.quit = true,
                         c => {
                             self.n = c + 1;
+                            self.levels = runtime::catalog();
+                            self.k = self.k.min(self.levels.len() - 1);
+                            self.load_course();
                             self.page = Course
                         }
                     },
@@ -114,10 +154,16 @@ impl Game {
                 }
             }
             Course => {
-                self.k = cycle(self.k, a, 4);
+                if matches!(a, Prev | Next) {
+                    self.k = cycle(self.k, a, self.levels.len());
+                    self.load_course();
+                }
                 match a {
                     Back => self.page = Home,
                     Ok => {
+                        if self.load_error.is_some() || self.race.track.load_error.get().is_some() {
+                            return;
+                        }
                         self.page = Hangar;
                         self.ready = [false; 4];
                     }
@@ -244,7 +290,7 @@ impl Game {
         }
     }
     pub fn draw(&self, g: &mut Gfx, w: i32, h: i32) {
-        let k = self.k;
+        let k = self.race.k;
         let t = self.clock;
         if matches!(self.page, Hangar | Fly | Pause | Results) {
             for i in 0..self.n {
@@ -383,14 +429,16 @@ impl Game {
         g.begin([0, 0, w, h], sky(k));
         let sw = g.size.x;
         let sh = g.size.y;
+        let track = &self.race.track;
         let s = if self.page == Course {
-            105. + (t * 19.) % 2800.
+            (105. + t * 19.) % track.length.min(2800.)
         } else {
-            65.
+            65f32.min(track.length)
         };
-        g.canyon(k, s);
-        let eye = point(k, s, 0., if self.page == Course { 39. } else { 24. });
-        let dir = vec3(tangent(k, s + 32.), -0.12, -1.).normalize();
+        let (mut eye, forward) = track.at(s);
+        eye.y += if self.page == Course { 5. } else { -5. };
+        let dir = (forward - Vec3::Y * 0.12).normalize_or(Vec3::NEG_Z);
+        track.draw(g, eye, eye + dir, t);
         if self.page != Course {
             let q = Quat::from_rotation_y(-dir.x.atan2(-dir.z));
             let p = eye + q * vec3(4.6, -1.15, -11.);
@@ -415,13 +463,28 @@ impl Game {
                 sh - 106.,
                 15.,
                 &format!(
-                    "0{}   /   04      +      {:.1} KM",
-                    k + 1,
-                    LENGTH[k] / 1000.
+                    "{:02}   /   {:02}      +      {:.1} KM",
+                    self.k + 1,
+                    self.levels.len(),
+                    track.length / 1000.
                 ),
                 GOLD,
             );
-            g.text(40., sh - 72., 34., &COURSES[k].to_uppercase(), WHITE);
+            if let Some(err) = self.load_error.as_ref().or_else(|| track.load_error.get()) {
+                g.text(40., sh - 72., 13., err, GOLD)
+            } else {
+                g.text(
+                    40.,
+                    sh - 72.,
+                    34.,
+                    &self.levels[self.k]
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_uppercase(),
+                    WHITE,
+                )
+            }
         } else if self.page == Help {
             g.panel(0., 0., sw, sh, INK);
             g.center(43., 34., "CONTROLS", WHITE);
@@ -435,22 +498,15 @@ impl Game {
                 DIM,
             );
             let rows = [
-                [
-                    "PILOT", "STEER", "BOOST", "GUN", "MISSILE", "CHAFF", "RESET",
-                ],
-                ["P1", "WASD", "L Shift", "Space", "E", "Q", "R"],
-                ["P2", "Arrows", "R Shift", "R Ctrl", "/", ".", "Backspace"],
-                ["P3", "IJKL", "U", "O", "P", "H", "Y"],
-                [
-                    "P4", "Num 8456", "Num 7", "Num 0", "Num 9", "Num 1", "Num 2",
-                ],
-                ["PAD", "Left stick", "RT", "A", "X", "B", "Y"],
+                ["PILOT", "STEER", "BOOST", "GUN", "MISSILE", "CHAFF"],
+                ["P1", "WASD", "L Shift", "Space", "E", "Q"],
+                ["P2", "Arrows", "R Shift", "R Ctrl", "/", "."],
+                ["P3", "IJKL", "U", "O", "P", "H"],
+                ["P4", "Num 8456", "Num 7", "Num 0", "Num 9", "Num 1"],
+                ["PAD", "Left stick", "RT", "A", "X", "B"],
             ];
             for (j, row) in rows.iter().enumerate() {
-                for (x, s) in [48., 150., 315., 440., 546., 675., 790.]
-                    .into_iter()
-                    .zip(row)
-                {
+                for (x, s) in [48., 170., 355., 490., 626., 785.].into_iter().zip(row) {
                     g.text(
                         x,
                         160. + j as f32 * 39.,
@@ -695,7 +751,7 @@ mod tests {
             g.action(0, Ok);
             assert_eq!(g.n, n);
             g.action(0, Prev);
-            assert_eq!(g.k, 3);
+            assert_eq!(g.k, g.levels.len() - 1);
             g.action(0, Ok);
             for i in 0..n {
                 assert_eq!(g.page, Hangar);

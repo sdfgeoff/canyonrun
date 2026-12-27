@@ -1,0 +1,523 @@
+// Shared, immutable snapshot for a race or an editor playtest.
+use super::*;
+use crate::sim::{Pickup, COURSES};
+pub fn builtin(k: usize) -> PathBuf {
+    preset(COURSES[k])
+}
+pub fn catalog() -> Vec<PathBuf> {
+    let mut list: Vec<_> = (0..4).map(builtin).collect();
+    let mut extra: Vec<_> = std::fs::read_dir(builtin(0).parent().unwrap())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == "json")
+                && !list.contains(p)
+                && std::fs::read(p)
+                    .ok()
+                    .and_then(|s| serde_json::from_slice::<Description>(&s).ok())
+                    .is_some_and(|d| d.course.end() > d.course.start)
+        })
+        .collect();
+    extra.sort();
+    list.extend(extra);
+    list
+}
+pub struct Track {
+    doc: Doc,
+    route: Vec<Vec3>,
+    distances: Vec<f32>,
+    pub load_error: std::sync::OnceLock<String>,
+    pub length: f32,
+    pub ceiling: f32,
+    pub biome: usize,
+    bounds: Vec<Node>,
+    objects: Vec<[Vec3; 3]>,
+}
+struct Node {
+    lo: Vec3,
+    hi: Vec3,
+    skip: usize,
+    leaf: Leaf,
+}
+enum Leaf {
+    Branch,
+    Grid([usize; 4]),
+    Faces(usize, usize),
+}
+impl Track {
+    pub fn load(path: &Path) -> Result<Arc<Self>, String> {
+        let doc = files::load(path)?;
+        if doc.d.materials.is_empty()
+            || doc.d.materials.iter().any(|m| {
+                !m.color.is_file()
+                    || [m.height.as_ref(), m.normal.as_ref(), m.orm.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .any(|p| !p.is_file())
+            })
+            || doc.d.background.as_ref().is_some_and(|p| !p.is_file())
+        {
+            return Err("Missing level texture".into());
+        }
+        let mut models = HashMap::new();
+        for item in &doc.d.course.props {
+            if !models.contains_key(&item.path) {
+                models.insert(
+                    item.path.clone(),
+                    Rc::new(props::Model::load(None, &item.path)?),
+                );
+            }
+        }
+        Self::build(&doc, &models)
+    }
+    pub fn standard(k: usize) -> Arc<Self> {
+        #[cfg(test)]
+        {
+            static MAPS: [std::sync::OnceLock<Arc<Track>>; 4] =
+                [const { std::sync::OnceLock::new() }; 4];
+            MAPS[k]
+                .get_or_init(|| Self::load(&builtin(k)).unwrap())
+                .clone()
+        }
+        #[cfg(not(test))]
+        Self::load(&builtin(k)).unwrap()
+    }
+    pub(super) fn build(
+        doc: &Doc,
+        models: &HashMap<PathBuf, Rc<props::Model>>,
+    ) -> Result<Arc<Self>, String> {
+        let c = &doc.d.course;
+        if c.end() <= c.start {
+            return Err("Set distinct start and finish nodes".into());
+        }
+        let route = c.flight();
+        let mut distances = vec![0.];
+        for ab in route.windows(2) {
+            let len = ab[0].distance(ab[1]);
+            if len < 0.001 {
+                return Err("Separate coincident route nodes".into());
+            }
+            distances.push(distances.last().unwrap() + len);
+        }
+        let start = distances[c.start];
+        for d in &mut distances {
+            *d -= start
+        }
+        let mut t = Self {
+            load_error: Default::default(),
+            length: distances[c.end()],
+            route,
+            distances,
+            ceiling: c.ceiling,
+            biome: c.biome,
+            doc: doc.clone(),
+            bounds: vec![],
+            objects: vec![],
+        };
+        t.grid_node(0, 0, doc.grid.width - 1, doc.grid.height - 1);
+        for item in &c.props {
+            models[&item.path].collision(item, &mut t.objects);
+        }
+        if !t.objects.is_empty() {
+            t.object_node(0, t.objects.len())
+        }
+        Ok(Arc::new(t))
+    }
+    pub fn drops(&self) -> Vec<Pickup> {
+        self.doc
+            .d
+            .course
+            .pickups
+            .iter()
+            .map(|d| Pickup {
+                p: d.pos.into(),
+                ammo: d.ammo,
+                delay: 0.,
+            })
+            .collect()
+    }
+    pub fn at(&self, d: f32) -> (Vec3, Vec3) {
+        let i = self
+            .distances
+            .partition_point(|&x| x < d || (x == d && d != self.length))
+            .clamp(1, self.route.len() - 1);
+        let dir = (self.route[i] - self.route[i - 1]).normalize();
+        (self.route[i - 1] + dir * (d - self.distances[i - 1]), dir)
+    }
+    pub fn approach(&self, u: f32) -> (Vec3, Vec3) {
+        let d = self.distances[0];
+        self.at(if d < 0. {
+            d * u
+        } else {
+            -u * 3. * crate::sim::CRUISE
+        })
+    }
+    pub fn departure(&self, d: f32) -> Vec3 {
+        let extra = (d - self.distances.last().unwrap()).max(0.);
+        self.at(d).0 + Vec3::Y * extra * 0.42
+    }
+    pub fn project(&self, p: Vec3, last: f32) -> f32 {
+        // Search only adjacent segments so crossing a hairpin cannot skip the route.
+        let mut best = f32::INFINITY;
+        let mut result = last;
+        let lo = self
+            .distances
+            .partition_point(|&x| x < last - 32.)
+            .saturating_sub(1)
+            .max(self.doc.d.course.start);
+        for i in lo..self.doc.d.course.end() {
+            let d = self.distances[i];
+            if d > last + 32. {
+                break;
+            }
+            let v = self.route[i + 1] - self.route[i];
+            let f = ((p - self.route[i]).dot(v) / v.length_squared()).clamp(0., 1.);
+            let dist = p.distance_squared(self.route[i] + v * f);
+            if dist < best {
+                best = dist;
+                result = d + f * v.length()
+            }
+        }
+        result.min(self.length)
+    }
+    fn node(&mut self) -> usize {
+        let i = self.bounds.len();
+        self.bounds.push(Node {
+            lo: Vec3::splat(f32::INFINITY),
+            hi: Vec3::splat(f32::NEG_INFINITY),
+            skip: i + 1,
+            leaf: Leaf::Branch,
+        });
+        i
+    }
+    fn branch(&mut self, i: usize, j: usize) {
+        self.bounds[i].lo = self.bounds[i + 1].lo.min(self.bounds[j].lo);
+        self.bounds[i].hi = self.bounds[i + 1].hi.max(self.bounds[j].hi);
+        self.bounds[i].skip = self.bounds.len()
+    }
+    fn grid_node(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        let i = self.node();
+        if w <= 4 && h <= 4 {
+            let n = &mut self.bounds[i];
+            n.leaf = Leaf::Grid([x, y, w, h]);
+            for r in y..=y + h {
+                for col in x..=x + w {
+                    let p = self.doc.grid.points[r * self.doc.grid.width + col].truncate();
+                    n.lo = n.lo.min(p);
+                    n.hi = n.hi.max(p);
+                }
+            }
+            return;
+        }
+        let (a, b) = if w > h { (w / 2, 0) } else { (0, h / 2) };
+        self.grid_node(x, y, if a > 0 { a } else { w }, if b > 0 { b } else { h });
+        let j = self.bounds.len();
+        self.grid_node(x + a, y + b, w - a, h - b);
+        self.branch(i, j)
+    }
+    fn object_node(&mut self, a: usize, b: usize) {
+        let i = self.node();
+        let n = &mut self.bounds[i];
+        for &p in self.objects[a..b].iter().flatten() {
+            n.lo = n.lo.min(p);
+            n.hi = n.hi.max(p)
+        }
+        if b - a <= 12 {
+            n.leaf = Leaf::Faces(a, b);
+            return;
+        }
+        let axis = (n.hi - n.lo).max_position();
+        let m = (a + b) / 2;
+        self.objects[a..b].select_nth_unstable_by(m - a, |a, b| a[0][axis].total_cmp(&b[0][axis]));
+        self.object_node(a, m);
+        let j = self.bounds.len();
+        self.object_node(m, b);
+        self.branch(i, j)
+    }
+    pub fn sweep(&self, p: Vec3, end: Vec3, r: f32) -> Option<(f32, Vec3)> {
+        let lo = p.min(end) - r;
+        let hi = p.max(end) + r;
+        let mut best = 1.01;
+        let mut normal = Vec3::ZERO;
+        let mut test = |[a, b, c]: [Vec3; 3]| {
+            let u = b - a;
+            let v = c - a;
+            let mut n = u.cross(v).normalize_or_zero();
+            let mut h = n.dot(p - a);
+            if h < 0. {
+                n = -n;
+                h = -h
+            }
+            let speed = n.dot(p - end);
+            if h > r && speed <= 0. {
+                return;
+            }
+            let t = if h <= r { 0. } else { (h - r) / speed };
+            if t > 1. || t >= best {
+                return;
+            }
+            let q = p.lerp(end, t) - a;
+            let cross = u.cross(v);
+            let s = q.cross(v).dot(cross);
+            let f = u.cross(q).dot(cross);
+            if s >= 0. && f >= 0. && s + f <= cross.length_squared() && n != Vec3::ZERO {
+                best = t;
+                normal = n
+            }
+        };
+        let mut i = 0;
+        let grid = &self.doc.grid;
+        while i < self.bounds.len() {
+            let n = &self.bounds[i];
+            if lo.cmpgt(n.hi).any() || hi.cmplt(n.lo).any() {
+                i = n.skip;
+                continue;
+            }
+            match n.leaf {
+                Leaf::Branch => {}
+                Leaf::Grid([x, y, w, h]) => {
+                    for row in y..y + h {
+                        for col in x..x + w {
+                            let a = row * grid.width + col;
+                            let b = a + grid.width;
+                            let [a, b, c, d] =
+                                [a, a + 1, b + 1, b].map(|j| grid.points[j].truncate());
+                            test([a, b, c]);
+                            test([a, c, d])
+                        }
+                    }
+                }
+                Leaf::Faces(a, b) => {
+                    for &face in &self.objects[a..b] {
+                        test(face)
+                    }
+                }
+            }
+            i += 1;
+        }
+        (best <= 1.).then_some((best, normal))
+    }
+}
+impl Track {
+    pub fn draw(&self, g: &mut Gfx, eye: Vec3, look: Vec3, time: f32) {
+        if self.load_error.get().is_some() {
+            return;
+        }
+        if !g
+            .field
+            .as_ref()
+            .is_some_and(|t| Arc::ptr_eq(&t.grid, &self.doc.grid))
+        {
+            let result = unsafe {
+                Terrain::build(
+                    &g.gl,
+                    Path::new("."),
+                    self.doc.d.clone(),
+                    Some(self.doc.grid.clone()),
+                )
+            };
+            let t = match result {
+                Ok(t) => t,
+                Err(e) => {
+                    let _ = self.load_error.set(e);
+                    return;
+                }
+            };
+            if let Some(old) = g.field.replace(t) {
+                unsafe { old.dispose(&g.gl) }
+            }
+            for m in g.scene_models.drain().map(|(_, m)| m) {
+                if let Ok(m) = Rc::try_unwrap(m) {
+                    m.dispose(&g.gl)
+                }
+            }
+        }
+        let mut models = std::mem::take(&mut g.scene_models);
+        for item in &self.doc.d.course.props {
+            if !models.contains_key(&item.path) {
+                if let Ok(m) = props::Model::load(Some(&g.gl), &item.path) {
+                    models.insert(item.path.clone(), Rc::new(m));
+                }
+            }
+        }
+        self.doc.d.course.scene(
+            g,
+            &models,
+            Camera {
+                eye: eye.into(),
+                target: look.into(),
+            },
+            time >= 0.,
+            time,
+            false,
+        );
+        g.scene_models = models;
+    }
+}
+impl Course {
+    pub(super) fn scene(
+        &self,
+        g: &mut Gfx,
+        models: &HashMap<PathBuf, Rc<props::Model>>,
+        camera: Camera,
+        launched: bool,
+        time: f32,
+        pickups: bool,
+    ) {
+        use crate::shapes as art;
+        let eye = Vec3::from(camera.eye);
+        camera.sky(g);
+        g.light.biome = self.biome;
+        g.light.station = -eye.z;
+        for item in &self.props {
+            if eye.distance_squared(item.pos.into()) > 1350. * 1350. {
+                continue;
+            }
+            if let Some(m) = models.get(&item.path) {
+                m.draw(g, item)
+            }
+        }
+        if pickups {
+            for d in &self.pickups {
+                if eye.distance(d.pos.into()) < 450. {
+                    g.pickup(d.pos.into(), d.ammo, time)
+                }
+            }
+        }
+        if self.end() > self.start {
+            for i in [self.start, self.end()] {
+                let p = Vec3::from(self.route[i]);
+                if eye.distance(p) > 1250. {
+                    continue;
+                }
+                let f = if i == self.start {
+                    Vec3::from(self.route[i + 1]) - p
+                } else {
+                    p - Vec3::from(self.route[i - 1])
+                };
+                let right = f.cross(Vec3::Y).normalize_or(Vec3::X);
+                let basis = Mat3::from_cols(right, Vec3::Y, right.cross(Vec3::Y));
+                let height = (self.ceiling - p.y + 28.).max(30.) / 44.;
+                let base = p - Vec3::Y * 28.;
+                let scale = basis * Mat3::from_diagonal(vec3(1., height, 1.));
+                for side in [-50., 50.] {
+                    g.stamp(&art::PYLON, base + right * side, scale, 1.);
+                }
+                if i == self.start {
+                    g.stamp(
+                        if launched { &art::GO } else { &art::HOLD },
+                        base,
+                        scale,
+                        1.,
+                    );
+                }
+                g.stamp(
+                    if i == self.start {
+                        &art::START
+                    } else {
+                        &art::FINISH
+                    },
+                    base,
+                    scale,
+                    1.,
+                );
+            }
+        }
+        if let Some(y) = g.field.as_ref().and_then(|t| t.ceiling) {
+            let center = eye.with_y(y);
+            for (x, z) in [
+                (-1., -1.),
+                (1., -1.),
+                (1., 1.),
+                (1., 1.),
+                (-1., 1.),
+                (-1., -1.),
+            ] {
+                g.translucent
+                    .extend((center + vec3(x, 0., z) * 780.).to_array());
+                g.translucent
+                    .extend([0., 1., 0., 1., 1., 1., -0.34, 0., 0., 0., 0.]);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::{Input, Race};
+    fn level(points: &[Vec3]) -> Doc {
+        let mut doc = Editor::new().doc;
+        doc.d.course.route = points.iter().copied().map(|v| v.to_array()).collect();
+        doc.grid = Arc::new(Grid {
+            width: 2,
+            height: 2,
+            points: vec![
+                vec4(-200., 0., 200., 0.),
+                vec4(1500., 0., 200., 0.),
+                vec4(-200., 0., -200., 0.),
+                vec4(1500., 0., -200., 0.),
+            ],
+        });
+        doc
+    }
+    #[test]
+    fn eastbound_preview_and_race_use_same_markers() {
+        let mut doc = level(&[
+            vec3(-160., 78., 0.),
+            vec3(0., 30., 0.),
+            vec3(540., 30., 0.),
+            vec3(1040., 30., 0.),
+            vec3(1700., 240., 0.),
+        ]);
+        doc.d.course.start = 1;
+        doc.d.course.finish = Some(3);
+        let map = Track::build(&doc, &HashMap::new()).unwrap();
+        let mut preview = crate::game::Game::playtest(map.clone());
+        let mut player = Race::on(map, 2, [0; 4]);
+        player.approach(0.);
+        assert_eq!(player.pilots[0].velocity, Vec3::X * crate::sim::CRUISE);
+        for _ in 0..1200 {
+            preview.update(crate::sim::DT, [Input::default(); 4]);
+            if !player.done() {
+                player.step([Input::default(); 4]);
+            }
+        }
+        assert!(player.done());
+        assert!(preview.race.done());
+        for a in &preview.race.pilots {
+            assert!(a.p.x > 1040. && a.p.y > 30.)
+        }
+    }
+    #[test]
+    fn sweep_intersects_grid_in_both_directions() {
+        let map = Track::build(&level(&[Vec3::Y, Vec3::ONE]), &HashMap::new()).unwrap();
+        for dir in [Vec3::Y, Vec3::NEG_Y] {
+            let (t, n) = map.sweep(dir * 12., -dir * 12., 0.).unwrap();
+            assert_eq!(t, 0.5);
+            assert_eq!(n, dir);
+        }
+    }
+    #[test]
+    fn reject_degenerate_race() {
+        for route in [vec![], vec![Vec3::ZERO], vec![Vec3::ONE; 2]] {
+            assert!(Track::build(&level(&route), &HashMap::new()).is_err())
+        }
+    }
+    #[test]
+    fn passing_a_nearby_return_leg_does_not_skip_a_bend() {
+        let map = Track::build(
+            &level(&[
+                Vec3::ZERO,
+                Vec3::X * 900.,
+                vec3(900., 0., 20.),
+                Vec3::Z * 20.,
+            ]),
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(map.project(vec3(80., 0., 19.), 78.), 80.);
+    }
+}

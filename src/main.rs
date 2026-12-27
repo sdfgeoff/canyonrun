@@ -1,26 +1,24 @@
 mod asset;
 mod audio;
 mod cage;
-mod caldera;
+
 mod editor;
 mod effects;
-mod erosion;
+
 mod field;
 mod flyby;
 mod foliage;
 mod game;
-mod ground;
+
 mod hud;
-mod landmarks;
-mod landscape;
+
 mod lighting;
 mod post;
 mod render;
 mod scene;
 mod shapes;
 mod sim;
-mod terrain_cache;
-mod vector;
+
 mod wreck;
 use game::{Action, Game, Page};
 use gilrs::{Axis, Button as B, EventType, GamepadId, Gilrs};
@@ -61,14 +59,6 @@ const KEYS: [[winit::keyboard::KeyCode; 8]; 4] = [
     ],
 ];
 fn menu_key(key: winit::keyboard::KeyCode, game: &mut Game) {
-    if game.page == Page::Fly {
-        if let Some(i) = [KeyR, Backspace, KeyY, Numpad2]
-            .iter()
-            .position(|&k| k == key)
-        {
-            game.race.recover(i);
-        }
-    }
     if key == Escape {
         game.action(0, Action::Back);
         return;
@@ -127,10 +117,6 @@ impl Pads {
                     }
                 }
                 let Some(i) = slot else { continue };
-                if b == B::North && game.page == Page::Fly {
-                    game.race.recover(i);
-                    continue;
-                }
                 let a = match b {
                     B::DPadLeft | B::DPadUp => Action::Prev,
                     B::DPadRight | B::DPadDown => Action::Next,
@@ -209,62 +195,6 @@ fn capture(g: &mut Gfx, w: i32, h: i32, camera: Option<field::Camera>) {
         save(g, "terrain");
         return;
     }
-    if std::env::var_os("CANYON_BEND_TEST").is_some() {
-        use glam::*;
-        for (name, s, x, y) in [
-            ("low", 530., -10., 8.),
-            ("lip", 570., 20., 17.),
-            ("high", 460., 0., 44.),
-            ("beach", 606., -22., 5.),
-        ] {
-            let mut r = sim::Race::new(0, 1, [0; 4]);
-            r.time = 3.;
-            r.pilots.truncate(1);
-            let a = &mut r.pilots[0];
-            a.p = sim::point(0, s, x, y);
-            a.speed = sim::CRUISE;
-            a.velocity = vec3(sim::tangent(0, s), 0., -1.).normalize() * a.speed;
-            a.roll = -0.16;
-            g.begin([0, 0, w, h], scene::sky(0));
-            g.race(&r, 0);
-            g.flush();
-            save(g, name);
-        }
-        game.n = 4;
-        game.start();
-        game.race.time = 3.;
-        for (i, a) in game.race.pilots.iter_mut().enumerate() {
-            let s = 530. + i as f32 * 16.;
-            a.p = sim::point(0, s, (i as f32 - 1.5) * 10., 18. + 4. * i as f32);
-            a.speed = sim::CRUISE;
-            a.velocity = vec3(sim::tangent(0, s), 0., -1.).normalize() * a.speed;
-        }
-        for _ in 0..16 {
-            game.draw(g, w, h);
-        }
-        save(g, "four");
-        unsafe {
-            g.gl.finish();
-            let mut times = Vec::new();
-            let q = g.gl.create_query().unwrap();
-            for _ in 0..60 {
-                g.gl.begin_query(glow::TIME_ELAPSED, q);
-                game.draw(g, w, h);
-                g.gl.end_query(glow::TIME_ELAPSED);
-                times.push(g.gl.get_query_parameter_u32(q, glow::QUERY_RESULT) as f64 / 1e6);
-            }
-            g.gl.delete_query(q);
-            assert_eq!(g.gl.get_error(), glow::NO_ERROR);
-            times.sort_by(f64::total_cmp);
-            println!(
-                "{} {w}x{h} four views median {:.2} ms p95 {:.2} ms",
-                g.gl.get_parameter_string(glow::RENDERER),
-                times[30],
-                times[56]
-            );
-        }
-        return;
-    }
     // Project the independent simulation structures over the actual game models.
     for i in 0..4 {
         let cage = asset::cage(i);
@@ -309,23 +239,18 @@ fn capture(g: &mut Gfx, w: i32, h: i32, camera: Option<field::Camera>) {
             let mut race = sim::Race::new(k, 1, [0, 1, 2, 3]);
             race.time = 3.;
             race.pilots.truncate(1);
-            for (label, s, x, y, heading) in [
-                ("", 74., -17., 34., 0.11),
-                (
-                    "ruin",
-                    530.,
-                    0.,
-                    43.,
-                    (sim::center(k, 720.) - sim::center(k, 530.)) / 190.,
-                ),
-                ("bend", 570., 10., 24., sim::tangent(k, 570.)),
-                ("low", 1365., -4., 10., sim::tangent(k, 1365.)),
-                ("skim", 102., sim::width(k, 102.) - 11., 25., 0.05),
+            for (label, s, x, y) in [
+                ("", 74., -17., 34.),
+                ("ruin", 530., 0., 43.),
+                ("bend", 570., 10., 24.),
+                ("low", 1365., -4., 10.),
+                ("skim", 102., 35., 25.),
             ] {
                 let a = &mut race.pilots[0];
-                a.p = sim::point(k, s, x, y);
+                let (p, dir) = race.track.at(s);
+                a.p = p.with_y(y) + dir.cross(glam::Vec3::Y) * x;
                 a.speed = sim::CRUISE;
-                a.velocity = glam::vec3(heading, 0., -1.).normalize() * a.speed;
+                a.velocity = dir * a.speed;
                 a.roll = -0.28;
                 g.begin([0, 0, w, h], scene::sky(k));
                 g.race(&race, 0);
@@ -573,17 +498,6 @@ fn main() {
             });
         camera = Some(field.camera);
         g.field = Some(field);
-    } else if vector::bend::active(vector::bend::START as i32) {
-        g.field = Some(
-            unsafe {
-                field::Terrain::load(
-                    &g.gl,
-                    std::path::Path::new(vector::bend::FILE),
-                    Some(vector::bend::MAP.clone()),
-                )
-            }
-            .expect("Redrock terrain"),
-        );
     }
     if flight {
         return flyby::record(&mut g, sz.width as i32, sz.height as i32);
@@ -679,12 +593,22 @@ fn main() {
                         last = now;
                         if s.width > 4 && s.height > 4 {
                             ed.render(&mut g, s.width as i32, s.height as i32, dt, &held);
+                            if let Some(audio) = &audio {
+                                if let Some(play) = &ed.preview {
+                                    audio.submit(play, now)
+                                } else {
+                                    audio.idle()
+                                }
+                            }
                             surf.swap_buffers(&ctx).unwrap();
                         }
                     }
                     _ => {}
                 }
                 if ed.exit {
+                    if let Some(audio) = &audio {
+                        audio.idle()
+                    }
                     let ed = editing.take().unwrap();
                     ed.dispose(&g);
                     held.clear();

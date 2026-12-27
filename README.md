@@ -16,13 +16,13 @@ Once everyone is ready the formation dives into the canyon. At green
 each pilot takes control at their fighter’s cruise speed. Esc / Start pauses. F11 toggles
 fullscreen. Results offer a rematch or return to the main menu.
 
-| Pilot | Bank / climb / dive | Boost | Guns | Missile | Chaff | Recover |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | A D / W S | Left Shift | Space | E | Q | R |
-| 2 | Arrows | Right Shift | Right Ctrl | / | . | Backspace |
-| 3 | J L / I K | U | O | P | H | Y |
-| 4 (keypad) | 4 6 / 8 5 | 7 | 0 | 9 | 1 | 2 |
-| Controller | Left stick | RT / RB | A | X | B | Y |
+| Pilot | Bank / climb / dive | Boost | Guns | Missile | Chaff |
+| --- | --- | --- | --- | --- | --- |
+| 1 | A D / W S | Left Shift | Space | E | Q |
+| 2 | Arrows | Right Shift | Right Ctrl | / | . |
+| 3 | J L / I K | U | O | P | H |
+| 4 (keypad) | 4 6 / 8 5 | 7 | 0 | 9 | 1 |
+| Controller | Left stick | RT / RB | A | X | B |
 
 Controllers take slots in first-button order. For a mixed setup ready the
 keyboard players in the hangar before pressing a button on a new controller.
@@ -36,7 +36,7 @@ full-bank turn rate at cruise and commanded climb speed. Drag and canyon
 headroom limit the actual climb. Arrow sets the baseline at 1,000 km/h and
 Mach 2 (2,470 km/h). Volt has the highest boost and climb, Comet the fastest
 cruise and Swift the quickest turn. Tune FLIGHT in src/sim.rs.
-Courses span 10.8–14.4 km along the race axis.
+Race progress follows distance along the authored route.
 
 Tap to bank and release before reaching your desired
 heading. Level wings hold that heading, so steer back to straighten out.
@@ -49,10 +49,7 @@ action, with boost and ammunition below. Hull appears after damage and
 chaff shows its cooldown while recharging. Watch for PULL UP near the
 river and CANYON RIM near the ceiling.
 
-Climb authority tapers off near the rim. The flight envelope
-leaves 5 m for banked wings and follows falling terrain. You can clear
-the 32 m pillars by climbing or bank around them. The river is a crash hazard.
-Recover places you slightly back above the course with a speed penalty.
+Climb authority tapers off near the level ceiling. The river is a crash hazard.
 
 The lower left gauge turns amber while burning. Each cartridge at lower
 right holds ten rounds. Amber means partly used. Each finned symbol is one
@@ -73,8 +70,7 @@ can still knock one another off course.
 On destruction, you lose control and spin down until you hit the river
 or terrain. Progress freezes at the point of destruction. One second
 after impact you return above the course there, at cruise speed with full
-hull and remaining ammunition and boost. Manual recovery is disabled
-throughout the spin and countdown.
+hull and remaining ammunition and boost.
 
 Fly through the green cross for
 repairs or the amber cartridges to refill both weapons. First across the
@@ -88,11 +84,9 @@ all racers (including solo AI) to cross and all human pilots to climb out.
 
 1. The 120 Hz simulation in src/sim.rs integrates velocity under banked lift,
    thrust, quadratic drag, gravity and active vertical trim. It is an arcade
-   model. The corridor uses a longitudinal finish coordinate and analytic
-   walls with the nodes of each jet’s collision cage. Bank and boulder heights come
-   from the same triangles used for drawing. The main walls and pillars
-   retain simplified collision shapes. Surface relief, foliage, ice floes
-   and signs have no separate collision. Terrain and vegetation are procedural.
+   model. The simulation sweeps cage nodes against the full base grid and
+   solid placed triangles using a bounding volume hierarchy. Fine shader
+   relief and cutout foliage do not participate in collision.
 2. One winit window and glutin context serve all cameras. src/render.rs bins
    up to 32 nearby lights per view into an 8 x 5 x 12 logarithmic grid for
    the glow forward shader with GGX highlights. Cameras share static
@@ -310,37 +304,10 @@ CANYON_COURSE=0 target/release/canyonrun --flyby | \
   -i - -vf vflip -c:v libx264 -pix_fmt yuv420p -crf 17 redrock.mp4
 ```
 
-The terrain cache groups eight 12 m stations into each 96 m strip.
-Absolute station indices keep the geometry aligned for
-separated players. Distant strips omit foliage and small rocks and
-preserve the silhouette of large bridges. Redrock and Canopy use the
-sandstone texture as a height proxy for 12-step parallax occlusion up
-close. This fades out between 36 and 119 m. The final camera pass uses
-current-frame colour and depth for contact shading and edge
-smoothing. Each viewport has its own sampling bounds. The HUD is drawn
-after the camera pass.
-
-### Redrock terrain
-
-1. Edit the continuous grid in `art/redrock.blend`. Its UVs index one
-   181 × 9217 image from ridge to ridge, including the riverbed and bank
-   boulders. Keep the grid topology and UVs. Paint the Sandstone vertex
-   group for broad colour variation over world-space stone detail.
-2. Blender Y runs along the course. Sections are 1.5 m apart, starting
-   at −1536 m to include the approach. Keep longitudinal offsets below
-   0.75 m on cliffs and zero across the banks. Keep the two waterline
-   rows at height zero. Raise the wall rows in order up to the crest.
-   They can fold sideways to make an overhang. Keep the banks ordered
-   across the river. Arch empties select 12 m stations for separate spans.
-3. Run `blender -b art/redrock.blend --python-exit-code 1 -P art/export_vector.py`.
-   Commit the master and `assets/redrock.png`. RGB16 stores signed XYZ
-   offsets in game coordinates. Alpha stores the paint weight. Run
-   `cargo test --locked` before reviewing the flight path.
-4. The CPU decodes once and builds cached strips at 1.5, 3 or 12 m
-   spacing. Distant strips also skip interior samples across the valley,
-   keeping the full seam at each 96 m boundary. Contact queries use the finest grid independent of view.
-   The race line, ceiling, pillars, bridge geometry and plants remain
-   separate. The other courses still use the procedural terrain path.
+Each course in `art/terrain/` pairs a JSON level with a displacement EXR.
+The four original courses were converted once. Edit their terrain directly
+and move water, arches, towers and plants as placed GLBs. Edit the shared
+models in their individual Blender masters under `art/`.
 
 ### Map editor
 
@@ -354,20 +321,17 @@ The game and editor share `assets/textures/` (PNG and JPEG) and
 Choosing an external file links it in place. The Blender export script
 writes GLBs into the shared model folder.
 
-The picker offers **New level**, **Open level** and **Import race copy**.
+The picker offers **New level**, **Open level** and **Open a copy**.
 While editing, use **Level** for these commands and saving. **Close level**
 returns to the picker. **Exit editor** returns to the main menu. Closing or
 replacing a modified level offers Save, Discard and Cancel. **Edit** holds
 Undo and Redo. Escape dismisses a menu or panel and toggles the tools
 when editing. Hiding tools leaves the active tool available in the viewport.
 
-1. **Open level** reads a JSON map, including Highland and the Redrock bend in
-   `art/terrain`. **New level** creates a flat grid with the current palette or scree by default.
-   **Import race copy** makes an editable copy of the original Redrock grid or
-   samples the other three courses' banks and cliffs. It copies the pickup
-   positions and creates an approximate centreline, approach, departure
-   and one ceiling. Water, vegetation, bridges and other generated scenery
-   stay in the race renderer.
+1. **Open level** reads any level JSON. **Open a copy** opens it for editing
+   under a new name. **New level** takes X metres, Y metres and pixels per
+   metre. Each dimension rounds to a whole number of intervals plus one
+   endpoint. A 512 × 1024 m map at 0.5 pixels/m has 257 × 513 samples.
 2. **Save as** writes a JSON document and a matching `.terrain.exr` with
    half-float XYZ offsets and material coordinates. Save also records the
    current camera. Keep external textures and GLBs with the map when moving
@@ -400,11 +364,11 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    after the finish define the departure. Finish follows the last node
    until you pin it. Older maps with separate paths convert on load.
    Saved start and finish indices count from zero. The UI counts from one.
-7. **Preview → Fly route** previews the full path at the selected speed. The ceiling
-   limits world Y from the start through the finish inclusive. The
-   preview follows straight segments and does not run combat or collision.
-   Saved maps are editor documents. The race selector still runs the four
-   built-in courses.
+7. **Preview → Fly route** runs four AI pilots on the current level, including
+   unsaved edits. It uses race physics, combat, audio, HUD and cameras.
+   Click the speed button to change playback speed or **Stop preview** to
+   resume editing. Save a level with a valid route in `art/terrain/` to
+   make it available in course selection.
 
 ### Vector terrain and free camera
 
@@ -446,41 +410,14 @@ normally covered by water.
 5. Geometry uses 32 × 32 cell tiles. Each camera chooses steps 1, 2, 4
    or 8 in both axes from distance to the displaced tile bounds. Adjacent
    tiles differ by at most one level. The coarser tile splits boundary
-   triangles only where the finer neighbour needs an extra sample. The
-   experimental Redrock adapter keeps its joins to the legacy mesh at
-   full detail. The colour, shadow and reflection passes
-   reuse the selected triangles. The viewer does not generate race gates,
-   a flight ceiling or collision rules from a new map.
-
-### Experimental Redrock bend
-
-Use `CANYON_BEND=1 cargo run --release --locked` to fly the prototype.
-The default still uses the original Redrock terrain. This race adapter
-uses the same EXR renderer as the viewer, with water, contact queries and
-two joins added by the race. The 512 m test section runs from 384 to
-896 m with a 4 m transition to the old strip at 900 m.
-
-1. Edit `art/bend.exr` as RGBA16F. The race adapter fixes its dimensions,
-   spacing and origin to match the course. Use `art/terrain/redrock.json`
-   for its material palette. Flight collisions use the full base surface.
-   Additional material relief is visual.
-2. Run `python art/bend.py --heat` with NumPy, OpenEXR and Pillow to check
-   this bend and save stretch.png. Only use `--seed` to deliberately
-   replace this EXR from the old PNG. Keep water, toe and crest at 12,
-   44 and 116 samples from centre on each side. Keep banks ordered
-   horizontally, cliffs ordered vertically and longitudinal offsets
-   under 0.75 m. These constraints belong to Redrock's contact queries.
-3. For matched cameras run `CANYON_BEND_TEST=1 target/release/canyonrun --capture --1080p`
-   with and without `CANYON_BEND=1`. This saves four single views and one
-   split view under captures/ and measures 60 warm four-view frames with
-   GL_TIME_ELAPSED. Time excludes swaps and first-time terrain generation.
+   triangles only where the finer neighbour needs an extra sample. The editor and race
+   use the same terrain renderer.
 
 ## Firing and audio
 
 Shots use integer ticks on a 48 kHz clock, with 400 ticks per physics step
 and 960 between rounds. Sweep the travelled segment against moving ships
-and sample the canyon at intervals of at most 1.5 m, refining
-the first terrain crossing. Tracers cover the distance since the last draw
+and against terrain and solid scenery. Tracers cover the distance since the last draw
 through the last impact, with opacity reduced for longer stretches.
 
 CPAL plays the Sound-generated cannon.wav, burst.wav and wreck.wav in art/audio/ (48 kHz stereo PCM16).

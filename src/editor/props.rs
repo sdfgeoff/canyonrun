@@ -4,12 +4,13 @@ type Vertex = (Vec3, Vec3, Vec3, Vec2);
 struct Part {
     vertices: Vec<Vertex>,
     texture: Option<glow::Texture>,
+    surface: Option<f32>,
     metal: f32,
     rough: f32,
 }
 pub struct Model(Vec<Part>);
 impl Model {
-    pub fn load(g: &glow::Context, path: &Path) -> Result<Self, String> {
+    pub fn load(g: Option<&glow::Context>, path: &Path) -> Result<Self, String> {
         let (doc, buffers, images) =
             gltf::import(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let scene = doc
@@ -76,6 +77,7 @@ impl Model {
                     }
                 }
                 let texture = tex.and_then(|t| {
+                    let g = g?;
                     let im = &images[t.texture().source().index()];
                     let channels = match im.format {
                         gltf::image::Format::R8G8B8 => 3,
@@ -108,6 +110,13 @@ impl Model {
                 parts.push(Part {
                     vertices,
                     texture,
+                    surface: prim
+                        .material()
+                        .extras()
+                        .as_ref()
+                        .and_then(|r| serde_json::from_str::<serde_json::Value>(r.get()).ok())
+                        .and_then(|v| v["surface"].as_f64())
+                        .map(|s| s as f32),
                     metal: mat.metallic_factor(),
                     rough: mat.roughness_factor(),
                 })
@@ -118,6 +127,20 @@ impl Model {
         }
         Ok(Self(parts))
     }
+    pub(super) fn collision(&self, item: &Prop, faces: &mut Vec<[Vec3; 3]>) {
+        let [x, y, z] = item.rotation.map(f32::to_radians);
+        let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
+        for part in &self.0 {
+            if part.surface == Some(-0.42) {
+                continue;
+            }
+            for tri in part.vertices.chunks_exact(3) {
+                faces.push(std::array::from_fn(|i| {
+                    Vec3::from(item.pos) + q * tri[i].0 * item.scale
+                }))
+            }
+        }
+    }
     pub fn dispose(self, g: &glow::Context) {
         for p in self.0 {
             if let Some(t) = p.texture {
@@ -125,7 +148,7 @@ impl Model {
             }
         }
     }
-    pub fn draw(&self, g: &mut Gfx, item: &Prop) {
+    pub(super) fn draw(&self, g: &mut Gfx, item: &Prop) {
         let [x, y, z] = item.rotation.map(f32::to_radians);
         let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
         for p in &self.0 {
@@ -135,7 +158,9 @@ impl Model {
                     .extend((Vec3::from(item.pos) + q * v * item.scale).to_array());
                 g.mesh.extend((q * n).to_array());
                 g.mesh.extend(c.to_array());
-                g.mesh.extend([2.375, -p.metal, uv.x, uv.y, p.rough]);
+                let m = p.surface.unwrap_or(2.375);
+                g.mesh
+                    .extend([m, if m < -1. { 2.4 } else { -p.metal }, uv.x, uv.y, p.rough]);
             }
             if let Some(t) = p.texture {
                 g.prop_draws.push((start, p.vertices.len() as i32, t))

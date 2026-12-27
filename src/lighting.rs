@@ -247,7 +247,7 @@ pub struct Batch<'a> {
     pub terrain: Option<&'a crate::field::Terrain>,
     pub frames: &'a [crate::render::Airframe; 4],
     pub vao: VertexArray,
-    pub cache: &'a crate::terrain_cache::Cache,
+
     pub alpha: std::ops::Range<i32>,
     pub compact: bool,
     pub time: f32,
@@ -291,7 +291,7 @@ impl Batch<'_> {
         if let Some(t) = self.terrain {
             t.draw(g, program, !auxiliary);
         }
-        self.cache.draw(g, shadow);
+
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;
         let mut first = 0;

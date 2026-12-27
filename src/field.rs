@@ -52,7 +52,6 @@ pub struct Grid {
     pub width: usize,
     pub height: usize,
     pub points: Vec<Vec4>,
-    pub pin: Vec<f32>,
 }
 impl Grid {
     pub fn read(path: &Path, origin: Vec3, spacing: f32) -> Result<Self, String> {
@@ -65,7 +64,6 @@ impl Grid {
                 width: size.width(),
                 height: size.height(),
                 points: vec![Vec4::ZERO; size.area()],
-                pin: Vec::new(),
             },
             move |grid, pos, (x, y, z, a): (f32, f32, f32, f32)| {
                 let p =
@@ -104,11 +102,7 @@ impl Grid {
             p.y,
             p.z,
             -0.28,
-            -self
-                .pin
-                .get(y * self.width + x)
-                .copied()
-                .unwrap_or_default(),
+            0.,
             x as f32,
             y as f32,
             self.points[y * self.width + x].w,
@@ -516,10 +510,7 @@ impl Terrain {
             .iter()
             .map(|t| {
                 let distance = t.distance(eye) / self.spacing;
-                // The legacy adapter joins both ends to an external mesh.
-                let pinned_end =
-                    !self.grid.pin.is_empty() && (t.y == 0 || t.y + t.h + 1 == self.grid.height);
-                if pinned_end || distance < 48. {
+                if distance < 48. {
                     1
                 } else if distance < 96. {
                     2
@@ -682,8 +673,11 @@ impl Camera {
         g.flush();
     }
     pub fn begin(self, g: &mut crate::render::Gfx, w: i32, h: i32) {
-        let eye = Vec3::from(self.eye);
         g.begin([0, 0, w, h], crate::scene::sky(0));
+        self.sky(g);
+    }
+    pub fn sky(self, g: &mut crate::render::Gfx) {
+        let eye = Vec3::from(self.eye);
         g.show_field = true;
         for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
             let (x, y) = axis.any_orthonormal_pair();
@@ -900,7 +894,6 @@ mod tests {
             width: 2,
             height: 2,
             points: vec![Vec4::ZERO; 4],
-            pin: vec![],
         };
         grid.points[3] = vec4(1200., 80., -400., 0.);
         let tile = &Patch::bounds(&grid, 1.)[0];

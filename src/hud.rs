@@ -73,7 +73,7 @@ impl Gfx {
         let a = &r.pilots[i];
         let Vec2 { x: w, y: h } = self.size;
         let mid = w * 0.5;
-        let limit = rim(r.k, -a.p.z);
+        let limit = r.track.ceiling;
         let alt = a.p.y;
         if r.time < 0. {
             self.label(
@@ -155,9 +155,7 @@ impl Gfx {
             } else {
                 "MISSILE   /   CHAFF"
             }
-        } else if a.slow > 0. {
-            "HIT   /   RECOVERING"
-        } else if a.velocity.z > 0. {
+        } else if a.velocity.dot(r.track.at(a.distance).1) < 0. {
             "WRONG WAY"
         } else if limit - alt < 10. {
             "CANYON RIM"

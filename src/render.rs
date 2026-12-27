@@ -9,7 +9,8 @@ pub struct Gfx {
     pub(crate) frames: [Airframe; 4],
     pub field: Option<crate::field::Terrain>,
     pub show_field: bool,
-    pub cache: crate::terrain_cache::Cache,
+    pub scene_models:
+        std::collections::HashMap<std::path::PathBuf, std::rc::Rc<crate::editor::props::Model>>,
     pub effects: crate::effects::Effects,
     pub gl: Context,
     world: glow::Program,
@@ -147,7 +148,7 @@ impl Gfx {
             frames,
             field: None,
             show_field: false,
-            cache: Default::default(),
+            scene_models: Default::default(),
             post: crate::post::Post::new(&gl),
             effects,
             light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
@@ -180,7 +181,7 @@ impl Gfx {
     pub fn begin(&mut self, rect: Rect, sky: Vec3) {
         self.rect = rect;
         self.light.biome = 0;
-        self.cache.clear_view();
+
         self.show_field = false;
         for frame in &mut self.frames {
             frame.instances.clear();
@@ -285,7 +286,7 @@ impl Gfx {
                 terrain,
                 frames: &self.frames,
                 vao: self.vao,
-                cache: &self.cache,
+
                 alpha: solids..total,
                 compact: w * h < 520_000,
                 time,
@@ -312,14 +313,74 @@ impl Gfx {
         self.lamps.clear();
         p * v
     }
+    pub fn upload_mask(&self, image: &image::GrayImage) -> Result<glow::Texture, String> {
+        unsafe {
+            let g = &self.gl;
+            let limit = g.get_parameter_i32(glow::MAX_TEXTURE_SIZE) as u32;
+            if image.width().max(image.height()) > limit {
+                return Err(format!("Mask exceeds GPU limit of {limit} pixels"));
+            }
+            let tex = g.create_texture()?;
+            g.active_texture(glow::TEXTURE0);
+            g.bind_texture(glow::TEXTURE_2D, Some(tex));
+            let alignment = g.get_parameter_i32(glow::UNPACK_ALIGNMENT);
+            g.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            g.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::R8 as i32,
+                image.width() as i32,
+                image.height() as i32,
+                0,
+                glow::RED,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(image.as_raw())),
+            );
+            g.pixel_store_i32(glow::UNPACK_ALIGNMENT, alignment);
+            for (param, value) in [
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            ] {
+                g.tex_parameter_i32(glow::TEXTURE_2D, param, value as i32);
+            }
+            g.generate_mipmap(glow::TEXTURE_2D);
+            Ok(tex)
+        }
+    }
+    pub fn mask_tile(&mut self, tex: glow::Texture, at: Vec2, size: f32) {
+        self.flush();
+        for uv in [
+            Vec2::ZERO,
+            Vec2::X,
+            Vec2::ONE,
+            Vec2::ONE,
+            Vec2::Y,
+            Vec2::ZERO,
+        ] {
+            self.hud.extend((at + uv * size).to_array());
+            self.hud.extend(uv.to_array());
+            self.hud.extend([1.; 4]);
+        }
+        self.flush_texture(tex, true)
+    }
     pub fn flush(&mut self) {
+        self.flush_texture(self.font, false)
+    }
+    fn flush_texture(&mut self, tex: glow::Texture, mask: bool) {
         unsafe {
             let g = &self.gl;
             g.disable(glow::DEPTH_TEST);
             g.enable(glow::BLEND);
             g.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
             g.use_program(Some(self.ui));
-            g.bind_texture(glow::TEXTURE_2D, Some(self.font));
+            g.active_texture(glow::TEXTURE0);
+            g.bind_texture(glow::TEXTURE_2D, Some(tex));
+            g.uniform_1_i32(
+                g.get_uniform_location(self.ui, "maskTile").as_ref(),
+                mask as i32,
+            );
             g.uniform_2_f32(
                 g.get_uniform_location(self.ui, "size").as_ref(),
                 self.size.x,
@@ -439,16 +500,6 @@ impl Gfx {
             self.mesh.extend(pts[i].to_array());
             self.mesh.extend(n.to_array());
             self.mesh.extend([c.x, c.y, c.z, m, e, 0., 0., 0.]);
-        }
-    }
-    pub fn line(&mut self, a: Vec3, b: Vec3, r: f32, c: Vec3, e: f32) {
-        let dx = (a - b).normalize_or_zero();
-        if dx == Vec3::ZERO {
-            return;
-        }
-        let side = dx.any_orthonormal_vector() * r;
-        for d in [side, dx.cross(side)] {
-            self.face([a + d, b + d, b - d, a - d], c, 0., e);
         }
     }
 }

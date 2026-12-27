@@ -25,7 +25,8 @@ pub fn setup(k: usize, n: usize) -> Game {
     game.race.time = 1.;
     for (i, a) in game.race.pilots.iter_mut().enumerate() {
         a.trail.clear();
-        a.p = point(k, 64. * i as f32, [26., -10., 5., -16.][i], 33.);
+        a.distance = 64. * i as f32;
+        a.p = game.race.track.at(a.distance).0.with_y(33.) + Vec3::X * [26., -10., 5., -16.][i];
         a.velocity = Vec3::NEG_Z * FLIGHT[a.ship].cruise;
         a.speed = FLIGHT[a.ship].cruise;
     }
@@ -35,7 +36,8 @@ pub fn advance(game: &mut Game) {
     let mut inputs = [Input::default(); 4];
     for (i, (a, b)) in game.race.pilots.iter().zip(&mut inputs).enumerate() {
         let phase = game.race.time * 1.38 + i as f32 * 2.4;
-        let angle = (center(game.k, -a.p.z + 147.) + phase.cos() * 13. - a.p.x).atan2(147.);
+        let angle =
+            (game.race.track.at(a.distance + 147.).0.x + phase.cos() * 13. - a.p.x).atan2(147.);
         b.x = (angle - a.velocity.x.atan2(-a.velocity.z)) * 6.8 + a.roll * 0.32;
         b.y = (39. + 3. * phase.sin() - a.p.y) * 0.08;
     }
@@ -46,13 +48,15 @@ pub fn finish_pass(k: usize) -> Game {
     game.k = k;
     game.start();
     game.race.time = 40.5;
-    let s = LENGTH[k] - 155.;
+    let s = game.race.track.length - 155.;
     for (i, a) in game.race.pilots.iter_mut().enumerate() {
         let t = s - 55. * i as f32;
         a.trail.clear();
-        a.p = point(k, t, i as f32 * 7., 30.);
+        a.distance = t;
+        let (p, dir) = game.race.track.at(t);
+        a.p = p.with_y(30.) + dir.cross(Vec3::Y) * i as f32 * 7.;
         a.speed = FLIGHT[a.ship].cruise;
-        a.velocity = (point(k, LENGTH[k], 0., 30.) - a.p).normalize() * a.speed;
+        a.velocity = dir * a.speed;
         a.roll = 0.;
     }
     game

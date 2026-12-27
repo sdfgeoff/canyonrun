@@ -52,7 +52,7 @@ class Asset:
         # The masters use material display colours, including non-node HUD art.
         pbr = dict(baseColorFactor=list(m.diffuse_color[:3]) + [1.],
                    metallicFactor=m.metallic, roughnessFactor=m.roughness)
-        extra = {k: m[k] for k in ('glow', 'radiance', 'flare', 'glow_radius') if k in m}
+        extra = {k: m[k] for k in ('glow', 'radiance', 'flare', 'glow_radius', 'surface') if k in m}
         record = dict(name=m.name, pbrMetallicRoughness=pbr, doubleSided=True)
         if m.get('arrow_pbr'):
             pbr.update(baseColorTexture=self.textures['base'],
@@ -87,6 +87,8 @@ class Asset:
                      NORMAL=attr(12, 'VEC3'))
         if width >= 8:
             attrs['TEXCOORD_0'] = attr(24, 'VEC2')
+        if width == 11:
+            attrs['COLOR_0'] = attr(32, 'VEC3')
         if width == 12:
             attrs['TANGENT'] = attr(32, 'VEC4')
         short = len(vertices) <= 65535
@@ -133,7 +135,10 @@ class Asset:
                     if offset is not None:
                         p -= offset
                     vertex = xyz(p) + xyz((norm @ mesh.corner_normals[loop].vector).normalized())
-                    if textured:
+                    if 'surface' in mesh.materials[tri.material_index]:
+                        u, v = mesh.uv_layers.active.data[loop].uv
+                        vertex += (u, 1-v) + tuple(mesh.color_attributes['Albedo'].data[i].color[:3])
+                    elif textured:
                         u, v = mesh.uv_layers.active.data[loop].uv
                         vertex += (u, 1-v)
                         if fighter:

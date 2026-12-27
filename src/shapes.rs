@@ -21,7 +21,6 @@ shapes!(
     BRACKET = "bracket",
     OPEN = "bracket_open",
     SELECT = "selection_ring",
-    ARROW_BOARD = "chevron",
     START = "start",
     GO = "go",
     HOLD = "hold",

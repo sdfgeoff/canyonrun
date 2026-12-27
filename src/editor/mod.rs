@@ -1,7 +1,10 @@
 mod files;
-mod import;
+
+pub mod runtime;
+use std::rc::Rc;
 mod preview;
-mod props;
+use glow::HasContext;
+pub(crate) mod props;
 mod sculpt;
 use crate::{
     field::{Camera, Description, Grid, Material, Terrain},
@@ -31,6 +34,7 @@ struct DropSite {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "StoredCourse")]
 pub struct Course {
+    pub biome: usize,
     ceiling: f32,
     route: Vec<Point>,
     start: usize,
@@ -41,6 +45,7 @@ pub struct Course {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct StoredCourse {
+    biome: usize,
     ceiling: Option<f32>,
     approach: Vec<Point>,
     route: Vec<Point>,
@@ -60,6 +65,7 @@ impl From<StoredCourse> for Course {
             .or_else(|| (!s.departure.is_empty()).then(|| route.len().saturating_sub(1)));
         route.extend(s.departure);
         let mut c = Self {
+            biome: s.biome.min(3),
             ceiling: s.ceiling.unwrap_or(160.),
             route,
             start,
@@ -116,20 +122,6 @@ impl Course {
             .collect()
     }
 }
-fn sample(path: &[Vec3], mut dist: f32) -> Option<(Vec3, Vec3)> {
-    for pair in path.windows(2) {
-        let seg = pair[1] - pair[0];
-        let length = seg.length();
-        if length < 0.001 {
-            continue;
-        }
-        if dist <= length {
-            return Some((pair[0] + seg * (dist / length), seg / length));
-        }
-        dist -= length
-    }
-    None
-}
 #[derive(Clone)]
 struct Doc {
     d: Description,
@@ -148,14 +140,14 @@ enum Panel {
     Tools,
     Hidden,
     New,
-    Import,
+
     Settings,
 }
 enum Request {
     Close,
     Menu,
     Open(PathBuf),
-    Track(usize),
+    Copy(PathBuf),
     New,
 }
 pub struct Editor {
@@ -165,7 +157,7 @@ pub struct Editor {
     wire: bool,
     show_ceiling: bool,
     popup: Option<ui::Popup>,
-    mask: Option<(PathBuf, image::GrayImage)>,
+    mask: Option<(PathBuf, image::GrayImage, glow::Texture)>,
     stroke: Option<sculpt::Stroke>,
     axis: usize,
     turn: f32,
@@ -178,7 +170,7 @@ pub struct Editor {
     path: Option<PathBuf>,
     cam: Camera,
     terrain: Option<Terrain>,
-    models: HashMap<PathBuf, props::Model>,
+    models: HashMap<PathBuf, Rc<props::Model>>,
     asset: Option<PathBuf>,
     tool: usize,
     brush: usize,
@@ -195,10 +187,10 @@ pub struct Editor {
     pending: Option<Request>,
     pub exit: bool,
     status: String,
-    preview: Option<f32>,
+    pub(crate) preview: Option<Box<crate::game::Game>>,
     speed: f32,
-    dimensions: [usize; 2],
-    spacing: f32,
+    metres: [f32; 2],
+    density: f32,
 }
 fn preset(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -211,7 +203,24 @@ fn label(p: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
+fn grid_size(metres: [f32; 2], density: f32) -> Result<[usize; 2], String> {
+    // Samples lie on the corners, so N intervals need N + 1 pixels.
+    let cells = metres.map(|m| (m as f64 * density as f64).round() as usize);
+    if cells.contains(&0) {
+        return Err("Increase size or density to fit one cell per axis".into());
+    }
+    if cells.iter().any(|&n| n >= 16384) {
+        return Err("Maximum 16384 samples per side".into());
+    }
+    Ok(cells.map(|n| n + 1))
+}
 impl Editor {
+    fn clear_mask(&mut self, g: &Gfx) {
+        if let Some((_, _, texture)) = self.mask.take() {
+            unsafe { g.gl.delete_texture(texture) }
+        }
+    }
+
     pub fn new() -> Self {
         let doc = Doc {
             d: Description {
@@ -236,7 +245,6 @@ impl Editor {
                 width: 0,
                 height: 0,
                 points: vec![],
-                pin: vec![],
             }),
         };
         Self {
@@ -280,15 +288,17 @@ impl Editor {
             exit: false,
             status: "Ready".into(),
             preview: None,
-            speed: 75.,
-            dimensions: [257, 513],
-            spacing: 2.,
+            speed: 1.,
+            metres: [512., 1024.],
+            density: 0.5,
         }
     }
     fn import(&mut self, g: &Gfx, path: &Path) -> Result<(), String> {
         if !self.models.contains_key(path) {
-            self.models
-                .insert(path.to_owned(), props::Model::load(&g.gl, path)?);
+            self.models.insert(
+                path.to_owned(),
+                Rc::new(props::Model::load(Some(&g.gl), path)?),
+            );
         }
         Ok(())
     }
@@ -299,11 +309,15 @@ impl Editor {
         Ok(())
     }
     pub fn dispose(mut self, g: &Gfx) {
+        self.clear_mask(g);
         if let Some(t) = self.terrain.take() {
             unsafe { t.dispose(&g.gl) }
         }
+        self.preview = None;
         for model in self.models.into_values() {
-            model.dispose(&g.gl)
+            if let Ok(m) = Rc::try_unwrap(model) {
+                m.dispose(&g.gl)
+            }
         }
     }
     fn replace(&mut self, g: &Gfx, doc: Doc) -> Result<(), String> {
@@ -369,20 +383,20 @@ impl Editor {
                 self.replace(g, files::load(&p)?)?;
                 self.path = Some(p)
             }
-            Request::Track(k) => {
-                self.replace(g, import::track(k)?)?;
+            Request::Copy(p) => {
+                self.replace(g, files::load(&p)?)?;
                 self.path = None;
                 self.dirty = true;
             }
             Request::New => {
-                let [width, height] = self.dimensions;
+                let [width, height] = grid_size(self.metres, self.density)?;
                 if width * height > 4_000_000 {
                     return Err("Choose at most four million samples".into());
                 }
                 let mut d = self.doc.d.clone();
                 d.course = Course::default();
                 d.background = None;
-                d.spacing = self.spacing;
+                d.spacing = self.density.recip();
                 d.camera = None;
                 d.origin = [-(width as f32 - 1.) * d.spacing * 0.5, 0., 0.];
                 let points = (0..width * height)
@@ -400,7 +414,6 @@ impl Editor {
                             width,
                             height,
                             points,
-                            pin: vec![],
                         }),
                     },
                 )?;
@@ -515,38 +528,18 @@ impl Editor {
         if self.terrain.is_none() {
             let sky = crate::scene::sky(0);
             g.begin([0, 0, w, h], sky);
-            g.canyon(0, 65.);
-            g.world(
-                crate::sim::point(0, 65., 0., 24.),
-                crate::sim::point(0, 120., 0., 22.),
-                sky,
-                1.,
-                1.,
-            );
+            if let Some(t) = &g.field {
+                let cam = t.camera;
+                cam.draw(g, w, h)
+            }
             let scale = (w as f32 / 1120.).min(h as f32 / 680.);
             g.size = vec2(w as f32, h as f32) / scale;
             self.interface(g, Mat4::IDENTITY, dt, scale, false);
             g.flush();
             return;
         }
-        let mut view = self.cam;
-        let mut jet = None;
-        if let Some(d) = self.preview {
-            let path = self.doc.d.course.flight();
-            if let Some((p, dir)) = sample(&path, d) {
-                let f = sample(&path, d + 12.).map_or(dir, |(q, _)| (q - p).normalize_or(dir));
-                view = Camera {
-                    eye: (p - f * 23. + Vec3::Y * 7.).into(),
-                    target: (p + f * 12.).into(),
-                };
-                jet = Some((p, f));
-                self.preview = Some(d + self.speed * dt);
-            } else {
-                self.preview = None
-            }
-        } else if self.pending.is_none() && !keys.is_empty() {
-            self.cam.fly(keys, dt);
-            view = self.cam
+        if self.preview.is_none() && self.pending.is_none() && !keys.is_empty() {
+            self.cam.fly(keys, dt)
         }
         self.turn += dt * 0.48;
         let t = self.terrain.as_mut().unwrap();
@@ -554,39 +547,28 @@ impl Editor {
         t.ceiling =
             (self.show_ceiling && self.preview.is_none()).then_some(self.doc.d.course.ceiling);
         std::mem::swap(&mut g.field, &mut self.terrain);
-        view.begin(g, w, h);
-        if let Some((p, f)) = jet {
-            g.model(0, p, Quat::from_rotation_arc(Vec3::NEG_Z, f), 1.);
-        }
-        for site in &self.doc.d.course.pickups {
-            g.model(4 + site.ammo as usize, site.pos.into(), Quat::IDENTITY, 3.4)
-        }
-        for item in &self.doc.d.course.props {
-            self.models[&item.path].draw(g, item)
-        }
-        if let Some(y) = g.field.as_ref().and_then(|t| t.ceiling) {
-            let center = Vec3::from(view.eye).with_y(y);
-            for (x, z) in [
-                (-1., -1.),
-                (1., -1.),
-                (1., 1.),
-                (1., 1.),
-                (-1., 1.),
-                (-1., -1.),
-            ] {
-                let p = center + vec3(x, 0., z) * 780.;
-                g.translucent.extend(p.to_array());
-                g.translucent
-                    .extend([0., 1., 0., 1., 1., 1., -0.34, 0., 0., 0., 0.]);
+        let vp = if let Some(game) = &mut self.preview {
+            std::mem::swap(&mut g.scene_models, &mut self.models);
+            game.update(dt * self.speed, [crate::sim::Input::default(); 4]);
+            game.draw(g, w, h);
+            std::mem::swap(&mut g.scene_models, &mut self.models);
+            if game.page == crate::game::Page::Results {
+                self.preview = None;
+                self.status = "Race finished".into()
             }
-        }
-        let vp = g.world(
-            view.eye.into(),
-            view.target.into(),
-            crate::scene::sky(0),
-            1.,
-            1.,
-        );
+            Mat4::IDENTITY
+        } else {
+            let c = &self.doc.d.course;
+            g.begin([0, 0, w, h], crate::scene::sky(c.biome));
+            c.scene(g, &self.models, self.cam, true, self.turn / 0.48, true);
+            g.world(
+                self.cam.eye.into(),
+                self.cam.target.into(),
+                crate::scene::sky(c.biome),
+                self.turn / 0.48,
+                crate::scene::FOV,
+            )
+        };
         std::mem::swap(&mut g.field, &mut self.terrain);
         let scale = (w as f32 / 1120.).min(h as f32 / 680.);
         g.size = vec2(w as f32, h as f32) / scale;
@@ -621,6 +603,13 @@ impl Course {
 mod tests {
     use super::*;
     #[test]
+    fn metres_to_grid() {
+        assert_eq!(grid_size([512., 1024.], 0.5).unwrap(), [257, 513]);
+        assert_eq!(grid_size([10., 8.], 2.).unwrap(), [21, 17]);
+        assert!(grid_size([1., 1.], 0.1).is_err());
+        assert!(grid_size([16384., 1.], 1.).is_err());
+    }
+    #[test]
     fn route_limits_and_transitions() {
         let course = Course {
             ceiling: 45.,
@@ -639,10 +628,6 @@ mod tests {
         assert_eq!(path[0].y, 100.);
         assert_eq!(path[1].y, 45.);
         assert_eq!(path[4].y, 99.);
-        let (p, d) = sample(&path, 57.5).unwrap();
-        assert_eq!(p, vec3(1.5, 45., -2.));
-        assert!(d.is_normalized());
-        assert!(sample(&path, 120.).is_none());
     }
     #[test]
     fn legacy_route_becomes_marked_path() {
