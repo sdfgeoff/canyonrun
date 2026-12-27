@@ -45,7 +45,7 @@ const GALLERY: &str = "Material gallery";
 const COLS: usize = 4;
 const PAGE: usize = COLS * 2;
 const CELL: f32 = 128.;
-const SWATCH: f32 = 88.;
+const SWATCH: f32 = 112.;
 pub(super) const ACTIVE_TOP: f32 = 216.;
 
 impl Popup {
@@ -75,7 +75,7 @@ impl Popup {
     pub(super) fn spheres(&self) -> impl Iterator<Item = (usize, Vec2, f32)> + '_ {
         self.cards()
             .filter(|_| self.id == GALLERY)
-            .map(|(i, p)| (i, p + vec2(18., 2.), SWATCH))
+            .map(|(i, p)| (i, p + vec2(6., 2.), SWATCH))
     }
     fn footer(&self) -> f32 {
         self.y + 120. * self.items.len().min(PAGE).div_ceil(COLS) as f32
@@ -104,8 +104,7 @@ impl Popup {
                 TILE
             };
             u.g.panel(p.x, p.y, CELL - 4., 116., c);
-            u.g.panel(p.x + 2., p.y + 2., CELL - 8., 88., TILE);
-            u.button(p.x, p.y + 88., CELL - 4., &self.items[i], selected);
+            u.g.panel(p.x + 2., p.y + 2., CELL - 8., SWATCH, TILE);
         }
         if self.items.len() > PAGE {
             u.button(self.x, y, w - 164., "+   New material", false);
@@ -1013,14 +1012,6 @@ impl Editor {
         if let Some(i) = choice.filter(|&i| i < count) {
             self.layer = i
         }
-        let name = |i: usize| {
-            let stem = next.d.materials[i]
-                .color
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy();
-            format!("{}  {}", i + 1, stem)
-        };
         let hover = contains(u.p.pos, 16., ACTIVE_TOP, 124., 124.);
         let open = u.popup.as_ref().is_some_and(|p| p.id == GALLERY);
         u.g.panel(
@@ -1030,13 +1021,13 @@ impl Editor {
             128.,
             if hover || open { ICE } else { TILE },
         );
-        let clicked = u.button(150., ACTIVE_TOP, 134., &name(self.layer), open);
+
         line(u.g, vec2(178., 192.), vec2(184., 198.), 2., ICE);
         line(u.g, vec2(184., 198.), vec2(190., 192.), 2., ICE);
-        if clicked || (hover && u.p.click) {
-            u.popup = Some(Popup::gallery((0..count).map(name).collect(), self.layer));
+        if hover && u.p.click {
+            u.popup = Some(Popup::gallery(vec![String::new(); count], self.layer));
         }
-        u.text(151., 257., "TEXTURE MAPS", DIM);
+        u.text(151., 221., "TEXTURE MAPS", DIM);
         if choice == Some(count) {
             if let Some(color) = files::dialog("Base colour", filter, false)? {
                 next.d.materials.push(Material {
@@ -1062,7 +1053,7 @@ impl Editor {
         .into_iter()
         .enumerate()
         {
-            let y = 279. + (i / 2) as f32 * 33.;
+            let y = 248. + (i / 2) as f32 * 33.;
             let clicked = u.button(150. + (i % 2) as f32 * 69., y, 65., name, set);
             let current = match i {
                 0 => Some(m.color.as_path()),
@@ -1086,7 +1077,12 @@ impl Editor {
         }
         u.text(16., 367., "SURFACE", GOLD);
         let mut changed = u.adjust(396., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
-        changed |= u.adjust(430., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
+        if m.height.is_some() {
+            changed |= u.adjust(430., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
+        } else {
+            u.text(16., 438., "Relief", DIM);
+            u.text(125., 438., "No height map", DIM);
+        }
         changed |= u.adjust(464., "Roughness", &mut m.roughness, 0.02, 0.0..=1.);
 
         u.text(16., 518., "PAINT BRUSH", GOLD);

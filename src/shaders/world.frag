@@ -50,6 +50,16 @@ void main() {
   else if (M.x==2.375) {metal=-M.y; rough=max(.08,Q.z); if(propTexture)base*=texture(aircraftBase,Q.xy).rgb;}
   else vehicleMaterial();
 
+  // Neutral preview lighting keeps the canyon fog and river reflections
+  // out of the material picker.
+  if(abs(M.x+.29)<.001) {
+    vec3 key=normalize(vec3(-.55,.85,.65));
+    vec3 fill=normalize(vec3(.9,.1,.5));
+    vec3 lit=base*.34 + 4.*shade(n,v,key,base,metal,rough)
+                          + 1.4*shade(n,v,fill,base,metal,rough);
+    color=vec4(tonemap(lit),1.);
+    return;
+  }
   if(abs(M.x+.28)<.001 && P.y>editCeiling)base=mix(base,vec3(1.,.17,.03),.56);
   vec3 rgb = illuminate();
   rgb = mix(rgb, vec3(.61, .87, .91) * (.46 + .7 * vis), clamp(foam, 0., 1.));

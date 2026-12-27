@@ -358,7 +358,10 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    start with a PNG or JPEG. Scroll or use the arrows to change pages.
    **Colour** changes the active material’s base colour map. Add optional height, normal and packed ORM images. Green
    multiplies roughness and blue supplies metallic. The AO channel is
-   unused. Drag a value or scroll over it to change the tile size or relief.
+   unused. Colour supplies albedo only. Normal maps perturb lighting.
+   Assign a height map to enable Relief for mesh displacement and
+   close-up parallax. Height never generates a normal map. Drag a value
+   or scroll over it to change the tile size or relief.
 5. **Objects → Place** previews assets and pickups. Click terrain to place an item
    at the selected offset. This switches to **Select**.
    Click a marker and drag an axis, or Shift-click to relocate it.
@@ -404,7 +407,7 @@ normally covered by water.
    Camera travel is unrestricted. Terrain drawing and picking reach 6,000 m.
 3. Add one or more entries to `materials`, up to GL_MAX_ARRAY_TEXTURE_LAYERS.
    A material uses a PNG or JPEG `color`, optional greyscale `height`
-   (default is colour luminance), tile period `metres`, peak-to-peak
+   map, tile period `metres`, peak-to-peak
    displacement `relief` in metres, `roughness` from 0 to 1 and optional
    linear RGB `tint`. Textures are resampled to a common square resolution
    up to 1024. Colour, height, normal and ORM use the same UVs, computed

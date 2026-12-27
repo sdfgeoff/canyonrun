@@ -1,5 +1,12 @@
 use super::*;
 const SIDE: f32 = 124.;
+// Equidistant projection centred on the camera. The only singularity
+// is the point facing directly away, independent of period or rotation.
+fn swatch_uv(n: Vec3) -> Vec2 {
+    let front = vec3(0., 3., 8.).normalize();
+    let p = vec2(n.x, n.dot(front.cross(Vec3::X)));
+    p.normalize_or_zero() * (3. * p.length().atan2(n.dot(front)))
+}
 impl Editor {
     pub(super) fn preview_tile(&mut self, g: &mut Gfx, h: i32, scale: f32) {
         let top = if self.tool == 0 { ui::ACTIVE_TOP } else { 243. };
@@ -29,7 +36,7 @@ impl Editor {
                 t.swatch = true;
                 let angle = self.turn * 0.35;
                 let vertex = |i: f32, j: f32| {
-                    let (a, b) = (i * std::f32::consts::TAU / 48.).sin_cos();
+                    let (a, b) = ((i % 48.) * std::f32::consts::TAU / 48.).sin_cos();
                     let (y, r) = ((j / 24. - 0.5) * std::f32::consts::PI).sin_cos();
                     vec3(a * r, y, b * r)
                 };
@@ -40,8 +47,7 @@ impl Editor {
                             g.mesh.extend((n * 3.).to_array());
                             g.mesh.extend(n.to_array());
                             g.mesh.extend((n * 3.).to_array());
-                            let uv = vec2((i + x) as f32, (j + y) as f32)
-                                * (std::f32::consts::TAU * 3. / 48.);
+                            let uv = swatch_uv(n);
                             g.mesh
                                 .extend([-0.29, 0., uv.x + angle * 3., uv.y, layer as f32]);
                         }
@@ -66,11 +72,25 @@ impl Editor {
                 );
             }
         }
-        g.lamps.push((vec3(-4., 4., 6.), vec3(4., 5., 7.), 12.));
+        if self.tool != 0 {
+            g.lamps.push((vec3(-4., 4., 6.), vec3(4., 5., 7.), 12.));
+        }
         g.world(vec3(0., 3., 8.), Vec3::ZERO, bg, 1., 0.91);
         if self.tool == 0 {
             std::mem::swap(&mut self.terrain, &mut g.field);
             self.terrain.as_mut().unwrap().swatch = false;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn swatch_is_continuous_across_front_meridian() {
+        for y in -6..=8 {
+            let uv = |x| swatch_uv(vec3(x, y as f32 * 0.1, 1.).normalize());
+            assert!(uv(-0.0001).distance(uv(0.0001)) < 0.001);
         }
     }
 }

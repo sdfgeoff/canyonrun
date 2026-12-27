@@ -45,6 +45,26 @@ pub struct Material {
     #[serde(default = "white")]
     pub tint: [f32; 3],
 }
+impl Material {
+    fn parameters(&self, spacing: f32) -> [f32; 8] {
+        let relief = if self.height.is_some() {
+            self.relief
+        } else {
+            0.
+        };
+        let flags = u8::from(self.normal.is_some()) | (u8::from(self.orm.is_some()) << 1);
+        [
+            self.tint[0],
+            self.tint[1],
+            self.tint[2],
+            self.metres,
+            self.roughness,
+            relief,
+            flags as f32,
+            spacing,
+        ]
+    }
+}
 fn white() -> [f32; 3] {
     [1.; 3]
 }
@@ -339,19 +359,22 @@ impl Terrain {
             let open =
                 |p: &Path| image::open(root.join(p)).map_err(|e| format!("{}: {e}", p.display()));
             let mut tex = open(&mat.color)?.to_rgba8();
-            let heights = if let Some(p) = mat.height {
-                open(&p)?.to_luma8()
+            // Alpha stores explicit height only. Discard any source opacity.
+            if let Some(p) = &mat.height {
+                let heights = open(p)?
+                    .resize_exact(
+                        tex.width(),
+                        tex.height(),
+                        image::imageops::FilterType::Triangle,
+                    )
+                    .into_luma8();
+                for (pixel, h) in tex.pixels_mut().zip(heights.pixels()) {
+                    pixel[3] = h[0];
+                }
             } else {
-                image::DynamicImage::ImageRgba8(tex.clone()).into_luma8()
-            };
-            let heights = image::imageops::resize(
-                &heights,
-                tex.width(),
-                tex.height(),
-                image::imageops::FilterType::Triangle,
-            );
-            for (pixel, h) in tex.pixels_mut().zip(heights.pixels()) {
-                pixel[3] = h[0];
+                for pixel in tex.pixels_mut() {
+                    pixel[3] = 0;
+                }
             }
             let sample = |p: &Option<PathBuf>| -> Result<_, String> {
                 p.as_ref()
@@ -385,15 +408,9 @@ impl Terrain {
                 },
             ));
             layers.push(tex);
-            params.extend(mat.tint);
-            params.extend([
-                mat.metres,
-                mat.roughness,
-                mat.relief,
-                (normal.is_some() || orm.is_some()) as u8 as f32,
-                desc.spacing,
-            ]);
-            pad = pad.max(mat.relief.abs());
+            let data = mat.parameters(desc.spacing);
+            params.extend(data);
+            pad = pad.max(data[5].abs());
         }
         let res = layers
             .iter()
@@ -741,17 +758,7 @@ impl Terrain {
         }
     }
     pub unsafe fn update_layer(&mut self, g: &Context, i: usize, m: &Material) {
-        let values = [m.metres, m.roughness, m.relief];
-        let data = [
-            m.tint[0],
-            m.tint[1],
-            m.tint[2],
-            values[0],
-            values[1],
-            values[2],
-            (m.normal.is_some() || m.orm.is_some()) as u8 as f32,
-            self.spacing,
-        ];
+        let data = m.parameters(self.spacing);
         g.bind_texture(glow::TEXTURE_2D, Some(self.textures[2]));
         g.tex_sub_image_2d(
             glow::TEXTURE_2D,
@@ -764,8 +771,8 @@ impl Terrain {
             glow::FLOAT,
             glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
         );
-        if m.relief.abs() > self.pad {
-            self.pad = m.relief.abs();
+        if data[5].abs() > self.pad {
+            self.pad = data[5].abs();
             self.patches = Patch::bounds(&self.grid, self.pad);
         }
     }
@@ -864,6 +871,22 @@ impl Terrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn material_channels_are_independent() {
+        let mut m: Material = serde_json::from_str(
+            r#"{"color":"rock.png","metres":5,"relief":0.75,"roughness":0.4}"#,
+        )
+        .unwrap();
+        assert_eq!(&m.parameters(2.)[5..7], &[0., 0.]);
+        m.orm = Some("orm.png".into());
+        assert_eq!(&m.parameters(2.)[5..7], &[0., 2.]);
+        m.normal = Some("normal.png".into());
+        assert_eq!(&m.parameters(2.)[5..7], &[0., 3.]);
+        m.height = Some("height.png".into());
+        assert_eq!(&m.parameters(2.)[5..7], &[0.75, 3.]);
+        m.normal = None;
+        assert_eq!(&m.parameters(2.)[5..7], &[0.75, 2.]);
+    }
     #[test]
     fn distant_tiles_and_lod() {
         let clip = Mat4::perspective_rh_gl(1., 1., 0.2, VIEW_DISTANCE);

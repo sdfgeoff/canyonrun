@@ -17,14 +17,16 @@ uniform sampler2DArray fieldTiles;
 uniform sampler2D fieldParams;
 float fieldHeight(int id) {
   float period=texelFetch(fieldParams,ivec2(0,id),0).w;
-  float spacing=texelFetch(fieldParams,ivec2(1,id),0).w;
+  vec4 props=texelFetch(fieldParams,ivec2(1,id),0);
+  if(props.y==0.) return 0.;
+  float spacing=abs(material.x+.29)<.001 ? 1. : props.w;
   float h=textureLod(fieldTiles,vec3(local.xy*spacing/period,id),2.).a;
-  return (h-.5)*texelFetch(fieldParams,ivec2(1,id),0).y;
+  return (h-.5)*props.y;
 }
 void main() {
   Q = local;
   P = placed ? (propModel*vec4(pos,1.)).xyz : pos;
-  if (abs(material.x+.28)<.001) {
+  if (abs(material.x+.28)<.001 || abs(material.x+.29)<.001) {
     int id=int(local.z);
     float h=fieldHeight(id);
     if (fract(local.z)>0.) h=mix(h,fieldHeight(id+1),fract(local.z));
