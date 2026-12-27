@@ -17,36 +17,36 @@
       "relief": 0.27
     },
     {
-      "color": "../../assets/textures/basalt/Albedo.png",
-      "height": "../../assets/textures/basalt/Height.png",
-      "normal": "../../assets/textures/basalt/NormalGL.png",
-      "orm": "../../assets/textures/basalt/Basalt_ORM.png",
+      "color": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Albedo.png",
+      "height": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Height.png",
+      "normal": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_NormalGL.png",
+      "orm": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_ORM.png",
       "metres": 12,
-      "relief": 0.62
+      "relief": 0.6
     },
     {
-      "color": "../../assets/textures/sandstone/Sandstone_Albedo.png",
-      "height": "../../assets/textures/sandstone/Sandstone_Height.png",
-      "normal": "../../assets/textures/sandstone/Sandstone_NormalGL.png",
-      "orm": "../../assets/textures/sandstone/Sandstone_ORM.png",
+      "color": "../../assets/textures/Ironstone/Albedo.png",
+      "height": "../../assets/textures/Ironstone/Height.png",
+      "normal": "../../assets/textures/Ironstone/NormalGL.png",
+      "orm": "../../assets/textures/Ironstone/ORM.png",
+      "metres": 18,
+      "relief": 0.54
+    },
+    {
+      "color": "../../assets/textures/Siltstone/Albedo.png",
+      "height": "../../assets/textures/Siltstone/Height.png",
+      "normal": "../../assets/textures/Siltstone/NormalGL.png",
+      "orm": "../../assets/textures/Siltstone/ORM.png",
+      "metres": 26,
+      "relief": 0.72
+    },
+    {
+      "color": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Albedo.png",
+      "height": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Height.png",
+      "normal": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_NormalGL.png",
+      "orm": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_ORM.png",
       "metres": 16,
-      "relief": 0.55
-    },
-    {
-      "color": "../../assets/textures/sandstone/Sandstone_Albedo.png",
-      "height": "../../assets/textures/sandstone/Sandstone_Height.png",
-      "normal": "../../assets/textures/sandstone/Sandstone_NormalGL.png",
-      "orm": "../../assets/textures/sandstone/Sandstone_ORM.png",
-      "metres": 21,
-      "relief": 0.5
-    },
-    {
-      "color": "../../assets/textures/sandstone/Sandstone_Albedo.png",
-      "height": "../../assets/textures/sandstone/Sandstone_Height.png",
-      "normal": "../../assets/textures/sandstone/Sandstone_NormalGL.png",
-      "orm": "../../assets/textures/sandstone/Sandstone_ORM.png",
-      "metres": 16,
-      "relief": 0.36
+      "relief": 0.23
     }
   ],
   "camera": {
