@@ -25,6 +25,7 @@ void moltenSurface() {
         vec4(tonemap(mix(hot, fog, 1. - exp(-pow(d * fogDensity, 1.42)))), 1.);
 }
 
+uniform vec2 waterSize;
 void waterMaterial() {
     vec2 uv = (gl_FragCoord.xy - rect.xy) / rect.zw;
     float shore = min(Q.x, Q.y);
@@ -33,11 +34,9 @@ void waterMaterial() {
         noise(flow) + .45 * noise(flow * 2.4 + time) + .23 * noise(flow * 4.6);
     vec2 waves = vec2(noise(flow * .57 + 41.) - .5, r - .85);
     n = normalize(vec3(.18 * waves.x, 1., .17 * waves.y));
-    reflected = reflectWater ?
-        texture(river, clamp(uv + waves * vec2(.019, .038) *
-                                      clamp(70. / length(eye - P), .07, 1.),
-                             .001, .999))
-            .rgb : dome;
+    vec2 offset = waves * vec2(.019, .038) * clamp(70. / length(eye - P), .07, 1.);
+    vec2 texel = clamp((uv + offset) * waterSize, vec2(.5), waterSize - .5);
+    reflected = reflectWater ? texture(river, texel / vec2(textureSize(river, 0))).rgb : dome;
     fresnel = .06 + .49 * pow(1. - abs(v.y), 3.);
     float depthFactor = 1. - smoothstep(1., 15., shore + noise(P.xz * .3) * 5.);
     base = C * (.29 + r * .35) * (1. + .73 * depthFactor);

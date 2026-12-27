@@ -87,7 +87,6 @@ void main() {
       M=vec2(-5.,0.);
       Q=vec3(pos.xy/albedo.x,material.y);
     }
-    gl_ClipDistance[0] = P.y - .05; // Enabled only in the reflection pass.
     gl_Position=vp*vec4(P.xy,P.z-originZ,1.);
     return;
   }

@@ -162,10 +162,10 @@ impl Terrain {
         let scale = size.as_vec2() / (b - a).as_vec2();
         let crop =
             Mat4::from_scale(scale.extend(1.)) * Mat4::from_translation(-center.extend(0.)) * clip;
-        self.prepare_grid(g, None);
+        self.prepare_grid(g, None, false);
         g.enable(POLYGON_OFFSET_FILL);
         g.polygon_offset(1.5, 4.);
-        self.draw(g, program, false, crop);
+        self.draw(g, program, super::Pass::Sun, crop);
         g.disable(POLYGON_OFFSET_FILL);
         g.bind_framebuffer(FRAMEBUFFER, None);
     }

@@ -272,11 +272,18 @@ fn balance(steps: &mut [usize], cols: usize) {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    Main,
+    Reflection,
+    Sun,
+}
+
 // One index list for every combination of tile dimensions, LOD and edge stitches.
 struct Topology {
     ebo: glow::Buffer,
     count: i32,
-    tiles: Vec<usize>,
+    tiles: [Vec<usize>; 2],
 }
 pub struct Terrain {
     sun: Option<sun::Sun>,
@@ -569,16 +576,20 @@ impl Terrain {
             topology: Default::default(),
         })
     }
-    pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, clip: Mat4) {
-        self.prepare_grid(g, Some((eye, clip)));
+    pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, clip: Mat4, mirror: bool) {
+        self.prepare_grid(g, Some((eye, clip)), false);
+        if mirror {
+            let reflected = Mat4::from_scale(vec3(1., -1., 1.));
+            self.prepare_grid(g, Some((eye, clip * reflected)), true);
+        }
     }
     // A camera can omit distant patches. The shared sun map needs the
     // whole terrain at a consistent tessellation across camera positions.
-    unsafe fn prepare_grid(&mut self, g: &Context, camera: Option<(Vec3, Mat4)>) {
+    unsafe fn prepare_grid(&mut self, g: &Context, camera: Option<(Vec3, Mat4)>, mirror: bool) {
         let (eye, clip) = camera.unwrap_or((Vec3::ZERO, Mat4::IDENTITY));
         g.bind_vertex_array(Some(self.vao));
         for topology in self.topology.values_mut() {
-            topology.tiles.clear()
+            topology.tiles[mirror as usize].clear()
         }
         let cols = (self.grid.width - 1).div_ceil(TILE);
         let mut steps: Vec<_> = self
@@ -588,19 +599,23 @@ impl Terrain {
                 if camera.is_none() {
                     1
                 } else {
-                    lod_step(t.distance(eye) / self.spacing)
+                    // A reflection is at most 512x288. Keep the near bank
+                    // detailed, balance neighbours again for its own seams.
+                    let density = if mirror { 0.375 } else { 1.0 };
+                    lod_step(t.distance(eye) / (self.spacing * density))
                 }
             })
             .collect();
         balance(&mut steps, cols);
         let view = planes(clip);
-        let reflection = planes(clip * Mat4::from_scale(vec3(1., -1., 1.)));
+
         for (i, t) in self.patches.iter().enumerate() {
             let distance = t.distance(eye);
             // Keep nearby off-camera casters for the 324 × 324 × 720 m sun volume.
             if camera.is_some()
                 && (distance > VIEW_DISTANCE
-                    || (distance > 550. && !t.visible(&view) && !t.visible(&reflection)))
+                    || ((mirror || distance > 550.) && !t.visible(&view))
+                    || (mirror && t.max.y < 0.05))
             {
                 continue;
             }
@@ -625,10 +640,10 @@ impl Terrain {
                     Topology {
                         ebo,
                         count: data.len() as i32,
-                        tiles: Vec::new(),
+                        tiles: Default::default(),
                     }
                 })
-                .tiles
+                .tiles[mirror as usize]
                 .push(i);
         }
     }
@@ -659,7 +674,7 @@ impl Terrain {
         }
         g.active_texture(glow::TEXTURE0);
     }
-    pub unsafe fn draw(&self, g: &Context, program: glow::Program, main: bool, clip: Mat4) {
+    pub unsafe fn draw(&self, g: &Context, program: glow::Program, pass: Pass, clip: Mat4) {
         self.bind_maps(g, program);
         if let Some(t) = self.backdrop {
             g.bind_texture(glow::TEXTURE_2D, Some(t))
@@ -689,7 +704,7 @@ impl Terrain {
                         tiles.len() as i32,
                     );
                 };
-                for &i in &topology.tiles {
+                for &i in &topology.tiles[(pass == Pass::Reflection) as usize] {
                     let t = &self.patches[i];
                     if !t.visible(&frustum) {
                         continue;
@@ -707,7 +722,7 @@ impl Terrain {
             }
         };
         draw();
-        if self.wire && main {
+        if self.wire && pass == Pass::Main {
             let loc = g.get_uniform_location(program, "wireOverlay");
             g.uniform_1_i32(loc.as_ref(), 1);
             g.enable(glow::POLYGON_OFFSET_LINE);

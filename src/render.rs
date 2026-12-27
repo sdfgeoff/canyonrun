@@ -283,7 +283,7 @@ impl Gfx {
                     self.light.depth_program,
                     self.light.environment.direction(),
                 );
-                t.prepare(g, eye, p * v);
+                t.prepare(g, eye, p * v, self.light.environment.reflections);
                 &*t
             });
             self.hardware.upload(g);

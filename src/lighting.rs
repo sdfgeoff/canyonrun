@@ -402,6 +402,13 @@ impl Lighting {
             g.uniform_1_i32(u(name).as_ref(), i as i32);
         }
 
+        // Compact views use 384x216 of the same reflection target.
+        let size = if batch.compact {
+            [RW * 3 / 4, RH * 3 / 4]
+        } else {
+            [RW, RH]
+        };
+        g.uniform_2_f32(u("waterSize").as_ref(), size[0] as f32, size[1] as f32);
         if !env.reflections {
             g.bind_framebuffer(FRAMEBUFFER, None);
             g.active_texture(TEXTURE0);
@@ -409,7 +416,7 @@ impl Lighting {
             return;
         }
         g.bind_framebuffer(FRAMEBUFFER, Some(self.reflection_fb));
-        g.viewport(0, 0, RW, RH);
+        g.viewport(0, 0, size[0], size[1]);
         g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
         let mirror = vec3(1., -1., 1.);
         for program in [self.terrain_program, world] {
@@ -547,13 +554,22 @@ impl Batch<'_> {
                 if auxiliary {
                     g.enable(CLIP_DISTANCE0);
                 }
-                t.draw(g, field, !auxiliary, clip);
+                t.draw(
+                    g,
+                    field,
+                    if auxiliary {
+                        crate::field::Pass::Reflection
+                    } else {
+                        crate::field::Pass::Main
+                    },
+                    clip,
+                );
                 if auxiliary {
                     g.disable(CLIP_DISTANCE0);
                 }
                 g.use_program(Some(program));
             } else {
-                t.draw(g, program, false, clip);
+                t.draw(g, program, crate::field::Pass::Sun, clip);
             }
         }
 
