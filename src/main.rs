@@ -253,7 +253,7 @@ fn capture(g: &mut Gfx, w: i32, h: i32, camera: Option<field::Camera>) {
                 a.speed = sim::CRUISE;
                 a.velocity = dir * a.speed;
                 a.roll = -0.28;
-                g.begin([0, 0, w, h], scene::sky(k));
+                g.begin([0, 0, w, h], race.track.environment.fog.into());
                 g.race(&race, 0);
                 g.flush();
                 save(g, &format!("view{k}{label}"));

@@ -290,12 +290,12 @@ impl Game {
         }
     }
     pub fn draw(&self, g: &mut Gfx, w: i32, h: i32) {
-        let k = self.race.k;
+        let fog = self.race.track.environment.fog.into();
         let t = self.clock;
         if matches!(self.page, Hangar | Fly | Pause | Results) {
             for i in 0..self.n {
                 let rect = viewport(i, self.n, w, h);
-                g.begin(rect, sky(k));
+                g.begin(rect, fog);
                 let Vec2 { x: sw, y: sh } = g.size;
                 if self.page == Hangar {
                     let model = self.ships[i];
@@ -426,7 +426,7 @@ impl Game {
             }
             return;
         }
-        g.begin([0, 0, w, h], sky(k));
+        g.begin([0, 0, w, h], fog);
         let sw = g.size.x;
         let sh = g.size.y;
         let track = &self.race.track;
@@ -452,7 +452,7 @@ impl Game {
             );
             g.lamps.push((p + Vec3::Y * 3., vec3(5., 5., 6.), 9.));
         }
-        g.world(eye, eye + dir, sky(k), t, 1.0);
+        g.world(eye, eye + dir, fog, t, 1.0);
         if self.page == Course {
             g.panel(0., 0., sw, 84., INK);
             g.text(40., 32., 19., "02    /    SELECT COURSE", ICE);

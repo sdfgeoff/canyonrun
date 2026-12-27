@@ -179,7 +179,7 @@ impl Gfx {
     pub fn begin(&mut self, rect: Rect, sky: Vec3) {
         self.hardware.clear();
         self.rect = rect;
-        self.light.biome = 0;
+        self.light.environment = Default::default();
 
         self.show_field = false;
         for frame in &mut self.frames {

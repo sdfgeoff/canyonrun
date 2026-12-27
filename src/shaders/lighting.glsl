@@ -11,35 +11,8 @@ float lightVisibility(vec3 p) {
   return mix(lit / 9., 1., fade);
 }
 vec3 illuminate() {
-  vec3 skyLight =
-      mix(vec3(.075, .048, .03), dome[biome], clamp(.48 + .52 * n.y, 0., 1.));
-  // A narrow band of diffuse sky reaches the bottom of the ravine.
-  // Lit faces supply warm bounced light, the water a cooler upward fill.
-  float occlusion = mix(.43, 1., smoothstep(1., 57., P.y));
-  if (biome == 0 || biome == 2) {
-    vec3 bounce = biome == 0 ? vec3(.161, .064, .028) : vec3(.037, .089, .046);
-    float facing = (1. - smoothstep(-.81, .32, dot(n, sun)));
-    skyLight *= vec3(.54, .76, 1.05);
-    skyLight += bounce * facing * (.54 + .46 * vis);
-  }
-  if (biome == 0 && M.x < 0. && M.x > -.3) {
-    // Fill shadowed recesses from the facing cliff and the open river.
-    skyLight += vec3(.115,.105,.104) * (1. - .72*vis);
-    occlusion = mix(.68,1.,smoothstep(1.,55.,P.y));
-  }
-  if (M.x >= 0.)
-    occlusion = 1.;
-  if (aircraft) occlusion *= surfaceAO * (1. - metal);
-  vec3 rgb = base * skyLight * occlusion +
-             shade(n, v, sun, base, metal, rough) * sunlight[biome] * vis;
-  if (biome != 3 && M.x >= -.5) {
-    float reflectedSun =
-        exp(-max(P.y, 0.) * .075) * clamp(.42 - .55 * n.y, .0, 1.);
-    float wave = noise(P.xz * .51 + vec2(P.y * .42, time * .58));
-    float caustic = pow(max(0., 1. - abs(wave - .5) * 3.4), 6.);
-    rgb += (base + .027) * vec3(.068, .36, .41) * reflectedSun * (.6 + caustic);
-  }
-  terrainLight(rgb);
+  vec3 rgb = base * dome * surfaceAO * (1. - metal) + fieldEmission +
+             shade(n, v, sun, base, metal, rough) * sunlight * vis;
   if (M.x >= 0.) environmentLight(rgb);
   if (!reflection) {
     ivec2 tile =

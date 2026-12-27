@@ -34,7 +34,7 @@ void effectMaterial() {
     vec3 melt =
         vec3(3.7, .31, .007) * heat * heat + vec3(1., .63, .03) * pow(heat, 5.);
     float haze = 1. - exp(-length(P - eye) * .003);
-    color = vec4(reflection ? melt : tonemap(mix(melt, air[3], haze)),
+    color = vec4(reflection ? melt : tonemap(mix(melt, fog, haze)),
                  opacity * (1. - haze * .78));
     return;
   }
@@ -62,7 +62,7 @@ void effectMaterial() {
                     smoothstep(.26, 1.34, mist));
     flow *= .56 + lightVisibility(P) * .95;
     float fade = 1. - exp(-length(P - eye) * .003);
-    color = vec4(reflection ? flow : tonemap(mix(flow, air[biome], fade)),
+    color = vec4(reflection ? flow : tonemap(mix(flow, fog, fade)),
                  alpha * (1. - fade * .68));
     return;
   }

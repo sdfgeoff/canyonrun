@@ -8,7 +8,7 @@ uniform uvec4 bins[120];
 uniform vec4 lights[32];
 uniform vec3 power[32];
 uniform float time;
-uniform sampler2D randomField, leaves, rock, river, skin, missilePaint;
+uniform sampler2D randomField, leaves, river, skin, missilePaint;
 uniform sampler2D aircraftBase, aircraftOrm, aircraftNormal;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
@@ -16,13 +16,9 @@ uniform float shadowScale;
 uniform bool reflection, arrowDetail;
 uniform sampler2D detailAtlas;
 uniform vec3 sun;
-uniform int biome;
-const vec3 sunlight[4] = vec3[4](vec3(6.8, 5.16, 3.58), vec3(4.1, 4.6, 5.35),
-                                 vec3(6.1, 5.82, 4.52), vec3(2.48, 2.07, 2.32));
-const vec3 air[4] = vec3[4](vec3(.54, .355, .26), vec3(.52, .69, .94),
-                            vec3(.53, .72, .78), vec3(.125, .088, .181));
-const vec3 dome[4] = vec3[4](vec3(.18, .29, .49), vec3(.23, .42, .66),
-                             vec3(.22, .37, .46), vec3(.145, .142, .23));
+uniform vec3 sunlight, dome, zenith, cloudColor;
+uniform float fogDensity, cloudCover;
+uniform bool eruptionEnabled, reflectWater;
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545);
 }
@@ -55,5 +51,6 @@ float joint(vec2 uv) {
 
 // Per-fragment state shared by material evaluation and illumination.
 vec3 v, n, base, reflected;
+vec3 fieldEmission;
 float metal, rough, surfaceAO, vis, riverLight, foam, fresnel;
 bool aircraft, glass;

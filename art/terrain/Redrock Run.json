@@ -14,13 +14,7 @@
       "normal": null,
       "orm": null,
       "metres": 24.0,
-      "relief": 0.42,
-      "roughness": 0.81,
-      "tint": [
-        0.55,
-        0.41,
-        0.37
-      ]
+      "relief": 0.42
     },
     {
       "color": "../../assets/textures/scree.png",
@@ -28,13 +22,7 @@
       "normal": null,
       "orm": null,
       "metres": 9.0,
-      "relief": 0.08,
-      "roughness": 0.94,
-      "tint": [
-        1.8,
-        1.07,
-        0.59
-      ]
+      "relief": 0.08
     },
     {
       "color": "../../assets/textures/sandstone.png",
@@ -42,13 +30,7 @@
       "normal": null,
       "orm": null,
       "metres": 15.0,
-      "relief": 0.24,
-      "roughness": 0.64,
-      "tint": [
-        0.88,
-        0.87,
-        0.82
-      ]
+      "relief": 0.24
     },
     {
       "color": "../../assets/textures/basalt.png",
@@ -56,13 +38,7 @@
       "normal": null,
       "orm": null,
       "metres": 12.0,
-      "relief": 0.55,
-      "roughness": 0.87,
-      "tint": [
-        1.8,
-        0.81,
-        0.4
-      ]
+      "relief": 0.55
     }
   ],
   "camera": {
@@ -78,7 +54,39 @@
     ]
   },
   "course": {
-    "biome": 0,
+    "environment": {
+      "fog": [
+        0.54,
+        0.355,
+        0.26
+      ],
+      "density": 1.42,
+      "sunlight": [
+        6.8,
+        5.16,
+        3.58
+      ],
+      "azimuth": -53.13,
+      "elevation": 40.55,
+      "ambient": [
+        0.18,
+        0.29,
+        0.49
+      ],
+      "zenith": [
+        0.025,
+        0.32,
+        0.59
+      ],
+      "cloud": [
+        2.4,
+        2.1,
+        1.86
+      ],
+      "cloud_cover": 0.38,
+      "eruption": false,
+      "reflections": true
+    },
     "ceiling": 60.0,
     "route": [
       [

@@ -41,6 +41,7 @@ void main() {
   metal = max(M.x, 0.);
   rough = mix(.78, .22, sqrt(metal));
   surfaceAO = 1.;
+  fieldEmission = vec3(0.);
   vis = lightVisibility(P);
   riverLight = foam = fresnel = 0.;
   reflected = vec3(0.);

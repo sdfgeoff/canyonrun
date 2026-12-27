@@ -18,7 +18,7 @@ vec3 eruption(vec3 ray, vec3 sky) {
   vec3 peak =
       vec3(.052, .042, .097) * (.72 + .41 * noise(vec2(valley * 34., 3.)));
   peak += vec3(2., .22, .015) * exp(-fissure * 50. - abs(p.y) * 27.);
-  peak = mix(peak, air[3], smoothstep(.032, .25, -p.y));
+  peak = mix(peak, fog, smoothstep(.032, .25, -p.y));
   sky = mix(sky, peak, 1. - smoothstep(-.002, .002, ridge));
   float flare = exp(-length(p) * 41.);
   sky += vec3(2.3, .31, .029) * flare * (.53 + .81 * ash);
@@ -41,23 +41,11 @@ vec3 atmosphere(vec3 ray) {
   float clouds = noise(plane) + .5 * noise(plane * 2.5) +
                  .29 * noise(plane * 6.) + .13 * noise(plane * 15.) +
                  .06 * noise(plane * 41.);
-  vec3 zenith = vec3(.025, .32, .59);
-  if (biome == 1)
-    zenith = vec3(.12, .32, .66);
-  if (biome == 2)
-    zenith = vec3(.083, .36, .86);
-  if (biome == 3)
-    zenith = vec3(.042, .026, .11);
-  vec3 sky = mix(air[biome] * 2.2, zenith, smoothstep(.02, .39, ray.y));
+  vec3 sky = mix(fog * 2.2, zenith, smoothstep(.02, .39, ray.y));
   float corona = pow(max(dot(ray, sun), 0.), 9.);
-  vec3 cloud =
-      mix(air[biome], vec3(2.4, 2.1, 1.86), smoothstep(.88, 1.18, clouds));
-  if (biome == 3)
-    cloud = mix(vec3(.054, .037, .13), vec3(.42, .21, .37),
-                smoothstep(.58, 1.32, clouds));
-  sky = mix(sky, cloud, smoothstep(biome == 3 ? .42 : .86, 1.24, clouds));
-  sky += sunlight[biome] * corona * .23;
-  if (biome == 3)
+  sky = mix(sky, cloudColor, smoothstep(1.24-cloudCover, 1.25, clouds) * min(1.,cloudCover*10.));
+  sky += sunlight * corona * .23;
+  if (eruptionEnabled)
     sky = eruption(ray, sky);
   vec2 d = normalize(ray.xz);
   for (int l = 0; l < 3; l++) {
@@ -65,12 +53,10 @@ vec3 atmosphere(vec3 ray) {
     float ridge = .052 + .128 * noise(q) + .059 * noise(q * 3.) +
                   .019 * noise(q * 13.) + .006 * noise(q * 48.);
     ridge -= float(l) * .043;
-    if (biome == 3)
-      ridge *= .72;
     float relief = noise(q * 19. + ray.y * 1.5) * .12;
-    vec3 layer = mix(air[biome], dome[biome], float(l) * .29) *
+    vec3 layer = mix(fog, dome, float(l) * .29) *
                  (.97 + relief - float(l) * .14);
     sky = mix(sky, layer, 1. - smoothstep(ridge - .002, ridge + .002, ray.y));
   }
-  return mix(air[biome], sky, smoothstep(-.012, .091, ray.y));
+  return mix(fog, sky, smoothstep(-.012, .091, ray.y));
 }

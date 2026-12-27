@@ -30,7 +30,6 @@ pub struct Camera {
     pub target: [f32; 3],
 }
 #[derive(Deserialize, Serialize, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct Material {
     pub color: PathBuf,
     #[serde(default)]
@@ -41,9 +40,9 @@ pub struct Material {
     pub orm: Option<PathBuf>,
     pub metres: f32,
     pub relief: f32,
-    pub roughness: f32,
-    #[serde(default = "white")]
-    pub tint: [f32; 3],
+    // Some texture packs encode occlusion below byte 128 and glow above it.
+    #[serde(default)]
+    pub packed_glow: bool,
 }
 impl Material {
     fn parameters(&self, spacing: f32) -> [f32; 8] {
@@ -54,20 +53,18 @@ impl Material {
         };
         let flags = u8::from(self.normal.is_some()) | (u8::from(self.orm.is_some()) << 1);
         [
-            self.tint[0],
-            self.tint[1],
-            self.tint[2],
+            f32::from(self.packed_glow),
+            f32::from(self.height.is_some()),
+            0.,
             self.metres,
-            self.roughness,
+            0.,
             relief,
             flags as f32,
             spacing,
         ]
     }
 }
-fn white() -> [f32; 3] {
-    [1.; 3]
-}
+
 #[derive(Clone)]
 pub struct Grid {
     pub width: usize,
@@ -283,7 +280,8 @@ pub struct Terrain {
     pad: f32,
     patches: Vec<Patch>,
     spacing: f32,
-    textures: [glow::Texture; 4],
+    textures: [glow::Texture; 5],
+    environment: crate::lighting::Environment,
     origin: Vec3,
     vao: glow::VertexArray,
     topology: HashMap<(usize, usize, usize, u8), Topology>,
@@ -342,11 +340,16 @@ impl Terrain {
         }
         let mut layers = Vec::new();
         let mut details = vec![];
+        let mut orm_maps = vec![];
         let mut params = Vec::new();
         let mut pad = 0f32;
         for mat in desc.materials {
-            if !(mat.metres > 0. && (0.0..=1.).contains(&mat.roughness)) {
-                return Err("Invalid texture scale or roughness".into());
+            if mat.metres <= 0.
+                || !mat.metres.is_finite()
+                || mat.relief < 0.
+                || !mat.relief.is_finite()
+            {
+                return Err("Invalid texture scale or relief".into());
             }
             let open =
                 |p: &Path| image::open(root.join(p)).map_err(|e| format!("{}: {e}", p.display()));
@@ -392,11 +395,18 @@ impl Terrain {
                         .as_ref()
                         .map(|im| im.get_pixel(x, y).0)
                         .unwrap_or([128, 128, 255]);
+                    image::Rgba([n[0], n[1], n[2], 255])
+                },
+            ));
+            orm_maps.push(image::RgbaImage::from_fn(
+                tex.width(),
+                tex.height(),
+                |x, y| {
                     let o = orm
                         .as_ref()
                         .map(|im| im.get_pixel(x, y).0)
                         .unwrap_or([255, 255, 0]);
-                    image::Rgba([n[0], n[1], o[1], o[2]])
+                    image::Rgba([o[0], o[1], o[2], 255])
                 },
             ));
             layers.push(tex);
@@ -503,6 +513,7 @@ impl Terrain {
             )?,
             upload(2, count, glow::RGBA32F, glow::RGBA, &params)?,
             detail,
+            make_array(orm_maps, glow::RGBA8)?,
         ];
         let patches = Patch::bounds(&grid, pad);
         let p = grid.at(grid.width / 2, grid.height / 2);
@@ -538,6 +549,7 @@ impl Terrain {
             None
         };
         Ok(Self {
+            environment: desc.course.environment,
             wire: false,
             ceiling: None,
             backdrop,
@@ -603,23 +615,27 @@ impl Terrain {
         }
     }
     pub(crate) unsafe fn bind_maps(&self, g: &Context, program: glow::Program) {
-        for (i, name) in ["fieldTiles", "fieldMap", "fieldParams", "fieldDetail"]
-            .iter()
-            .enumerate()
+        for (i, name) in [
+            "fieldTiles",
+            "fieldMap",
+            "fieldParams",
+            "fieldDetail",
+            "fieldOrm",
+        ]
+        .iter()
+        .enumerate()
         {
-            g.active_texture(glow::TEXTURE0 + 12 + i as u32);
+            let unit = [12, 13, 14, 15, 1][i];
+            g.active_texture(glow::TEXTURE0 + unit);
             g.bind_texture(
-                if i == 0 || i == 3 {
+                if i == 0 || i >= 3 {
                     glow::TEXTURE_2D_ARRAY
                 } else {
                     glow::TEXTURE_2D
                 },
                 Some(self.textures[i]),
             );
-            g.uniform_1_i32(
-                g.get_uniform_location(program, name).as_ref(),
-                12 + i as i32,
-            );
+            g.uniform_1_i32(g.get_uniform_location(program, name).as_ref(), unit as i32);
         }
         g.active_texture(glow::TEXTURE0);
     }
@@ -712,17 +728,20 @@ impl Camera {
     }
     pub fn draw(self, g: &mut crate::render::Gfx, w: i32, h: i32) {
         self.begin(g, w, h);
+        if let Some(field) = &g.field {
+            g.light.environment = field.environment;
+        }
         g.world(
             self.eye.into(),
             self.target.into(),
-            crate::scene::sky(0),
+            g.light.environment.fog.into(),
             1.,
             1.,
         );
         g.flush();
     }
     pub fn begin(self, g: &mut crate::render::Gfx, w: i32, h: i32) {
-        g.begin([0, 0, w, h], crate::scene::sky(0));
+        g.begin([0, 0, w, h], crate::scene::sky());
         self.sky(g);
     }
     pub fn sky(self, g: &mut crate::render::Gfx) {
@@ -848,9 +867,11 @@ mod tests {
     #[test]
     fn material_channels_are_independent() {
         let mut m: Material = serde_json::from_str(
-            r#"{"color":"rock.png","metres":5,"relief":0.75,"roughness":0.4}"#,
+            r#"{"color":"rock.png","metres":5,"relief":0.75,"roughness":0.4,"tint":[1.8,1.0,0.2]}"#,
         )
         .unwrap();
+        let saved = serde_json::to_value(&m).unwrap();
+        assert!(saved.get("roughness").is_none() && saved.get("tint").is_none());
         assert_eq!(&m.parameters(2.)[5..7], &[0., 0.]);
         m.orm = Some("orm.png".into());
         assert_eq!(&m.parameters(2.)[5..7], &[0., 2.]);

@@ -4,8 +4,8 @@
   "spacing":2,
   "camera":{"eye":[-111,69,132],"target":[25,20,-18]},
   "materials":[
-    {"color":"../../assets/textures/moss.png","metres":12,"relief":0.32,"roughness":0.94},
-    {"color":"../../assets/textures/scree.png","metres":8,"relief":0.17,"roughness":0.86},
-    {"color":"../../assets/textures/basalt.png","metres":16,"relief":0.83,"roughness":0.61}
+    {"color":"../../assets/textures/moss.png","metres":12,"relief":0.32},
+    {"color":"../../assets/textures/scree.png","metres":8,"relief":0.17},
+    {"color":"../../assets/textures/basalt.png","metres":16,"relief":0.83}
   ]
 }

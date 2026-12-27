@@ -1,6 +1,6 @@
 // Deterministic steering for a view of each course. No time, camera or
 // simulation overrides in the game itself. stdout is reserved for RGBA.
-use crate::{game::Game, render::Gfx, scene::sky, sim::*};
+use crate::{game::Game, render::Gfx, sim::*};
 use glam::*;
 use glow::HasContext;
 use std::io::Write;
@@ -83,7 +83,7 @@ pub fn record(g: &mut Gfx, w: i32, h: i32) {
         if split || bookends {
             game.draw(g, w, h);
         } else {
-            g.begin([0, 0, w, h], sky(game.k));
+            g.begin([0, 0, w, h], game.race.track.environment.fog.into());
             g.race(&game.race, 0);
             g.flush();
         }

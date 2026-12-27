@@ -353,14 +353,24 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    mask. White gives full strength. **View** toggles wireframe and the ceiling overlay in all modes, and resets the camera.
    The ceiling overlay draws a 20 m grid and colours terrain above it orange.
    **Level → Level settings** sets the flight ceiling and sky. The sky accepts a panoramic image (ideally a 2:1 equirectangular map).
-   Shift-click Sky to restore the procedural background.
+   Shift-click Sky to restore the procedural background. The Light dropdown
+   selects controls for fog colour and density per km, sun colour and angles,
+   ambient light, sky colour and cloud colour and coverage. Colours use linear
+   RGB. Azimuth is measured from −Z towards +X. Options toggles water
+   reflections and the eruption in the procedural sky independently.
+   These values live in `course.environment`. Older maps import the numeric
+   biome once on load. Saving writes the explicit settings.
 4. Choose **Terrain → Paint** to preview, edit and paint the selected
    layer. Click the sphere to open the level’s material gallery. Pick a
    preview to paint with it, or use **+ New material** at the bottom to
    start with a PNG or JPEG. Scroll or use the arrows to change pages.
    **Colour** changes the active material’s base colour map. Add optional height, normal and packed ORM images. Green
-   multiplies roughness and blue supplies metallic. The AO channel is
-   unused. Colour supplies albedo only. Normal maps perturb lighting.
+   supplies roughness directly and blue supplies metallic. Without ORM the
+   surface is fully rough and nonmetallic. Red supplies ambient occlusion
+   by default. For packs with a shared occlusion and emission channel, click
+   **Red channel** to select **AO + glow**. Byte values 0–128 encode
+   occlusion and 128–255 encode emission in the albedo colour. This
+   choice is saved per material as `packed_glow`. Normal maps perturb lighting.
    Assign a height map to enable Relief for mesh displacement and
    close-up parallax. Height never generates a normal map. Drag a value
    or scroll over it to change the tile size or relief.
@@ -410,13 +420,18 @@ normally covered by water.
 3. Add one or more entries to `materials`, up to GL_MAX_ARRAY_TEXTURE_LAYERS.
    A material uses a PNG or JPEG `color`, optional greyscale `height`
    map, tile period `metres`, peak-to-peak
-   displacement `relief` in metres, `roughness` from 0 to 1 and optional
-   linear RGB `tint`. Textures are resampled to a common square resolution
+   displacement `relief` in metres and optional `normal` and `orm` maps.
+   Old tint and roughness multipliers are ignored and dropped on save.
+   Textures are resampled to a common square resolution
    up to 1024. Colour, height, normal and ORM use the same UVs, computed
    as (column, row) × grid spacing / tile period. Sculpting stretches the
    texture with the lattice, including on vertical faces and undercuts.
 4. Alpha is a zero-based palette coordinate. A value of 1.25 gives 75%
-   of layer 1 and 25% of layer 2. Missing alpha selects layer 0.
+   of layer 1 and 25% of layer 2 before height blending. Height maps
+   bias painted weights toward raised features. With no height maps
+   the weights stay linear. Missing alpha selects layer 0.
+   Vertex displacement filters heights at the grid spacing. The shader
+   offsets fine detail by at most one texture texel to limit UV distortion.
    The pixel shader mixes decoded corners, so adjacent IDs 0 and 3 do
    not introduce 1 and 2. One scalar cannot paint arbitrary independent
    weights across all layers at a single vertex.

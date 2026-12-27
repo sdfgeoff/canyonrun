@@ -267,7 +267,16 @@ impl Ui<'_> {
             if self.shift && id != "Colour" {
                 return Ok(Some(None));
             }
-            let mut items: Vec<_> = images.iter().map(|p| label(p)).collect();
+            let root = files::library(false);
+            let mut items: Vec<_> = images
+                .iter()
+                .map(|p| {
+                    p.strip_prefix(&root)
+                        .unwrap_or(p)
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
             items.push("Browse...".into());
             if id != "Colour" {
                 items.push("Clear".into())
@@ -816,16 +825,61 @@ impl Editor {
             let prev = self.doc.clone();
             let c = &mut self.doc.d.course;
             if let Some(i) = u.menu(
-                "BIOME",
-                329.,
-                c.biome,
-                ["Desert", "Glacier", "Forest", "Volcanic"]
+                "Light",
+                316.,
+                self.environment_group,
+                ["Fog", "Sun", "Ambient", "Sky", "Clouds", "Options"]
                     .map(String::from)
                     .to_vec(),
             ) {
-                c.biome = i
+                self.environment_group = i;
             }
-            if c.biome != prev.d.course.biome {
+            let e = &mut c.environment;
+            let mut rgb = match self.environment_group {
+                0 => Some(&mut e.fog),
+                1 => Some(&mut e.sunlight),
+                2 => Some(&mut e.ambient),
+                3 => Some(&mut e.zenith),
+                4 => Some(&mut e.cloud),
+                _ => None,
+            };
+            if let Some(color) = rgb.as_mut() {
+                for (j, label) in ["Red", "Green", "Blue"].iter().enumerate() {
+                    u.adjust(
+                        355. + j as f32 * 32.,
+                        label,
+                        &mut color[j],
+                        if self.environment_group == 1 {
+                            0.1
+                        } else {
+                            0.01
+                        },
+                        0.0..=20.,
+                    );
+                }
+            }
+            match self.environment_group {
+                0 => {
+                    u.adjust(451., "Density / km", &mut e.density, 0.02, 0.0..=50.);
+                }
+                1 => {
+                    u.adjust(451., "Azimuth", &mut e.azimuth, 1., -180.0..=180.);
+                    u.adjust(483., "Elevation", &mut e.elevation, 1., 0.0..=89.9);
+                }
+                4 => {
+                    u.adjust(451., "Coverage", &mut e.cloud_cover, 0.01, 0.0..=1.);
+                }
+                5 => {
+                    if u.button(16., 355., 268., "Water reflections", e.reflections) {
+                        e.reflections = !e.reflections;
+                    }
+                    if u.button(16., 389., 268., "Eruption in sky", e.eruption) {
+                        e.eruption = !e.eruption;
+                    }
+                }
+                _ => {}
+            }
+            if *e != prev.d.course.environment {
                 self.remember(prev)
             }
             if u.button(16., 524., 268., "Back to tools", true) {
@@ -1038,8 +1092,7 @@ impl Editor {
                     height: None,
                     metres: 10.,
                     relief: 0.15,
-                    roughness: 1.,
-                    tint: [1.; 3],
+                    packed_glow: false,
                 });
                 reload = true;
             }
@@ -1071,7 +1124,10 @@ impl Editor {
                     }
                     1 => m.height = p,
                     2 => m.normal = p,
-                    _ => m.orm = p,
+                    _ => {
+                        m.orm = p;
+                        m.packed_glow = false;
+                    }
                 }
                 reload = true;
             }
@@ -1084,7 +1140,22 @@ impl Editor {
             u.text(16., 438., "Relief", DIM);
             u.text(125., 438., "No height map", DIM);
         }
-        changed |= u.adjust(464., "Roughness", &mut m.roughness, 0.02, 0.0..=1.);
+        if m.orm.is_some()
+            && u.button(
+                16.,
+                464.,
+                268.,
+                if m.packed_glow {
+                    "Red channel  /  AO + glow"
+                } else {
+                    "Red channel  /  AO"
+                },
+                m.packed_glow,
+            )
+        {
+            m.packed_glow = !m.packed_glow;
+            changed = true;
+        }
 
         u.text(16., 518., "PAINT BRUSH", GOLD);
         u.adjust(546., "Radius m", &mut self.radius, 1., 0.5..=500.);

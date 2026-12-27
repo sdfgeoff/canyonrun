@@ -142,7 +142,7 @@ pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
     fs::rename(temp, path).map_err(err)
 }
 
-fn library(model: bool) -> PathBuf {
+pub(super) fn library(model: bool) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(if model {
         "assets/models"
     } else {
@@ -156,16 +156,21 @@ pub fn images() -> Vec<PathBuf> {
     entries(false, &["png", "jpg", "jpeg"])
 }
 fn entries(models: bool, extensions: &[&str]) -> Vec<PathBuf> {
-    let mut paths = fs::read_dir(library(models))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
+    let mut paths = Vec::new();
+    let mut dirs = vec![library(models)];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if !models && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                dirs.push(path);
+            } else if path
+                .extension()
                 .is_some_and(|s| extensions.iter().any(|ext| s.eq_ignore_ascii_case(ext)))
-        })
-        .collect::<Vec<_>>();
+            {
+                paths.push(path);
+            }
+        }
+    }
     paths.sort();
     paths
 }

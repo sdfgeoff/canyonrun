@@ -30,12 +30,16 @@ vec3 neighbour(ivec2 pixel) {
   pixel=clamp(pixel,ivec2(0),textureSize(fieldMap,0)-1);
   return gridPoint(pixel,texelFetch(fieldMap,pixel,0).xyz);
 }
-float fieldHeight(int id) {
-  float period=texelFetch(fieldParams,ivec2(0,id),0).w;
+// Choose a common footprint for all LODs to keep shared edge vertices identical.
+vec2 fieldHeight(int id, float coverage) {
+  vec4 params=texelFetch(fieldParams,ivec2(0,id),0);
+  if(params.y==0.) return vec2(0.,coverage);
   float relief=texelFetch(fieldParams,ivec2(1,id),0).y;
-  if(relief==0.) return 0.;
-  float h=textureLod(fieldTiles,vec3(Q.xy*gridRest.w/period,id),2.).a;
-  return (h-.5)*relief;
+  float stepUV=gridRest.w/params.w;
+  float lod=max(0.,log2(stepUV*float(textureSize(fieldTiles,0).x)));
+  float h=textureLod(fieldTiles,vec3(Q.xy*stepUV,id),lod).a-.5;
+  float w=coverage*exp2(10.*h);
+  return vec2(h*relief*w,w);
 }
 void main() {
   if(terrainPass){
@@ -51,8 +55,9 @@ void main() {
     Q=vec3(pixel,sampleData.a);
     M=vec2(-.28,0.);
     int id=int(Q.z);
-    float h=fieldHeight(id);
-    if(fract(Q.z)>0.) h=mix(h,fieldHeight(id+1),fract(Q.z));
+    vec2 sum=fieldHeight(id,1.-fract(Q.z));
+    if(fract(Q.z)>0.) sum+=fieldHeight(id+1,fract(Q.z));
+    float h=sum.x/sum.y;
     P=C+N*h;
     gl_Position=vp*vec4(P.xy,P.z-originZ,1.);
     return;

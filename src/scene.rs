@@ -22,8 +22,8 @@ pub fn aerial_heading(viewport: usize, t: f32) -> Vec3 {
     let angle = side * (0.55 * (0.49 * t - 0.9).sin());
     vec3(angle.sin(), 0., -angle.cos())
 }
-pub fn sky(k: usize) -> Vec3 {
-    rgb([0x8ed8f5, 0xb5dbfa, 0x9fdfdf, 0x796895][k])
+pub fn sky() -> Vec3 {
+    crate::lighting::Environment::default().fog.into()
 }
 pub(crate) fn rand(i: i32) -> f32 {
     let mut x = i as u32;
@@ -88,7 +88,7 @@ impl Gfx {
         let throat = pos + Vec3::Z * 1.25;
         let eye = throat + vec3(-angle.sin(), 0., angle.cos()) * 2.6;
         self.missile(pos, Vec3::NEG_Z, missile_color(0), true);
-        self.world(eye, throat, sky(0), 0., 0.54);
+        self.world(eye, throat, sky(), 0., 0.54);
     }
     pub fn missile_preview(&mut self) {
         let mid = vec3(0., 27., -56.);
@@ -97,7 +97,7 @@ impl Gfx {
             let pos = mid + vec3(0., (1.5 - i as f32) * 0.81, 0.);
             self.missile(pos, Vec3::NEG_Z, missile_color(i), true);
         }
-        self.world(eye, mid + Vec3::Z * 0.55, sky(0), 0., 0.66);
+        self.world(eye, mid + Vec3::Z * 0.55, sky(), 0., 0.66);
     }
     pub fn pickup(&mut self, p: Vec3, ammo: bool, time: f32) {
         self.model(
@@ -122,7 +122,7 @@ impl Gfx {
     pub fn race_view(&mut self, r: &Race, viewport: usize, id: usize, aerial: Option<f32>) -> Mat4 {
         let a = &r.pilots[id];
 
-        let k = r.k;
+        let fog = r.track.environment.fog.into();
 
         let forward = a.wreck.as_ref().map_or_else(
             || vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z),
@@ -328,7 +328,7 @@ impl Gfx {
             );
         }
         self.explosions(r, eye);
-        self.world(eye, look, sky(k), r.time, fov)
+        self.world(eye, look, fog, r.time, fov)
     }
 }
 

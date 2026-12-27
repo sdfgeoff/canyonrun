@@ -31,7 +31,7 @@ pub struct Track {
     pub load_error: std::sync::OnceLock<String>,
     pub length: f32,
     pub ceiling: f32,
-    pub biome: usize,
+    pub environment: crate::lighting::Environment,
     bounds: Vec<Node>,
     objects: Vec<[Vec3; 3]>,
 }
@@ -111,7 +111,7 @@ impl Track {
             route,
             distances,
             ceiling: c.ceiling,
-            biome: c.biome,
+            environment: c.environment,
             doc: doc.clone(),
             bounds: vec![],
             objects: vec![],
@@ -369,7 +369,7 @@ impl Course {
         use crate::hardware::Kind::*;
         let eye = Vec3::from(camera.eye);
         camera.sky(g);
-        g.light.biome = self.biome;
+        g.light.environment = self.environment;
         g.light.station = -eye.z;
         for item in &self.props {
             if eye.distance_squared(item.pos.into()) > crate::render::VIEW_DISTANCE.powi(2) {

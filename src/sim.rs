@@ -12,7 +12,7 @@ pub const CLOCK: u64 = 48_000;
 pub const STEP: u64 = CLOCK / 120;
 const PERIOD: u64 = CLOCK * 60 / 3000;
 pub const MOTOR: u64 = 4 * CLOCK;
-// Fixed reference in metres per second, independent of biome.
+// Fixed reference in metres per second, independent of environment.
 const MACH: f32 = 343.;
 pub const CRUISE: f32 = 1000. / 3.6;
 #[derive(Clone, Copy)]
@@ -313,7 +313,6 @@ pub struct Race {
     pub bursts: Vec<Burst>,
     pub frame_start: u64,
     pub drops: Vec<Pickup>,
-    pub k: usize,
     pub humans: usize,
     pub time: f32,
     pub tick: u64,
@@ -387,7 +386,6 @@ impl Race {
         Self::on(Track::standard(k), humans, ships)
     }
     pub fn on(track: Arc<Track>, humans: usize, ships: [usize; 4]) -> Self {
-        let k = track.biome;
         let n = if humans <= 1 { 4 } else { humans };
         let drops = track.drops();
         Self {
@@ -412,7 +410,6 @@ impl Race {
             track,
             frame_start: 0,
             drops,
-            k,
             humans,
             time: -3.,
             tick: 0,

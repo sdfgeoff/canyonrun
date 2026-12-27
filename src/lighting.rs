@@ -6,10 +6,95 @@ const RES: i32 = 1536;
 const RW: i32 = 512;
 const RH: i32 = 288;
 
+/// Linear RGB. Density is per kilometre, angles are degrees from -Z and the horizon.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Environment {
+    pub fog: [f32; 3],
+    pub density: f32,
+    pub sunlight: [f32; 3],
+    pub azimuth: f32,
+    pub elevation: f32,
+    pub ambient: [f32; 3],
+    pub zenith: [f32; 3],
+    pub cloud: [f32; 3],
+    pub cloud_cover: f32,
+    pub eruption: bool,
+    pub reflections: bool,
+}
+impl Default for Environment {
+    fn default() -> Self {
+        Self::legacy(0)
+    }
+}
+impl Environment {
+    // Import only. The renderer and editor use independent values.
+    pub fn legacy(index: usize) -> Self {
+        const OLD: [Environment; 4] = [
+            Environment {
+                fog: [0.54, 0.355, 0.26],
+                density: 1.42,
+                sunlight: [6.8, 5.16, 3.58],
+                azimuth: -53.13,
+                elevation: 40.55,
+                ambient: [0.18, 0.29, 0.49],
+                zenith: [0.025, 0.32, 0.59],
+                cloud: [2.4, 2.1, 1.86],
+                cloud_cover: 0.38,
+                eruption: false,
+                reflections: true,
+            },
+            Environment {
+                fog: [0.52, 0.69, 0.94],
+                density: 1.42,
+                sunlight: [4.1, 4.6, 5.35],
+                azimuth: 38.45,
+                elevation: 38.47,
+                ambient: [0.23, 0.42, 0.66],
+                zenith: [0.12, 0.32, 0.66],
+                cloud: [2.4, 2.1, 1.86],
+                cloud_cover: 0.38,
+                eruption: false,
+                reflections: true,
+            },
+            Environment {
+                fog: [0.53, 0.72, 0.78],
+                density: 1.71,
+                sunlight: [6.1, 5.82, 4.52],
+                azimuth: -135.57,
+                elevation: 47.88,
+                ambient: [0.22, 0.37, 0.46],
+                zenith: [0.083, 0.36, 0.86],
+                cloud: [2.4, 2.1, 1.86],
+                cloud_cover: 0.38,
+                eruption: false,
+                reflections: true,
+            },
+            Environment {
+                fog: [0.125, 0.088, 0.181],
+                density: 2.0,
+                sunlight: [2.48, 2.07, 2.32],
+                azimuth: 32.37,
+                elevation: 28.69,
+                ambient: [0.145, 0.142, 0.23],
+                zenith: [0.042, 0.026, 0.11],
+                cloud: [0.42, 0.21, 0.37],
+                cloud_cover: 0.82,
+                eruption: true,
+                reflections: false,
+            },
+        ];
+        OLD.get(index).copied().unwrap_or(OLD[0])
+    }
+    fn direction(self) -> Vec3 {
+        let (x, z) = self.azimuth.to_radians().sin_cos();
+        let (y, r) = self.elevation.clamp(0., 89.9).to_radians().sin_cos();
+        vec3(r * x, y, -r * z)
+    }
+}
 pub struct Lighting {
-    pub biome: usize,
+    pub environment: Environment,
     pub station: f32,
-    rock: Texture,
     foliage: Texture,
     noise: Texture,
     skin: Texture,
@@ -69,7 +154,6 @@ pub unsafe fn decode_map(g: &Context, data: &[u8], format: u32) -> Texture {
 impl Lighting {
     pub unsafe fn new(g: &Context, aircraft: [[Texture; 3]; 4], detail: Texture) -> Self {
         let load = |bytes: &[u8]| decode_map(g, bytes, SRGB8_ALPHA8);
-        let rock = load(include_bytes!("../assets/textures/sandstone.png"));
         let missile = load(crate::asset::MISSILE.png("base"));
         let skin = load(include_bytes!("../assets/textures/skin.png"));
         // Tileable RG random field. Bilinear filtering evaluates value noise
@@ -116,9 +200,8 @@ impl Lighting {
             include_str!("shaders/shadow.frag"),
         );
         Self {
-            biome: 0,
+            environment: Environment::default(),
             station: 0.,
-            rock,
             foliage,
             noise,
             skin,
@@ -142,13 +225,8 @@ impl Lighting {
         batch: &Batch,
     ) {
         let center = eye + (look - eye).normalize() * 84.;
-        let dir = [
-            vec3(-0.72, 0.77, -0.54),
-            vec3(0.54, 0.69, -0.68),
-            vec3(-0.5, 0.79, 0.51),
-            vec3(0.45, 0.46, -0.71),
-        ][self.biome]
-            .normalize();
+        let env = self.environment;
+        let dir = env.direction();
         // Snap projected centre to texels to reduce crawling under motion.
         let light = Mat4::look_at_rh(dir * 360., Vec3::ZERO, Vec3::Y);
         // Smaller viewports use the lower-left square of the same map.
@@ -193,7 +271,18 @@ impl Lighting {
         g.uniform_1_i32(u("leaves").as_ref(), 6);
         g.uniform_1_f32(u("shadowScale").as_ref(), res as f32 / RES as f32);
         g.uniform_1_f32(u("station").as_ref(), self.station);
-        g.uniform_1_i32(u("biome").as_ref(), self.biome as i32);
+        for (name, value) in [
+            ("sunlight", env.sunlight),
+            ("dome", env.ambient),
+            ("zenith", env.zenith),
+            ("cloudColor", env.cloud),
+        ] {
+            g.uniform_3_f32_slice(u(name).as_ref(), &value);
+        }
+        g.uniform_1_f32(u("fogDensity").as_ref(), env.density * 0.001);
+        g.uniform_1_f32(u("cloudCover").as_ref(), env.cloud_cover);
+        g.uniform_1_i32(u("eruptionEnabled").as_ref(), env.eruption as i32);
+        g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
         g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         for (i, name, t) in [
             (11, "detailAtlas", Some(self.detail)),
@@ -201,7 +290,6 @@ impl Lighting {
             (9, "aircraftOrm", None),
             (10, "aircraftNormal", None),
             (7, "randomField", Some(self.noise)),
-            (1, "rock", Some(self.rock)),
             (4, "skin", Some(self.skin)),
             (5, "missilePaint", Some(self.missile)),
             (2, "depthMap", Some(self.depth)),
@@ -212,8 +300,8 @@ impl Lighting {
             g.uniform_1_i32(u(name).as_ref(), i as i32);
         }
         g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
-        // Molten crust is emissive and never samples the reflected view.
-        if self.biome == 3 {
+
+        if !env.reflections {
             g.bind_framebuffer(FRAMEBUFFER, None);
             g.active_texture(TEXTURE0);
             g.enable(SCISSOR_TEST);
@@ -293,6 +381,7 @@ impl Batch<'_> {
         };
         // The array sampler must never alias a 2D sampler, even on a
         // frame with no terrain draws.
+        g.uniform_1_i32(g.get_uniform_location(program, "fieldOrm").as_ref(), 1);
         g.uniform_1_i32(g.get_uniform_location(program, "fieldTiles").as_ref(), 12);
         g.uniform_1_i32(g.get_uniform_location(program, "fieldDetail").as_ref(), 15);
         if !shadow {

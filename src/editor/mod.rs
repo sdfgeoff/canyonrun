@@ -35,7 +35,7 @@ struct DropSite {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "StoredCourse")]
 pub struct Course {
-    pub biome: usize,
+    pub environment: crate::lighting::Environment,
     ceiling: f32,
     route: Vec<Point>,
     start: usize,
@@ -47,6 +47,7 @@ pub struct Course {
 #[serde(default)]
 struct StoredCourse {
     biome: usize,
+    environment: Option<crate::lighting::Environment>,
     ceiling: Option<f32>,
     approach: Vec<Point>,
     route: Vec<Point>,
@@ -66,7 +67,9 @@ impl From<StoredCourse> for Course {
             .or_else(|| (!s.departure.is_empty()).then(|| route.len().saturating_sub(1)));
         route.extend(s.departure);
         let mut c = Self {
-            biome: s.biome.min(3),
+            environment: s
+                .environment
+                .unwrap_or_else(|| crate::lighting::Environment::legacy(s.biome)),
             ceiling: s.ceiling.unwrap_or(160.),
             route,
             start,
@@ -164,6 +167,7 @@ pub struct Editor {
     axis: usize,
     turn: f32,
     panel: Panel,
+    environment_group: usize,
     selecting: bool,
     sculpt_brush: usize,
     drag: Option<(usize, usize, Vec2)>,
@@ -242,9 +246,8 @@ impl Editor {
                     orm: None,
                     height: None,
                     metres: 8.,
-                    roughness: 0.86,
+                    packed_glow: false,
                     relief: 0.17,
-                    tint: [1.; 3],
                 }],
             },
             grid: Arc::new(Grid {
@@ -266,6 +269,7 @@ impl Editor {
             axis: 0,
             turn: 0.,
             panel: Panel::Tools,
+            environment_group: 0,
             selecting: false,
             sculpt_brush: 0,
             drag: None,
@@ -532,7 +536,7 @@ impl Editor {
         keys: &std::collections::HashSet<winit::keyboard::KeyCode>,
     ) {
         if self.terrain.is_none() {
-            let sky = crate::scene::sky(0);
+            let sky = crate::scene::sky();
             g.begin([0, 0, w, h], sky);
             if let Some(t) = &g.field {
                 let cam = t.camera;
@@ -565,12 +569,12 @@ impl Editor {
             Mat4::IDENTITY
         } else {
             let c = &self.doc.d.course;
-            g.begin([0, 0, w, h], crate::scene::sky(c.biome));
+            g.begin([0, 0, w, h], c.environment.fog.into());
             c.scene(g, &self.models, self.cam, true, self.turn / 0.48, true);
             g.world(
                 self.cam.eye.into(),
                 self.cam.target.into(),
-                crate::scene::sky(c.biome),
+                c.environment.fog.into(),
                 self.turn / 0.48,
                 crate::scene::FOV,
             )
@@ -608,6 +612,18 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn environment_import_and_round_trip() {
+        let mut c: Course = serde_json::from_str(r#"{"biome":3}"#).unwrap();
+        assert!(c.environment.eruption);
+        c.environment.reflections = true;
+        c.environment.fog = [0.2, 0.4, 0.65];
+        c.environment.azimuth = 65.;
+        let json = serde_json::to_value(&c).unwrap();
+        assert!(json.get("biome").is_none());
+        let saved: Course = serde_json::from_value(json).unwrap();
+        assert_eq!(saved.environment, c.environment);
+    }
     #[test]
     fn default_grid() {
         let editor = Editor::new();

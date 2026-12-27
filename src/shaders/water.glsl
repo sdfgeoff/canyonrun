@@ -22,7 +22,7 @@ void moltenSurface() {
     hot = mix(vec3(.093, .017, .011), hot, bank);
     hot += vec3(.058, .013, .012) * (1. - exp(-d * .007));
     color =
-        vec4(tonemap(mix(hot, air[3], 1. - exp(-pow(d * .0021, 1.42)))), 1.);
+        vec4(tonemap(mix(hot, fog, 1. - exp(-pow(d * fogDensity, 1.42)))), 1.);
 }
 
 void waterMaterial() {
@@ -33,11 +33,11 @@ void waterMaterial() {
         noise(flow) + .45 * noise(flow * 2.4 + time) + .23 * noise(flow * 4.6);
     vec2 waves = vec2(noise(flow * .57 + 41.) - .5, r - .85);
     n = normalize(vec3(.18 * waves.x, 1., .17 * waves.y));
-    reflected =
+    reflected = reflectWater ?
         texture(river, clamp(uv + waves * vec2(.019, .038) *
                                       clamp(70. / length(eye - P), .07, 1.),
                              .001, .999))
-            .rgb;
+            .rgb : dome;
     fresnel = .06 + .49 * pow(1. - abs(v.y), 3.);
     float depthFactor = 1. - smoothstep(1., 15., shore + noise(P.xz * .3) * 5.);
     base = C * (.29 + r * .35) * (1. + .73 * depthFactor);
@@ -63,7 +63,7 @@ void waterLight(inout vec3 rgb) {
     vec3 reflectionRay = reflect(-v, micro);
     float glitter = pow(max(0., dot(reflectionRay, sun)), 91.);
     float ripple = smoothstep(.26, .61, reflectionRay.y);
-    rgb += vis * (sunlight[biome] * glitter * 1.56 + air[biome] * ripple * .19);
+    rgb += vis * (sunlight * glitter * 1.56 + fog * ripple * .19);
     rgb *= .77 + .14 * noise(P.xz * .28);
     rgb +=
         riverLight * vec3(.012, .101, .092) * (.58 + .87 * noise(P.xz * .27));
