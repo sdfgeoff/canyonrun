@@ -16,6 +16,12 @@ pub fn dialog(title: &str, filter: &str, save: bool) -> Result<Option<PathBuf>, 
             env!("CARGO_MANIFEST_DIR")
         ));
     }
+    if !save && filter != "*.json" {
+        cmd.arg(format!(
+            "--filename={}/",
+            library(filter.contains("glb")).display()
+        ));
+    }
     if save {
         cmd.args(["--save", "--confirm-overwrite", "--filename=course.json"]);
     }
@@ -31,6 +37,9 @@ pub fn dialog(title: &str, filter: &str, save: bool) -> Result<Option<PathBuf>, 
     }
 }
 fn paths(d: &mut Description, mut f: impl FnMut(&mut PathBuf)) {
+    if let Some(path) = &mut d.background {
+        f(path)
+    }
     for m in &mut d.materials {
         f(&mut m.color);
         for p in [&mut m.height, &mut m.normal, &mut m.orm]
@@ -51,10 +60,19 @@ pub fn load(path: &Path) -> Result<Doc, String> {
     let base = path.parent().unwrap();
     let mut d: Description = serde_json::from_slice(&fs::read(&path).map_err(err)?).map_err(err)?;
     paths(&mut d, |p| {
-        *p = base
-            .join(&*p)
-            .canonicalize()
-            .unwrap_or_else(|_| base.join(&*p))
+        *p = base.join(&*p).canonicalize().unwrap_or_else(|_| {
+            let original = base.join(&*p);
+            // References saved before the library split.
+            if let (Some(parent), Some(name)) = (original.parent(), original.file_name()) {
+                if parent.canonicalize().ok().is_some_and(|dir| {
+                    dir == library(true).parent().unwrap()
+                        || dir == preset("highland").parent().unwrap()
+                }) {
+                    return library(original.extension().is_some_and(|s| s == "glb")).join(name);
+                }
+            }
+            original
+        })
     });
     let grid = Grid::read(&base.join(&d.map), d.origin.into(), d.spacing)?;
     Ok(Doc {
@@ -123,4 +141,32 @@ pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
     fs::write(&temp, json).map_err(err)?;
     fs::rename(scratch, target).map_err(err)?;
     fs::rename(temp, path).map_err(err)
+}
+
+fn library(model: bool) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(if model {
+        "assets/models"
+    } else {
+        "assets/textures"
+    })
+}
+pub fn models() -> Vec<PathBuf> {
+    entries(true, &["glb"])
+}
+pub fn images() -> Vec<PathBuf> {
+    entries(false, &["png", "jpg", "jpeg"])
+}
+fn entries(models: bool, extensions: &[&str]) -> Vec<PathBuf> {
+    let mut paths = fs::read_dir(library(models))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|s| extensions.iter().any(|ext| s.eq_ignore_ascii_case(ext)))
+        })
+        .collect::<Vec<_>>();
+    paths.sort();
+    paths
 }

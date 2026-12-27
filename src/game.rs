@@ -281,9 +281,11 @@ impl Game {
                         &format!("{}    /    0{} ", SHIPS[model].to_uppercase(), model + 1),
                         WHITE,
                     );
-                    if self.ready[i] {
-                        g.text(sw - 117., 34., 21., "READY", GOLD);
-                    }
+                    navigation(
+                        g,
+                        if self.ready[i] { "Unready" } else { "Ready" },
+                        self.ready[i],
+                    );
                     let stats = FLIGHT[model];
                     g.panel(0., sh - 88., sw, 88., INK);
                     let width = sw.min(1120.);
@@ -406,6 +408,7 @@ impl Game {
         if self.page == Course {
             g.panel(0., 0., sw, 84., INK);
             g.text(40., 32., 19., "02    /    SELECT COURSE", ICE);
+            navigation(g, "Select", false);
             g.panel(0., sh - 132., sw, 132., INK);
             g.text(
                 40.,
@@ -422,6 +425,8 @@ impl Game {
         } else if self.page == Help {
             g.panel(0., 0., sw, sh, INK);
             g.center(43., 34., "CONTROLS", WHITE);
+            g.panel(30., 34., 101., 40., ICE);
+            g.text(56., 46., 15., "Back", INK);
             g.text(
                 48.,
                 106.,
@@ -510,9 +515,140 @@ impl Game {
         g.flush();
     }
 }
+fn nav(size: Vec2) -> [(Vec2, f32, &'static str, Action); 4] {
+    let x = size.x;
+    [
+        (vec2(x - 428., 23.), 88., "Back", Action::Back),
+        (vec2(x - 330., 23.), 65., "<", Action::Prev),
+        (vec2(x - 255., 23.), 65., ">", Action::Next),
+        (vec2(x - 180., 23.), 155., "Select", Action::Ok),
+    ]
+}
+fn navigation(g: &mut Gfx, confirm: &str, ready: bool) {
+    for (p, w, label, a) in nav(g.size) {
+        let select = matches!(a, Action::Ok);
+        let name = if select { confirm } else { label };
+        g.panel(
+            p.x,
+            p.y,
+            w,
+            39.,
+            if select {
+                if ready {
+                    GOLD
+                } else {
+                    ICE
+                }
+            } else {
+                vec4(0.09, 0.17, 0.23, 1.)
+            },
+        );
+        g.text(
+            p.x + (w - g.text_width(15., name)) * 0.5,
+            p.y + 12.,
+            15.,
+            name,
+            if select { INK } else { WHITE },
+        );
+    }
+}
+impl Game {
+    pub fn pointer(&mut self, w: i32, h: i32, pos: Vec2, click: bool) {
+        if w <= 0 || h <= 0 || matches!(self.page, Fly | Editor) {
+            return;
+        }
+        let hit = |p: Vec2, x: f32, y: f32, w: f32, h: f32| {
+            p.x >= x && p.x < x + w && p.y >= y && p.y < y + h
+        };
+        let scale = (w as f32 / 950.).min(h as f32 / 540.);
+        let p = pos / scale;
+        match self.page {
+            Home => {
+                for j in 0..7 {
+                    if hit(p, 38., 219. + j as f32 * 43., 335., 38.) {
+                        self.choice = j;
+                        if click {
+                            self.action(0, Action::Ok)
+                        }
+                        return;
+                    }
+                }
+            }
+            Pause | Results => {
+                let p = pos * (540. / h as f32);
+                let (n, y, step) = if self.page == Pause {
+                    (3, 204., 54.)
+                } else {
+                    (2, 398., 43.)
+                };
+                for j in 0..n {
+                    if hit(
+                        p,
+                        (w as f32 * 270. / h as f32) - 130.,
+                        y + step * j as f32 - 9.,
+                        260.,
+                        40.,
+                    ) {
+                        self.choice = j;
+                        if click {
+                            self.action(0, Action::Ok)
+                        }
+                        return;
+                    }
+                }
+            }
+            Help if click && hit(p, 30., 34., 101., 40.) => self.action(0, Action::Back),
+            Hangar | Course if click => {
+                let n = if self.page == Hangar { self.n } else { 1 };
+                for i in 0..n {
+                    let [x, y, rw, rh] = viewport(i, n, w, h);
+                    let scale = (rw as f32 / 950.).min(rh as f32 / 540.);
+                    let local = (pos - vec2(x as f32, (h - y - rh) as f32)) / scale;
+                    for (at, width, _, a) in nav(vec2(rw as f32, rh as f32) / scale) {
+                        if hit(local, at.x, at.y, width, 39.) {
+                            self.action(i, a);
+                            return;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pointer_follows_each_player_at_odd_sizes() {
+        let (w, h) = (1281, 721);
+        let scale = (w as f32 / 950.).min(h as f32 / 540.);
+        for n in 1..=4 {
+            let mut game = Game::new();
+            game.pointer(w, h, vec2(120., 235. + (n - 1) as f32 * 43.) * scale, true);
+            assert_eq!(game.n, n);
+            assert_eq!(game.page, Course);
+            game.pointer(w, h, vec2(w as f32 - 220. * scale, 40. * scale), true);
+            assert_eq!(game.k, 1);
+            game.pointer(w, h, vec2(w as f32 - 80. * scale, 40. * scale), true);
+            assert_eq!(game.page, Hangar);
+            for i in 0..n {
+                let [x, y, rw, rh] = viewport(i, n, w, h);
+                let s = (rw as f32 / 950.).min(rh as f32 / 540.);
+                let button =
+                    |offset: f32| vec2((x + rw) as f32 - offset * s, (h - y - rh) as f32 + 40. * s);
+                let before = game.ships[i];
+                game.pointer(w, h, button(219.), true);
+                assert_eq!(game.ships[i], (before + 1) % 4);
+                game.pointer(w, h, button(75.), true);
+            }
+            assert_eq!(game.page, Fly);
+            game.action(0, Action::Back);
+            game.pointer(w, h, vec2(w as f32 / 2., 320. * h as f32 / 540.), true);
+            assert_eq!(game.page, Home);
+        }
+    }
     #[test]
     fn aerial_handoffs() {
         for n in 1..=4 {

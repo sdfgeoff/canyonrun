@@ -7,7 +7,7 @@ type Shape = LazyLock<Vec<Vertex>>;
 macro_rules! shapes {
     ($($id:ident = $name:literal),*) => {
         $(pub static $id:Shape = LazyLock::new(|| {
-            Model::new(include_bytes!(concat!("../assets/", $name, ".glb"))).expanded()
+            Model::new(include_bytes!(concat!("../assets/models/", $name, ".glb"))).expanded()
         });)*
     }
 }

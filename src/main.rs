@@ -643,6 +643,7 @@ fn main() {
         }
         game.race.approach(0.);
     }
+    let mut cursor = glam::Vec2::splat(-1.);
     let mut editing: Option<editor::Editor> = None;
     el.set_control_flow(ControlFlow::Poll);
     el.run(move |event, el| match event {
@@ -699,6 +700,27 @@ fn main() {
                 return;
             }
             match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    cursor = glam::vec2(position.x as f32, position.y as f32);
+                    let s = win.inner_size();
+                    game.pointer(s.width as i32, s.height as i32, cursor, false);
+                }
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    button,
+                    ..
+                } if camera.is_none() => {
+                    let s = win.inner_size();
+                    match button {
+                        winit::event::MouseButton::Left => {
+                            game.pointer(s.width as i32, s.height as i32, cursor, true)
+                        }
+                        winit::event::MouseButton::Right if game.page != Page::Home => {
+                            game.action(0, Action::Back)
+                        }
+                        _ => {}
+                    }
+                }
                 WindowEvent::CloseRequested => el.exit(),
                 WindowEvent::Focused(false) => {
                     held.clear();

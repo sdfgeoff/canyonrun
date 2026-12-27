@@ -143,3 +143,26 @@ impl Model {
         }
     }
 }
+impl Model {
+    pub fn preview(&self, g: &mut Gfx, path: &Path, angle: f32) {
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = -min;
+        for part in &self.0 {
+            for &(v, _, _, _) in &part.vertices {
+                min = min.min(v);
+                max = max.max(v)
+            }
+        }
+        let scale = 6. / (max - min).length().max(0.001);
+        let center = (min + max) * 0.5;
+        self.draw(
+            g,
+            &Prop {
+                path: path.into(),
+                pos: (Quat::from_rotation_y(angle) * (-center) * scale).into(),
+                rotation: [0., angle.to_degrees(), 0.],
+                scale,
+            },
+        );
+    }
+}

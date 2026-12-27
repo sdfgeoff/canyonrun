@@ -120,7 +120,7 @@ all racers (including solo AI) to cross and all human pilots to climb out.
 Run art/export.py on the edited asset and rebuild embedded assets. After
 editing a fighter or its cage, run the exporter on the fighter master.
 Each fighter GLB includes both visual LODs and a shared Physics line mesh.
-The game reads fighter GLBs from assets/ and embeds the smaller assets.
+The game reads fighter GLBs from assets/models/ and embeds the smaller assets.
 
 The Rust loader supports the layout produced by art/export.py. Each scene
 has flat root nodes and indexed triangles grouped by material. Geometry
@@ -257,7 +257,7 @@ lighting and fog. src/render.rs assembles one world program to preserve batching
    `Outer L`, `Exhaust R` and `Tip R` on the airframe. Both scenes share
    these seven named attachment nodes in game coordinates. The last two points
    are mirrored to place the opposite exhaust and wingtip trail.
-4. The clearance check reads the solid triangles from `assets/missile.glb`
+4. The clearance check reads the solid triangles from `assets/models/missile.glb`
    and checks all four stores against each other, the skin and the moving
    surfaces. It also casts a ray forward from the muzzle.
    Run the following from the repository root to check for intersections
@@ -345,7 +345,14 @@ after the camera pass.
 ### Map editor
 
 Choose **Map editor** on the home screen. The editor uses the game renderer
-and winit. File dialogs use Zenity on Linux.
+and winit. File dialogs use Zenity on Linux. Click menu rows and the buttons
+above each player viewport to choose a course and ready each fighter.
+Right-click to go back or pause a race.
+
+The game and editor share `assets/textures/` (PNG and JPEG) and
+`assets/models/` (GLB). Reopen Materials or Assets to rescan each folder.
+Choosing an external file links it in place. The Blender export script
+writes GLBs into the shared model folder.
 
 1. **Open** reads a JSON map, including Highland and the Redrock bend in
    `art/terrain`. **New** creates a flat grid with the current palette.
@@ -360,17 +367,27 @@ and winit. File dialogs use Zenity on Linux.
    it. They are linked by relative paths. Use **Save as** to keep an
    existing map unchanged.
 3. Fly with WASD, Q/E and Shift. Right-drag to look. Scroll to dolly.
-   Left-drag to sculpt, smooth or paint. **+ Material** starts with a PNG
+   In **Sculpt**, left-drag to raise, lower, smooth, paint, grab, twist,
+   pinch or flatten. Grab holds the original patch throughout the drag.
+   View follows the screen. Depth moves along the camera axis. Normal
+   follows the initial surface normal. X, Y and Z constrain the drag to
+   a world axis. **Texture** uses image brightness times alpha as a brush
+   mask. White gives full strength. **Wire** overlays the rendered triangles.
+   **Ceiling** draws a 20 m grid and colours terrain above it orange.
+   **Sky** accepts a panoramic image (ideally a 2:1 equirectangular map).
+   Shift-click Sky to restore the procedural background.
+4. **Materials** previews the selected layer. The base colour library
+   changes that layer's colour map. **+ Material** starts with a PNG
    or JPEG. Add optional height, normal and packed ORM images. Green
    multiplies roughness and blue supplies metallic. The AO channel is
    unused. Drag a value or scroll over it to change the tile size or relief.
-4. Choose **Assets** to load a static GLB, or choose **Pickups** or a
-   flight path. Click terrain to place an item at the selected offset.
+5. **Objects** previews assets and pickups. **Route** edits the approach,
+   race path and departure. Click terrain to place an item at the selected offset.
    Select a marker and drag an axis, or Shift-click to relocate it.
    Assets also have rotation rings and a uniform scale handle. Static
    triangle meshes use node transforms, vertex colours, base colour textures
    and scalar roughness and metallic factors.
-5. **Fly route** previews the ordered approach, route and departure at
+6. **Fly route** previews the ordered approach, route and departure at
    the selected speed. The ceiling limits route points in world Y. The
    preview follows straight segments and does not run combat or collision.
    Saved maps are editor documents. The race selector still runs the four
@@ -467,7 +484,7 @@ Engine loops share a playback clock and fade out when paused. All WAVs are embed
 Edit `art/missile.blend` and export with
 `blender -b art/missile.blend --python-exit-code 1 -P art/export.py`.
 Pack the updated **Missile paint** image before saving. The exporter copies
-its packed PNG into `assets/missile.glb`. The red stripe and fin tips are the
+its packed PNG into `assets/models/missile.glb`. The red stripe and fin tips are the
 team-colour mask. Player slots 1 through 4 use orange-red, cyan, lime and
 magenta, independent of ship choice. The missile vertex stream uses the
 three colour fields for UV and the material's flare flag. The engine draws

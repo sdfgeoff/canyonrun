@@ -6,7 +6,7 @@ import struct
 import bpy
 
 source = pathlib.Path(bpy.data.filepath)
-dest = source.parent.parent / 'assets' / source.with_suffix('.glb').name
+dest = source.parent.parent / 'assets' / 'models' / source.with_suffix('.glb').name
 fighter = source.stem in ('arrow', 'swift', 'volt', 'comet')
 missile = source.stem == 'missile'
 sockets = ['Gun exit', 'Inner R', 'Inner L', 'Outer R', 'Outer L', 'Exhaust R', 'Tip R']

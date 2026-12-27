@@ -354,35 +354,94 @@ impl Editor {
         ) {
             self.remember(prev)
         }
-        for (i, s) in TOOLS.iter().enumerate() {
-            if u.button(
-                16. + 91. * (i % 3) as f32,
-                157. + 33. * (i / 3) as f32,
-                86.,
-                s,
-                i == self.tool,
-            ) {
-                self.tool = i;
-                self.selected = None;
-                self.height = if i == 1 { 0. } else { 20. };
-                self.mode = 0;
+        let group = match self.tool {
+            0 => 0,
+            1 | 2 => 1,
+            _ => 2,
+        };
+        for (i, name) in ["SCULPT", "OBJECTS", "ROUTE"].iter().enumerate() {
+            if u.button(16. + 91. * i as f32, 154., 86., name, group == i) && group != i {
+                self.select_tool([0, 1, 4][i]);
+            }
+        }
+        if self.tool == 0 {
+            if u.button(16., 189., 131., "Brush", !self.materials_tab) {
+                self.materials_tab = false
+            }
+            if u.button(153., 189., 131., "Materials", self.materials_tab) {
+                self.images = files::images();
+                self.materials_tab = true;
+                self.brush = 3
+            }
+        } else {
+            let (first, count) = if self.tool < 3 { (1, 2) } else { (3, 3) };
+            let width = 273. / count as f32;
+            for (i, name) in TOOLS.iter().enumerate().skip(first).take(count) {
+                if u.button(
+                    16. + (i - first) as f32 * width,
+                    189.,
+                    width - 5.,
+                    name,
+                    self.tool == i,
+                ) {
+                    self.select_tool(i)
+                }
             }
         }
         u.g.panel(16., 231., 268., 1., TILE);
         if self.tool == 0 {
-            self.materials(u)
+            if u.button(16., 243., 84., "Wire", self.wire) {
+                self.wire = !self.wire
+            }
+            if u.button(106., 243., 86., "Ceiling", self.show_ceiling) {
+                self.show_ceiling = !self.show_ceiling
+            }
+            if u.button(198., 243., 86., "Sky...", self.doc.d.background.is_some()) {
+                let mut next = self.doc.clone();
+                next.d.background = if u.shift {
+                    None
+                } else if let Some(path) = files::dialog(
+                    "Sky panorama (2:1)",
+                    "*.png *.jpg *.jpeg *.PNG *.JPG",
+                    false,
+                )? {
+                    Some(path)
+                } else {
+                    return Ok(());
+                };
+                let prev = self.doc.clone();
+                self.replace(u.g, next)?;
+                self.remember(prev);
+            }
+            if self.materials_tab {
+                self.materials(u)
+            } else {
+                self.brush_settings(u)
+            }
         } else {
             self.objects(u)
         }
     }
-    fn materials(&mut self, u: &mut Ui) -> Result<(), String> {
-        for (i, name) in ["Raise", "Lower", "Smooth", "Paint", "X+", "X-", "Z+", "Z-"]
-            .iter()
-            .enumerate()
+    fn select_tool(&mut self, i: usize) {
+        self.tool = i;
+        self.selected = None;
+        self.height = if i == 1 { 0. } else { 20. };
+        self.mode = 0;
+        self.drag = None;
+        if i == 1 {
+            self.library = files::models();
+        }
+    }
+    fn brush_settings(&mut self, u: &mut Ui) -> Result<(), String> {
+        for (i, name) in [
+            "Raise", "Lower", "Smooth", "Paint", "Grab", "Twist", "Pinch", "Flatten",
+        ]
+        .iter()
+        .enumerate()
         {
             if u.button(
                 16. + 68. * (i % 4) as f32,
-                246. + 33. * (i / 4) as f32,
+                286. + 33. * (i / 4) as f32,
                 64.,
                 name,
                 self.brush == i,
@@ -390,13 +449,93 @@ impl Editor {
                 self.brush = i
             }
         }
-        u.adjust(318., "Radius m", &mut self.radius, 1., 0.5..=500.);
-        u.adjust(351., "Strength", &mut self.strength, 1., 1.0..=200.);
-        u.text(16., 397., "SURFACE", GOLD);
+        u.adjust(361., "Radius m", &mut self.radius, 1., 0.5..=500.);
+        match self.brush {
+            4 => {
+                for (i, name) in ["View", "Depth", "Normal", "X", "Y", "Z"]
+                    .iter()
+                    .enumerate()
+                {
+                    if u.button(
+                        16. + 91. * (i % 3) as f32,
+                        396. + 33. * (i / 3) as f32,
+                        86.,
+                        name,
+                        self.axis == i,
+                    ) {
+                        self.axis = i
+                    }
+                }
+            }
+            3 => {
+                let name = label(&self.doc.d.materials[self.layer].color);
+                u.cycle(399., &name, &mut self.layer, self.doc.d.materials.len());
+            }
+            5 => u.text(16., 406., "Drag sideways to twist.", DIM),
+            _ => {
+                u.adjust(396., "Strength", &mut self.strength, 1., 1.0..=200.);
+            }
+        }
+        u.text(16., 477., "BRUSH MASK", GOLD);
+        if u.button(16., 505., 131., "Soft round", self.mask.is_none()) {
+            self.mask = None
+        }
+        if u.button(153., 505., 131., "Texture...", self.mask.is_some()) {
+            if let Some(p) = files::dialog("Brush mask", "*.png *.jpg *.jpeg *.PNG *.JPG", false)? {
+                let im = image::open(&p).map_err(|e| e.to_string())?.to_luma_alpha8();
+                let gray = image::GrayImage::from_fn(im.width(), im.height(), |x, y| {
+                    let [l, a] = im.get_pixel(x, y).0;
+                    image::Luma([(l as u16 * a as u16 / 255) as u8])
+                });
+                self.mask = Some((p, gray))
+            }
+        }
+        if let Some((path, mask)) = &self.mask {
+            for y in 0..24 {
+                for x in 0..24 {
+                    let gray = mask.get_pixel(x * mask.width() / 24, y * mask.height() / 24)[0]
+                        as f32
+                        / 255.;
+                    u.g.panel(
+                        16. + x as f32 * 3.,
+                        544. + y as f32 * 3.,
+                        3.,
+                        3.,
+                        Vec3::splat(gray).extend(1.),
+                    )
+                }
+            }
+            u.text(
+                98.,
+                555.,
+                &label(path).chars().take(18).collect::<String>(),
+                WHITE,
+            );
+            u.text(98., 582., "White applies fully.", DIM);
+        } else {
+            u.text(16., 558., "Drag over the terrain.", DIM);
+            u.text(16., 584., "Shift-click Sky to reset.", DIM);
+        }
+        Ok(())
+    }
+    fn materials(&mut self, u: &mut Ui) -> Result<(), String> {
+        u.text(151., 288., "SURFACE", GOLD);
+        u.text(16., 463., "BASE COLOUR LIBRARY", GOLD);
         let filter = "*.png *.jpg *.jpeg *.PNG *.JPG";
         let mut next = self.doc.clone();
         let mut reload = false;
-        if u.button(156., 389., 128., "+ Material", false) {
+        let m = &mut next.d.materials[self.layer];
+        let mut textures = self.images.clone();
+        if !textures.contains(&m.color) {
+            textures.push(m.color.clone())
+        }
+        let mut index = textures.iter().position(|p| *p == m.color).unwrap();
+        if u.cycle(482., &label(&m.color), &mut index, textures.len()) {
+            m.color = textures[index].clone();
+            reload = true;
+        }
+
+        if u.button(150., 314., 134., "+ Material", false) {
             if let Some(color) = files::dialog("Base colour", filter, false)? {
                 next.d.materials.push(Material {
                     color,
@@ -426,7 +565,13 @@ impl Editor {
         .into_iter()
         .enumerate()
         {
-            if u.button(16. + i as f32 * 68., 458., 64., name, set) {
+            if u.button(
+                150. + (i % 2) as f32 * 69.,
+                349. + (i / 2) as f32 * 33.,
+                65.,
+                name,
+                set,
+            ) {
                 if i != 0 && u.shift {
                     *match i {
                         1 => &mut m.height,
@@ -445,10 +590,10 @@ impl Editor {
                 }
             }
         }
-        let mut changed = u.adjust(497., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
-        changed |= u.adjust(530., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
-        changed |= u.adjust(563., "Roughness", &mut m.roughness, 0.02, 0.0..=1.);
-        u.text(16., 608., "Drag values or use the wheel.", DIM);
+        let mut changed = u.adjust(520., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
+        changed |= u.adjust(553., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
+        changed |= u.adjust(586., "Roughness", &mut m.roughness, 0.02, 0.0..=1.);
+
         u.text(16., 628., "Shift-click a map to clear it.", DIM);
         if changed || reload {
             let prev = self.doc.clone();
@@ -473,40 +618,61 @@ impl Editor {
     }
     fn objects(&mut self, u: &mut Ui) -> Result<(), String> {
         if self.tool == 1 {
-            if u.button(16., 246., 268., "+ Import GLB", false) {
+            u.text(150., 249., "MODEL LIBRARY", GOLD);
+            if u.button(150., 280., 134., "+ Import GLB", false) {
                 if let Some(p) = files::dialog("Add static model", "*.glb *.GLB", false)? {
                     self.import(u.g, &p)?;
                     self.asset = Some(p);
                     self.selected = None;
                 }
             }
-            let mut assets: Vec<_> = self.models.keys().collect();
-            assets.sort();
+            let mut assets = self.library.clone();
+            for p in self.models.keys() {
+                if !assets.contains(p) {
+                    assets.push(p.clone())
+                }
+            }
             if !assets.is_empty() {
                 let mut i = assets
                     .iter()
-                    .position(|p| Some(*p) == self.asset.as_ref())
-                    .unwrap_or(0);
-                u.cycle(280., &label(assets[i]), &mut i, assets.len());
+                    .position(|p| Some(p) == self.asset.as_ref())
+                    .unwrap_or_else(|| {
+                        assets
+                            .iter()
+                            .position(|p| label(p) == "timing_pylon.glb")
+                            .unwrap_or(0)
+                    });
+                u.cycle(376., &label(&assets[i]), &mut i, assets.len());
+                let changed = self.asset.as_ref() != Some(&assets[i]);
                 self.asset = Some(assets[i].clone());
+                if changed {
+                    self.import(u.g, &assets[i])?;
+                }
             }
         } else if self.tool == 2 {
-            if u.button(16., 246., 131., "Ammo", self.ammo) {
+            if u.button(150., 267., 134., "Ammo", self.ammo) {
                 self.ammo = true
             }
-            if u.button(153., 246., 131., "Health", !self.ammo) {
+            if u.button(150., 305., 134., "Health", !self.ammo) {
                 self.ammo = false
             }
         } else {
             u.text(16., 249., "FLIGHT PLAN", COLORS[self.tool]);
             u.text(16., 279., "Click terrain to append a point.", DIM);
         }
-        u.adjust(318., "Offset m", &mut self.height, 1., -1000.0..=2000.);
+        let dy = if self.tool == 1 {
+            94.
+        } else if self.tool == 2 {
+            58.
+        } else {
+            0.
+        };
+        u.adjust(318. + dy, "Offset m", &mut self.height, 1., -1000.0..=2000.);
         let t = self.tool;
         let n = self.doc.d.course.len(t);
         u.text(
             16.,
-            365.,
+            365. + dy,
             &format!("{}   /   {}", TOOLS[t].to_uppercase(), n),
             GOLD,
         );
@@ -515,10 +681,11 @@ impl Editor {
             let title = self.selected.map_or("Select item".into(), |i| {
                 format!("{:03}    /    {n:03}", i + 1)
             });
-            if u.cycle(391., &title, &mut i, n) {
+            if u.cycle(391. + dy, &title, &mut i, n) {
                 self.selected = Some(i)
             }
-            if self.selected.is_none() && contains(u.p.pos, 52., 391., 196., 28.) && u.p.click {
+            if self.selected.is_none() && contains(u.p.pos, 52., 391. + dy, 196., 28.) && u.p.click
+            {
                 self.selected = Some(0)
             }
         }
@@ -529,7 +696,7 @@ impl Editor {
             let mut changed = false;
             if t == 1 {
                 for (j, name) in ["Move", "Rotate", "Scale"].iter().enumerate() {
-                    if u.button(16. + 91. * j as f32, 430., 86., name, self.mode == j) {
+                    if u.button(16. + 91. * j as f32, 430. + dy, 86., name, self.mode == j) {
                         self.mode = j
                     }
                 }
@@ -537,7 +704,7 @@ impl Editor {
                 let site = &mut c.pickups[i];
                 if u.button(
                     16.,
-                    430.,
+                    430. + dy,
                     268.,
                     if site.ammo {
                         "Change to health"
@@ -556,7 +723,7 @@ impl Editor {
                 {
                     if u.button(
                         16. + 137. * k as f32,
-                        430.,
+                        430. + dy,
                         131.,
                         ["Earlier", "Later"][k],
                         false,
@@ -567,13 +734,13 @@ impl Editor {
                     }
                 }
             }
-            if u.button(16., 467., 131., "Focus", false) {
+            if u.button(16., 467. + dy, 131., "Focus", false) {
                 self.cam = Camera {
                     eye: (pos + vec3(0., 15., 34.)).into(),
                     target: pos.into(),
                 }
             }
-            if u.button(153., 467., 131., "Delete", false) {
+            if u.button(153., 467. + dy, 131., "Delete", false) {
                 match t {
                     1 => {
                         c.props.remove(i);
@@ -593,7 +760,7 @@ impl Editor {
             }
             u.text(
                 16.,
-                513.,
+                504. + dy,
                 &format!("X {:.1}   Y {:.1}   Z {:.1}", pos.x, pos.y, pos.z),
                 WHITE,
             );
@@ -601,14 +768,17 @@ impl Editor {
                 u.text(16., 538., "Above ceiling - preview limited", GOLD)
             }
         }
-        u.text(16., 575., "Click to place or select.", DIM);
-        u.text(16., 597., "Drag a handle to transform.", DIM);
+        if t >= 3 {
+            u.text(16., 575., "Click to place or select.", DIM);
+            u.text(16., 597., "Drag a handle to transform.", DIM);
+        }
         u.text(16., 619., "Shift-click terrain to relocate.", DIM);
         Ok(())
     }
     fn viewport(&mut self, u: &mut Ui, vp: Mat4, dt: f32) {
         let size = u.g.size;
         let p = u.p;
+
         let inside = |v: Vec2| contains(v, WIDTH, TOP, size.x - WIDTH, size.y - TOP - FOOT);
         let hover = inside(p.pos);
         let click = hover && p.click;
@@ -760,17 +930,38 @@ impl Editor {
             self.selected = Some(i);
             return;
         }
+        if self.tool == 0 && matches!(self.brush, 4 | 5) && p.left && self.painting {
+            if let Some(stroke) = self.stroke {
+                line(u.g, stroke.start, p.pos, 2., GOLD);
+                ring(u.g, p.pos, 8., WHITE);
+                self.sculpt(u.g, stroke, p.pos, dt);
+            }
+            return;
+        }
         if !hover || p.right {
             return;
         }
         let xy = (p.pos / size - 0.5) * 2.;
         let ray = (vp.inverse().project_point3(vec3(xy.x, -xy.y, 0.)) - eye).normalize();
-        if let Some(pos) = self.terrain.as_ref().unwrap().pick(eye, ray) {
+        if let Some((pos, normal)) = self.terrain.as_ref().unwrap().pick(eye, ray) {
             if self.tool == 0 {
                 let r = self.radius * size.y / (2. * (0.5f32).tan() * (pos - eye).dot(dir));
                 ring(u.g, p.pos, r, WHITE);
                 if click || (p.left && inside(p.origin)) {
-                    self.apply(u.g, pos, dt.max(0.008))
+                    let right = dir.cross(Vec3::Y).normalize_or(Vec3::X);
+                    self.sculpt(
+                        u.g,
+                        sculpt::Stroke {
+                            point: pos,
+                            normal,
+                            start: p.pos,
+                            metres: self.radius / r,
+                            right,
+                            up: right.cross(dir),
+                        },
+                        p.pos,
+                        dt.max(0.008),
+                    )
                 }
             } else {
                 if let Some(q) = project(pos + Vec3::Y * self.height) {
@@ -778,7 +969,16 @@ impl Editor {
                     ring(u.g, q, 6., COLORS[self.tool])
                 }
                 if click {
-                    self.place(pos, u.shift)
+                    if self.tool == 1
+                        && !self
+                            .asset
+                            .as_ref()
+                            .is_some_and(|p| self.models.contains_key(p))
+                    {
+                        self.status = "Select a valid model first".into()
+                    } else {
+                        self.place(pos, u.shift)
+                    }
                 }
             }
         }

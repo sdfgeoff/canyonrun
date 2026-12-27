@@ -160,10 +160,10 @@ impl Gfx {
             font,
             widths,
             props: [
-                crate::asset::Model::new(include_bytes!("../assets/repair.glb"))
+                crate::asset::Model::new(include_bytes!("../assets/models/repair.glb"))
                     .expanded()
                     .into_flattened(),
-                crate::asset::Model::new(include_bytes!("../assets/ammo.glb"))
+                crate::asset::Model::new(include_bytes!("../assets/models/ammo.glb"))
                     .expanded()
                     .into_flattened(),
                 crate::asset::MISSILE.expanded().into_flattened(),

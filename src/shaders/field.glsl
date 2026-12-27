@@ -40,7 +40,8 @@ void fieldMaterial() {
                 texelFetch(fieldIDs,ivec2(lo.x,hi.y),0).r,texelFetch(fieldIDs,hi,0).r);
   vec4 s=vec4(0.);
   rough=0.; fieldBump=vec3(0.);
-  if(all(equal(ids,ids.xxxx))) {
+  if(abs(M.x+.29)<.001) fieldLayer(int(Q.z+.5),1.,s,rough);
+  else if(all(equal(ids,ids.xxxx))) {
     fieldMix(ids.x,1.,s,rough);
   } else {
     vec2 f=fract(coord);

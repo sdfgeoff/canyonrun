@@ -1,6 +1,8 @@
 mod files;
 mod import;
+mod preview;
 mod props;
+mod sculpt;
 use crate::{
     field::{Camera, Description, Grid, Material, Terrain},
     render::Gfx,
@@ -98,6 +100,15 @@ enum Request {
 }
 pub struct Editor {
     input: ui::Pointer,
+    library: Vec<PathBuf>,
+    images: Vec<PathBuf>,
+    wire: bool,
+    show_ceiling: bool,
+    materials_tab: bool,
+    mask: Option<(PathBuf, image::GrayImage)>,
+    stroke: Option<sculpt::Stroke>,
+    axis: usize,
+    turn: f32,
     panel: usize,
     drag: Option<(usize, Vec2)>,
     mode: usize,
@@ -147,6 +158,15 @@ impl Editor {
         };
         let mut ed = Self {
             input: Default::default(),
+            library: files::models(),
+            images: files::images(),
+            wire: false,
+            show_ceiling: false,
+            materials_tab: false,
+            mask: None,
+            stroke: None,
+            axis: 0,
+            turn: 0.,
             panel: 0,
             drag: None,
             mode: 0,
@@ -340,59 +360,6 @@ impl Editor {
             self.exit = true
         }
     }
-    fn apply(&mut self, g: &Gfx, p: Vec3, dt: f32) {
-        if !self.painting {
-            self.remember(self.doc.clone());
-            self.painting = true;
-        }
-        // Drop the renderer's read-only reference during a stroke. Only the
-        // first dab has to clone positions for the undo snapshot.
-        let t = self.terrain.as_mut().unwrap();
-        t.grid = Arc::new(Grid {
-            width: 0,
-            height: 0,
-            points: vec![],
-            pin: vec![],
-        });
-        let grid = Arc::make_mut(&mut self.doc.grid);
-        let w = grid.width;
-        let src = (self.brush == 2).then(|| grid.points.clone());
-        let mut lo = [w, grid.height];
-        let mut hi = [0, 0];
-        for (i, v) in grid.points.iter_mut().enumerate() {
-            let r = v.truncate().distance(p) / self.radius;
-            if r >= 1. {
-                continue;
-            }
-            lo[0] = lo[0].min(i % w);
-            lo[1] = lo[1].min(i / w);
-            hi[0] = hi[0].max(i % w);
-            hi[1] = hi[1].max(i / w);
-            let amount = (1. - r * r).powi(2) * self.strength * dt;
-            match self.brush {
-                0 => v.y += amount,
-                1 => v.y -= amount,
-                2 => {
-                    if i % w != 0 && i % w != w - 1 && i >= w && i + w < src.as_ref().unwrap().len()
-                    {
-                        let a = src.as_ref().unwrap();
-                        let center = (a[i - 1] + a[i + 1] + a[i + w] + a[i - w]) * 0.25;
-                        *v = v.lerp(center.with_w(v.w), amount.min(1.));
-                    }
-                }
-                3 => v.w = self.layer as f32,
-                4 => v.x += amount,
-                5 => v.x -= amount,
-                6 => v.z += amount,
-                _ => v.z -= amount,
-            }
-        }
-        let t = self.terrain.as_mut().unwrap();
-        t.grid = self.doc.grid.clone();
-        if lo[0] < w {
-            unsafe { t.refresh(&g.gl, lo, hi, self.brush == 3) }
-        }
-    }
     fn place(&mut self, p: Vec3, moving: bool) {
         let prev = self.doc.clone();
         let c = &mut self.doc.d.course;
@@ -461,6 +428,11 @@ impl Editor {
             self.cam.fly(keys, dt);
             view = self.cam
         }
+        self.turn += dt * 0.48;
+        let t = self.terrain.as_mut().unwrap();
+        t.wire = self.wire && self.preview.is_none();
+        t.ceiling =
+            (self.show_ceiling && self.preview.is_none()).then_some(self.doc.d.course.ceiling);
         std::mem::swap(&mut g.field, &mut self.terrain);
         view.begin(g, w, h);
         if let Some((p, f)) = jet {
@@ -471,6 +443,22 @@ impl Editor {
         }
         for item in &self.doc.d.course.props {
             self.models[&item.path].draw(g, item)
+        }
+        if let Some(y) = g.field.as_ref().and_then(|t| t.ceiling) {
+            let center = Vec3::from(view.eye).with_y(y);
+            for (x, z) in [
+                (-1., -1.),
+                (1., -1.),
+                (1., 1.),
+                (1., 1.),
+                (-1., 1.),
+                (-1., -1.),
+            ] {
+                let p = center + vec3(x, 0., z) * 780.;
+                g.translucent.extend(p.to_array());
+                g.translucent
+                    .extend([0., 1., 0., 1., 1., 1., -0.34, 0., 0., 0., 0.]);
+            }
         }
         let vp = g.world(
             view.eye.into(),
@@ -490,6 +478,13 @@ impl Editor {
             keys.contains(&winit::keyboard::KeyCode::ShiftLeft),
         );
         g.flush();
+        if self.preview.is_none()
+            && self.pending.is_none()
+            && self.panel == 0
+            && (matches!(self.tool, 1 | 2) || self.tool == 0 && self.materials_tab)
+        {
+            self.preview_tile(g, h, scale);
+        }
     }
 }
 impl Course {
@@ -542,7 +537,7 @@ mod tests {
         let path = dir.join("my course.json");
         let p = vec4(-383.5, 10.25, 255.5, 1.5);
         Arc::make_mut(&mut doc.grid).points[0] = p;
-        let prop = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/finish.glb");
+        let prop = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/finish.glb");
         doc.d.course.props.push(Prop {
             path: prop.clone(),
             pos: [2., 45., 1.],
@@ -557,6 +552,7 @@ mod tests {
         doc.d.course.route.push([3., 4., 5.]);
         doc.d.course.departure.push([4., 5., 6.]);
         doc.d.materials[0].metres = 23.;
+        doc.d.background = Some(doc.d.materials[0].color.clone());
         files::save(&doc, &path).unwrap();
         doc.d.course.ceiling = 94.;
         files::save(&doc, &path).unwrap();
@@ -564,6 +560,7 @@ mod tests {
         assert_eq!(loaded.grid.points[0], p);
         assert_eq!(loaded.d.materials[0].color, doc.d.materials[0].color);
         assert_eq!(loaded.d.materials[0].metres, 23.);
+        assert_eq!(loaded.d.background, doc.d.background);
         assert_eq!(loaded.d.course.props[0].path, prop);
         assert_eq!(
             serde_json::to_value(&loaded.d.course).unwrap(),

@@ -30,7 +30,7 @@ pub fn sockets(i: usize) -> [Vec3; 7] {
     Model::plane(i).mounts()
 }
 pub static MISSILE: LazyLock<Model> =
-    LazyLock::new(|| Model::new(include_bytes!("../assets/missile.glb")));
+    LazyLock::new(|| Model::new(include_bytes!("../assets/models/missile.glb")));
 const MOUNTS: [&str; 7] = [
     "Gun exit",
     "Inner R",
@@ -67,7 +67,7 @@ impl Model {
     // Keep only the sockets and cage on the CPU after uploading each fighter.
     pub fn plane(i: usize) -> Self {
         let name = crate::render::AIRFRAMES[i];
-        let path = format!("{}/assets/{name}.glb", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/assets/models/{name}.glb", env!("CARGO_MANIFEST_DIR"));
         let plane = Self::unpack(gltf::Gltf::open(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
         CAGES[i].get_or_init(|| plane.physics());
         SOCKETS[i].get_or_init(|| plane.mounts());

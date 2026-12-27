@@ -36,7 +36,7 @@ def geometry(obj, graph):
 
 def missile_vertices():
     # Load exactly the GLB used by the game, omitting the emissive plume.
-    path = Path(__file__).resolve().parent.parent / "assets/missile.glb"
+    path = Path(__file__).resolve().parent.parent / "assets/models/missile.glb"
     original = bpy.context.scene
     scratch = bpy.data.scenes.new("Store check")
     bpy.context.window.scene = scratch

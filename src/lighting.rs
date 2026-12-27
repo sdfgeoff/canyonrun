@@ -69,9 +69,9 @@ pub unsafe fn decode_map(g: &Context, data: &[u8], format: u32) -> Texture {
 impl Lighting {
     pub unsafe fn new(g: &Context, aircraft: [[Texture; 3]; 4], detail: Texture) -> Self {
         let load = |bytes: &[u8]| decode_map(g, bytes, SRGB8_ALPHA8);
-        let rock = load(include_bytes!("../assets/sandstone.png"));
+        let rock = load(include_bytes!("../assets/textures/sandstone.png"));
         let missile = load(crate::asset::MISSILE.png("base"));
-        let skin = load(include_bytes!("../assets/skin.png"));
+        let skin = load(include_bytes!("../assets/textures/skin.png"));
         // Tileable RG random field. Bilinear filtering evaluates value noise
         // with one fetch and two channels give procedural cells their centres.
         let values: Vec<u8> = (0..256 * 256 * 4)
@@ -278,8 +278,18 @@ impl Batch<'_> {
         // frame with no terrain draws.
         g.uniform_1_i32(g.get_uniform_location(program, "fieldTiles").as_ref(), 12);
         g.uniform_1_i32(g.get_uniform_location(program, "fieldDetail").as_ref(), 15);
+        if !shadow {
+            g.uniform_1_i32(
+                g.get_uniform_location(program, "hasBackdrop").as_ref(),
+                self.terrain.is_some_and(|t| t.has_background()) as i32,
+            );
+            g.uniform_1_f32(
+                g.get_uniform_location(program, "editCeiling").as_ref(),
+                self.terrain.and_then(|t| t.ceiling).unwrap_or(1e8),
+            );
+        }
         if let Some(t) = self.terrain {
-            t.draw(g, program);
+            t.draw(g, program, !auxiliary);
         }
         self.cache.draw(g, shadow);
         g.bind_vertex_array(Some(self.vao));

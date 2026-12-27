@@ -13,6 +13,8 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub struct Description {
     pub map: PathBuf,
+    #[serde(default)]
+    pub background: Option<PathBuf>,
     pub origin: [f32; 3],
     pub spacing: f32,
     pub materials: Vec<Material>,
@@ -233,6 +235,10 @@ pub struct Terrain {
     draws: Vec<(glow::VertexArray, glow::Buffer, i32)>,
     generation: u64,
     pub camera: Camera,
+    pub wire: bool,
+    pub swatch: bool,
+    pub ceiling: Option<f32>,
+    backdrop: Option<glow::Texture>,
 }
 impl Terrain {
     pub unsafe fn load(
@@ -355,6 +361,20 @@ impl Terrain {
             .max()
             .unwrap()
             .min(1024);
+        let sky = desc
+            .background
+            .map(|path| {
+                image::open(root.join(path))
+                    .map(|im| im.into_rgba8())
+                    .map_err(|e| e.to_string())
+            })
+            .transpose()?;
+        if sky
+            .as_ref()
+            .is_some_and(|im| im.width().max(im.height()) as usize > limit)
+        {
+            return Err("Background exceeds GPU limits".into());
+        }
         let make_array = |layers: Vec<image::RgbaImage>, format: u32| -> Result<_, String> {
             let array = g.create_texture()?;
             g.bind_texture(glow::TEXTURE_2D_ARRAY, Some(array));
@@ -433,7 +453,35 @@ impl Terrain {
         if camera.eye == camera.target {
             return Err("Eye and target must differ".into());
         }
+        let backdrop = if let Some(im) = sky {
+            let tex = g.create_texture()?;
+            g.bind_texture(glow::TEXTURE_2D, Some(tex));
+            g.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::SRGB8_ALPHA8 as i32,
+                im.width() as i32,
+                im.height() as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(im.as_raw())),
+            );
+            g.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_WRAP_T,
+                glow::CLAMP_TO_EDGE as i32,
+            );
+            g.generate_mipmap(glow::TEXTURE_2D);
+            Some(tex)
+        } else {
+            None
+        };
         Ok(Self {
+            wire: false,
+            swatch: false,
+            ceiling: None,
+            backdrop,
             grid,
             pad,
             patches,
@@ -447,6 +495,9 @@ impl Terrain {
         })
     }
     pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, far: f32) {
+        if self.swatch {
+            return;
+        }
         self.generation += 1;
         self.draws.clear();
         for (i, t) in self.patches.iter().enumerate() {
@@ -515,7 +566,7 @@ impl Terrain {
             false
         });
     }
-    pub unsafe fn draw(&self, g: &Context, program: glow::Program) {
+    pub unsafe fn draw(&self, g: &Context, program: glow::Program, main: bool) {
         for (i, name) in ["fieldTiles", "fieldIDs", "fieldParams", "fieldDetail"]
             .iter()
             .enumerate()
@@ -534,12 +585,35 @@ impl Terrain {
                 12 + i as i32,
             );
         }
-        for &(vao, ebo, count) in &self.draws {
-            g.bind_vertex_array(Some(vao));
-            g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
-            g.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
-        }
         g.active_texture(glow::TEXTURE0);
+        if let Some(t) = self.backdrop {
+            g.bind_texture(glow::TEXTURE_2D, Some(t))
+        }
+        if self.swatch {
+            return;
+        }
+        let draw = || {
+            for &(vao, ebo, count) in &self.draws {
+                g.bind_vertex_array(Some(vao));
+                g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
+                g.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
+            }
+        };
+        draw();
+        if self.wire && main {
+            let loc = g.get_uniform_location(program, "wireOverlay");
+            g.uniform_1_i32(loc.as_ref(), 1);
+            g.enable(glow::POLYGON_OFFSET_LINE);
+            g.polygon_offset(-1., -1.);
+            g.polygon_mode(glow::FRONT_AND_BACK, glow::LINE);
+            draw();
+            g.polygon_mode(glow::FRONT_AND_BACK, glow::FILL);
+            g.disable(glow::POLYGON_OFFSET_LINE);
+            g.uniform_1_i32(loc.as_ref(), 0);
+        }
+    }
+    pub fn has_background(&self) -> bool {
+        self.backdrop.is_some()
     }
 }
 
@@ -592,6 +666,9 @@ impl Camera {
 
 impl Terrain {
     pub unsafe fn dispose(mut self, g: &Context) {
+        if let Some(t) = self.backdrop {
+            g.delete_texture(t)
+        }
         for t in self.textures {
             g.delete_texture(t)
         }
@@ -679,7 +756,8 @@ impl Terrain {
             );
         }
     }
-    pub fn pick(&self, o: Vec3, d: Vec3) -> Option<Vec3> {
+    pub fn pick(&self, o: Vec3, d: Vec3) -> Option<(Vec3, Vec3)> {
+        let mut normal = Vec3::Y;
         let mut best = 1500f32;
         for p in &self.patches {
             let a = (p.min - o) / d;
@@ -704,13 +782,14 @@ impl Terrain {
                         let j = d.dot(q.cross(u)) / det;
                         let t = v.dot(q.cross(u)) / det;
                         if i >= 0. && j >= 0. && i + j <= 1. && t > 0. && t < best {
-                            best = t
+                            best = t;
+                            normal = u.cross(v).normalize() * det.signum();
                         }
                     }
                 }
             }
         }
-        (best < 1500.).then_some(o + d * best)
+        (best < 1500.).then_some((o + d * best, normal))
     }
 }
 #[cfg(test)]

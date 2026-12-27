@@ -1,0 +1,65 @@
+use super::*;
+const SIDE: f32 = 124.;
+impl Editor {
+    pub(super) fn preview_tile(&mut self, g: &mut Gfx, h: i32, scale: f32) {
+        let side = (SIDE * scale).round() as i32;
+        let top = if self.tool == 0 { 286. } else { 243. };
+        let rect = [
+            (16. * scale).round() as i32,
+            h - side - (top * scale).round() as i32,
+            side,
+            side,
+        ];
+        let bg = vec3(0.14, 0.205, 0.26);
+        g.begin(rect, bg);
+
+        match self.tool {
+            0 => {
+                // Use the terrain shader and its actual tile array on a 6 m sphere.
+                let t = self.terrain.as_mut().unwrap();
+                t.swatch = true;
+                let angle = self.turn * 0.35;
+                let vertex = |i: f32, j: f32| {
+                    let (a, b) = (i * std::f32::consts::TAU / 48.).sin_cos();
+                    let (y, r) = ((j / 24. - 0.5) * std::f32::consts::PI).sin_cos();
+                    vec3(a * r, y, b * r)
+                };
+                for j in 0..24 {
+                    for i in 0..48 {
+                        for (x, y) in [(0, 0), (1, 0), (1, 1), (1, 1), (0, 1), (0, 0)] {
+                            let n = vertex((i + x) as f32, (j + y) as f32);
+                            g.mesh.extend((n * 3.).to_array());
+                            g.mesh.extend(n.to_array());
+                            g.mesh
+                                .extend((Quat::from_rotation_y(angle) * n * 3.).to_array());
+                            g.mesh.extend([-0.29, 0., 0., 0., self.layer as f32]);
+                        }
+                    }
+                }
+                g.show_field = true;
+                std::mem::swap(&mut self.terrain, &mut g.field);
+            }
+            1 => {
+                if let Some(p) = &self.asset {
+                    if let Some(model) = self.models.get(p) {
+                        model.preview(g, p, self.turn);
+                    }
+                }
+            }
+            _ => {
+                g.model(
+                    4 + self.ammo as usize,
+                    Vec3::ZERO,
+                    Quat::from_rotation_y(self.turn),
+                    2.4,
+                );
+            }
+        }
+        g.lamps.push((vec3(-4., 4., 6.), vec3(4., 5., 7.), 12.));
+        g.world(vec3(0., 3., 8.), Vec3::ZERO, bg, 1., 0.91);
+        if self.tool == 0 {
+            std::mem::swap(&mut self.terrain, &mut g.field);
+            self.terrain.as_mut().unwrap().swatch = false;
+        }
+    }
+}
