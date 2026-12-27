@@ -105,6 +105,7 @@ pub struct Lighting {
     depth_fb: Framebuffer,
     reflection_fb: Framebuffer,
     depth_program: Program,
+    pub(crate) terrain_program: Program,
 }
 unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -> Texture {
     let t = g.create_texture().unwrap();
@@ -210,6 +211,19 @@ impl Lighting {
             depth_fb,
             reflection_fb,
             depth_program,
+            terrain_program: program(
+                g,
+                include_str!("shaders/world.vert"),
+                concat!(
+                    include_str!("shaders/common.glsl"),
+                    "#define FIELD_PASS\n",
+                    include_str!("shaders/field.glsl"),
+                    include_str!("shaders/shade.glsl"),
+                    include_str!("shaders/lighting.glsl"),
+                    include_str!("shaders/fog.glsl"),
+                    include_str!("shaders/field.frag"),
+                ),
+            ),
         }
     }
     pub unsafe fn passes(
@@ -263,24 +277,30 @@ impl Lighting {
         );
         batch.draw(g, self.depth_program, None, true, shadow);
         g.disable(POLYGON_OFFSET_FILL);
-        g.use_program(Some(world));
-        let u = |s| g.get_uniform_location(world, s);
-        g.uniform_1_i32(u("leaves").as_ref(), 6);
-        g.uniform_1_f32(u("shadowScale").as_ref(), res as f32 / RES as f32);
-        g.uniform_1_f32(u("station").as_ref(), self.station);
-        for (name, value) in [
-            ("sunlight", env.sunlight),
-            ("dome", env.ambient),
-            ("zenith", env.zenith),
-            ("cloudColor", env.cloud),
-        ] {
-            g.uniform_3_f32_slice(u(name).as_ref(), &value);
+        for program in [self.terrain_program, world] {
+            g.use_program(Some(program));
+            let u = |s| g.get_uniform_location(program, s);
+
+            g.uniform_1_i32(u("depthMap").as_ref(), 2);
+            g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
+            g.uniform_1_i32(u("leaves").as_ref(), 6);
+            g.uniform_1_f32(u("shadowScale").as_ref(), res as f32 / RES as f32);
+            g.uniform_1_f32(u("station").as_ref(), self.station);
+            for (name, value) in [
+                ("sunlight", env.sunlight),
+                ("dome", env.ambient),
+                ("zenith", env.zenith),
+                ("cloudColor", env.cloud),
+            ] {
+                g.uniform_3_f32_slice(u(name).as_ref(), &value);
+            }
+            g.uniform_1_f32(u("fogDensity").as_ref(), env.density * 0.001);
+            g.uniform_1_f32(u("cloudCover").as_ref(), env.cloud_cover);
+            g.uniform_1_i32(u("eruptionEnabled").as_ref(), env.eruption as i32);
+            g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
+            g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         }
-        g.uniform_1_f32(u("fogDensity").as_ref(), env.density * 0.001);
-        g.uniform_1_f32(u("cloudCover").as_ref(), env.cloud_cover);
-        g.uniform_1_i32(u("eruptionEnabled").as_ref(), env.eruption as i32);
-        g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
-        g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
+        let u = |s| g.get_uniform_location(world, s);
         for (i, name, t) in [
             (11, "detailAtlas", Some(self.detail)),
             (8, "aircraftBase", None),
@@ -295,7 +315,6 @@ impl Lighting {
             g.bind_texture(TEXTURE_2D, t);
             g.uniform_1_i32(u(name).as_ref(), i as i32);
         }
-        g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
 
         if !env.reflections {
             g.bind_framebuffer(FRAMEBUFFER, None);
@@ -307,13 +326,17 @@ impl Lighting {
         g.viewport(0, 0, RW, RH);
         g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
         let mirror = vec3(1., -1., 1.);
-        g.uniform_1_i32(u("reflection").as_ref(), 1);
-        g.uniform_matrix_4_f32_slice(
-            u("vp").as_ref(),
-            false,
-            &(vp * Mat4::from_scale(mirror)).to_cols_array(),
-        );
-        g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
+        for program in [self.terrain_program, world] {
+            g.use_program(Some(program));
+            let u = |s| g.get_uniform_location(program, s);
+            g.uniform_1_i32(u("reflection").as_ref(), 1);
+            g.uniform_matrix_4_f32_slice(
+                u("vp").as_ref(),
+                false,
+                &(vp * Mat4::from_scale(mirror)).to_cols_array(),
+            );
+            g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
+        }
         batch.draw(
             g,
             world,
@@ -325,9 +348,13 @@ impl Lighting {
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
         g.enable(SCISSOR_TEST);
-        g.uniform_1_i32(u("reflection").as_ref(), 0);
-        g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
-        g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
+        for program in [self.terrain_program, world] {
+            g.use_program(Some(program));
+            let u = |s| g.get_uniform_location(program, s);
+            g.uniform_1_i32(u("reflection").as_ref(), 0);
+            g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
+            g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
+        }
     }
 }
 
@@ -377,21 +404,33 @@ impl Batch<'_> {
         };
         // The array sampler must never alias a 2D sampler, even on a
         // frame with no terrain draws.
-        g.uniform_1_i32(g.get_uniform_location(program, "fieldOrm").as_ref(), 1);
         g.uniform_1_i32(g.get_uniform_location(program, "fieldTiles").as_ref(), 12);
-        g.uniform_1_i32(g.get_uniform_location(program, "fieldDetail").as_ref(), 15);
         if !shadow {
             g.uniform_1_i32(
                 g.get_uniform_location(program, "hasBackdrop").as_ref(),
                 self.terrain.is_some_and(|t| t.has_background()) as i32,
             );
-            g.uniform_1_f32(
-                g.get_uniform_location(program, "editCeiling").as_ref(),
-                self.terrain.and_then(|t| t.ceiling).unwrap_or(1e8),
-            );
         }
         if let Some(t) = self.terrain {
-            t.draw(g, program, !auxiliary, clip);
+            if let Some(l) = lighting {
+                let field = l.terrain_program;
+                g.use_program(Some(field));
+                g.uniform_1_f32(
+                    g.get_uniform_location(field, "editCeiling").as_ref(),
+                    t.ceiling.unwrap_or(1e8),
+                );
+                // Clip the mirrored terrain at the waterline before fragment shading.
+                if auxiliary {
+                    g.enable(CLIP_DISTANCE0);
+                }
+                t.draw(g, field, !auxiliary, clip);
+                if auxiliary {
+                    g.disable(CLIP_DISTANCE0);
+                }
+                g.use_program(Some(program));
+            } else {
+                t.draw(g, program, false, clip);
+            }
         }
 
         self.hardware.draw(g, program, false);

@@ -59,6 +59,7 @@ void main() {
     if(fract(Q.z)>0.) sum+=fieldHeight(id+1,fract(Q.z));
     float h=sum.x/sum.y;
     P=C+N*h;
+    gl_ClipDistance[0] = P.y - .05; // Enabled only in the reflection pass.
     gl_Position=vp*vec4(P.xy,P.z-originZ,1.);
     return;
   }
@@ -86,6 +87,7 @@ void main() {
       M=vec2(-5.,0.);
       Q=vec3(pos.xy/albedo.x,material.y);
     }
+    gl_ClipDistance[0] = P.y - .05; // Enabled only in the reflection pass.
     gl_Position=vp*vec4(P.xy,P.z-originZ,1.);
     return;
   }

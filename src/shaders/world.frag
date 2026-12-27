@@ -1,9 +1,7 @@
-uniform bool propTexture, hasBackdrop, wireOverlay;
+uniform bool propTexture, hasBackdrop;
 uniform sampler2D backdrop;
-uniform float editCeiling;
 // Material routing for the shared, batched world draw.
 void main() {
-  if(wireOverlay){color=vec4(.025,.10,.13,1.);return;}
   if(abs(M.x+.34)<.001){
     vec2 uv=P.xz/20.;
     vec2 edge=abs(fract(uv-.5)-.5)/max(fwidth(uv),vec2(.00001));
@@ -46,12 +44,10 @@ void main() {
   riverLight = foam = fresnel = 0.;
   reflected = vec3(0.);
   if (water) waterMaterial();
-  else if (abs(M.x+.28)<.001) fieldMaterial();
   else if (M.x < 0.) terrainMaterial();
   else if (M.x==2.375) {metal=-M.y; rough=max(.08,Q.z); if(propTexture)base*=texture(aircraftBase,Q.xy).rgb;}
   else vehicleMaterial();
 
-  if(abs(M.x+.28)<.001 && P.y>editCeiling)base=mix(base,vec3(1.,.17,.03),.56);
   vec3 rgb = illuminate();
   rgb = mix(rgb, vec3(.61, .87, .91) * (.46 + .7 * vis), clamp(foam, 0., 1.));
   if (reflection) {

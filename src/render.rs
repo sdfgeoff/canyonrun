@@ -64,7 +64,6 @@ impl Gfx {
                 include_str!("shaders/common.glsl"),
                 include_str!("shaders/sky.glsl"),
                 include_str!("shaders/terrain.glsl"),
-                include_str!("shaders/field.glsl"),
                 include_str!("shaders/vehicles.glsl"),
                 include_str!("shaders/water.glsl"),
                 include_str!("shaders/shade.glsl"),
@@ -216,7 +215,7 @@ impl Gfx {
         v.len() as i32 / stride
     }
     pub fn world(&mut self, eye: Vec3, look: Vec3, fog: Vec3, time: f32, fov: f32) -> Mat4 {
-        let [x, y, w, h] = self.rect;
+        let [_, _, w, h] = self.rect;
         let up = if (look - eye).normalize().y.abs() > 0.999999 {
             Vec3::NEG_Z
         } else {
@@ -256,22 +255,24 @@ impl Gfx {
             let g = &self.gl;
             g.enable(glow::DEPTH_TEST);
             g.disable(glow::BLEND);
-            g.use_program(Some(self.world));
-            let u = |s| g.get_uniform_location(self.world, s);
-            // Project from a nearby origin so centimetre offsets on the finish
-            // beam survive at stations 10–14 km from world zero.
+            // Keep both linked programs on the same camera and cluster data.
+            // Keep centimetre offsets visible even 14 km from world zero.
             let mut relative = v;
             relative.w_axis = (-(Mat3::from_mat4(v) * eye.with_z(0.))).extend(1.);
             let vp = p * relative;
-            g.uniform_1_f32(u("originZ").as_ref(), eye.z);
-            g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
-            g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
-            g.uniform_3_f32_slice(u("fog").as_ref(), &fog.to_array());
-            g.uniform_4_f32(u("rect").as_ref(), x as f32, y as f32, w as f32, h as f32);
-            g.uniform_1_f32(u("time").as_ref(), time);
-            g.uniform_4_u32_slice(u("bins[0]").as_ref(), &bins);
-            g.uniform_4_f32_slice(u("lights[0]").as_ref(), &lights);
-            g.uniform_3_f32_slice(u("power[0]").as_ref(), &power);
+            for program in [self.light.terrain_program, self.world] {
+                g.use_program(Some(program));
+                let u = |s| g.get_uniform_location(program, s);
+                g.uniform_1_f32(u("originZ").as_ref(), eye.z);
+                g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
+                g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
+                g.uniform_3_f32_slice(u("fog").as_ref(), &fog.to_array());
+                g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
+                g.uniform_1_f32(u("time").as_ref(), time);
+                g.uniform_4_u32_slice(u("bins[0]").as_ref(), &bins);
+                g.uniform_4_f32_slice(u("lights[0]").as_ref(), &lights);
+                g.uniform_3_f32_slice(u("power[0]").as_ref(), &power);
+            }
             let solids = (self.mesh.len() / 14) as i32;
             self.mesh.append(&mut self.translucent);
             let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
@@ -295,7 +296,6 @@ impl Gfx {
             };
             self.light.passes(g, self.world, eye, look, vp, &batch);
             let view = self.post.begin(g, w, h);
-            g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
             batch.draw(g, self.world, Some(&self.light), false, p * v);
             g.active_texture(glow::TEXTURE0);
             if !self.plume.is_empty() || self.hardware.burning() {

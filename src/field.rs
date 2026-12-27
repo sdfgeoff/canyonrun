@@ -6,7 +6,7 @@ use glow::{Context, HasContext};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
@@ -286,7 +286,7 @@ pub struct Terrain {
     environment: crate::lighting::Environment,
     origin: Vec3,
     vao: glow::VertexArray,
-    topology: HashMap<(usize, usize, usize, u8), Topology>,
+    topology: BTreeMap<(usize, usize, usize, u8), Topology>,
     pub camera: Camera,
     pub wire: bool,
     pub ceiling: Option<f32>,
@@ -596,7 +596,7 @@ impl Terrain {
                 }
             }
             self.topology
-                .entry((t.w, t.h, step, mask))
+                .entry((step, t.w, t.h, mask))
                 .or_insert_with(|| {
                     let data = indices(t.w, t.h, step, mask);
                     let ebo = g.create_buffer().unwrap();
@@ -657,6 +657,7 @@ impl Terrain {
         );
         let draw = || {
             let mut batch = [[0i32; 3]; 128];
+            // Fine patches first so nearby terrain can occlude distant fragments.
             for topology in self.topology.values() {
                 let mut n = 0;
                 let submit = |tiles: &[[i32; 3]]| {
@@ -953,7 +954,7 @@ mod tests {
                         step
                     }
                 };
-                let mut edges = HashMap::new();
+                let mut edges = std::collections::HashMap::new();
                 let mut area = 0;
                 let p =
                     |i: u16| ivec2((i as usize % (w + 1)) as i32, (i as usize / (w + 1)) as i32);

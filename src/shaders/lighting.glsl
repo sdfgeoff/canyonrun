@@ -13,7 +13,9 @@ float lightVisibility(vec3 p) {
 vec3 illuminate() {
   vec3 rgb = base * dome * surfaceAO * (1. - metal) + fieldEmission +
              shade(n, v, sun, base, metal, rough) * sunlight * vis;
+#ifndef FIELD_PASS
   if (M.x >= 0.) environmentLight(rgb);
+#endif
   if (!reflection) {
     ivec2 tile =
         clamp(ivec2((gl_FragCoord.xy - rect.xy) / rect.zw * vec2(8, 5)),
@@ -30,6 +32,8 @@ vec3 illuminate() {
              att * att;
     }
   }
+#ifndef FIELD_PASS
   if (aircraft) aircraftEmission(rgb);
+#endif
   return rgb + base * max(0., M.y);
 }
