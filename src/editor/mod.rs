@@ -29,39 +29,90 @@ struct DropSite {
     ammo: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredCourse")]
 pub struct Course {
     ceiling: f32,
-    approach: Vec<Point>,
     route: Vec<Point>,
-    departure: Vec<Point>,
+    start: usize,
+    finish: Option<usize>,
     pickups: Vec<DropSite>,
     props: Vec<Prop>,
 }
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct StoredCourse {
+    ceiling: Option<f32>,
+    approach: Vec<Point>,
+    route: Vec<Point>,
+    departure: Vec<Point>,
+    start: usize,
+    finish: Option<usize>,
+    pickups: Vec<DropSite>,
+    props: Vec<Prop>,
+}
+impl From<StoredCourse> for Course {
+    fn from(s: StoredCourse) -> Self {
+        let mut route = s.approach;
+        let start = route.len() + s.start.min(s.route.len());
+        route.extend(s.route);
+        let finish = s
+            .finish
+            .or_else(|| (!s.departure.is_empty()).then(|| route.len().saturating_sub(1)));
+        route.extend(s.departure);
+        let mut c = Self {
+            ceiling: s.ceiling.unwrap_or(160.),
+            route,
+            start,
+            finish,
+            pickups: s.pickups,
+            props: s.props,
+        };
+        c.normalize_markers();
+        c
+    }
+}
 impl Default for Course {
     fn default() -> Self {
-        Self {
-            ceiling: 160.,
-            approach: vec![],
-            route: vec![],
-            departure: vec![],
-            pickups: vec![],
-            props: vec![],
-        }
+        StoredCourse::default().into()
     }
 }
 impl Course {
+    fn end(&self) -> usize {
+        self.finish.unwrap_or(self.route.len().saturating_sub(1))
+    }
+    fn normalize_markers(&mut self) {
+        let last = self.route.len().saturating_sub(1);
+        self.start = self.start.min(last.saturating_sub(1));
+        if last == 0 {
+            self.finish = None
+        }
+        if let Some(end) = &mut self.finish {
+            *end = (*end).clamp(self.start + 1, last)
+        }
+    }
+    fn remove_node(&mut self, i: usize) {
+        self.route.remove(i);
+        if self.start > i {
+            self.start -= 1
+        }
+        if let Some(end) = &mut self.finish {
+            if *end > i {
+                *end -= 1
+            }
+        }
+        self.normalize_markers()
+    }
     fn flight(&self) -> Vec<Vec3> {
-        self.approach
+        self.route
             .iter()
-            .copied()
-            .map(Vec3::from)
-            .chain(
-                self.route
-                    .iter()
-                    .map(|p| vec3(p[0], p[1].min(self.ceiling), p[2])),
-            )
-            .chain(self.departure.iter().copied().map(Vec3::from))
+            .enumerate()
+            .map(|(i, &point)| {
+                let mut p = Vec3::from(point);
+                if (self.start..=self.end()).contains(&i) {
+                    p.y = p.y.min(self.ceiling)
+                }
+                p
+            })
             .collect()
     }
 }
@@ -104,14 +155,14 @@ pub struct Editor {
     images: Vec<PathBuf>,
     wire: bool,
     show_ceiling: bool,
-    materials_tab: bool,
+    popup: Option<ui::Popup>,
     mask: Option<(PathBuf, image::GrayImage)>,
     stroke: Option<sculpt::Stroke>,
     axis: usize,
     turn: f32,
     panel: usize,
-    drag: Option<(usize, Vec2)>,
-    mode: usize,
+    drag: Option<(usize, usize, Vec2)>,
+
     doc: Doc,
     path: Option<PathBuf>,
     cam: Camera,
@@ -162,14 +213,14 @@ impl Editor {
             images: files::images(),
             wire: false,
             show_ceiling: false,
-            materials_tab: false,
+            popup: None,
             mask: None,
             stroke: None,
             axis: 0,
             turn: 0.,
             panel: 0,
             drag: None,
-            mode: 0,
+
             doc,
             path: Some(path),
             cam: t.camera,
@@ -231,7 +282,7 @@ impl Editor {
         self.doc = doc;
         self.selected = None;
         self.drag = None;
-        self.mode = 0;
+
         self.painting = false;
         self.layer = self.layer.min(self.doc.d.materials.len() - 1);
         Ok(())
@@ -368,7 +419,7 @@ impl Editor {
             match self.tool {
                 1 => c.props[i].pos = pos,
                 2 => c.pickups[i].pos = pos,
-                t => c.path(t)[i] = pos,
+                _ => c.route[i] = pos,
             }
         } else {
             self.selected = Some(match self.tool {
@@ -392,8 +443,8 @@ impl Editor {
                     });
                     c.pickups.len() - 1
                 }
-                t => {
-                    let path = c.path(t);
+                _ => {
+                    let path = &mut c.route;
                     path.push(pos);
                     path.len() - 1
                 }
@@ -481,27 +532,18 @@ impl Editor {
         if self.preview.is_none()
             && self.pending.is_none()
             && self.panel == 0
-            && (matches!(self.tool, 1 | 2) || self.tool == 0 && self.materials_tab)
+            && (matches!(self.tool, 1 | 2) || self.tool == 0 && self.brush == 3)
         {
             self.preview_tile(g, h, scale);
         }
     }
 }
 impl Course {
-    fn path(&mut self, t: usize) -> &mut Vec<Point> {
-        match t {
-            3 => &mut self.approach,
-            4 => &mut self.route,
-            _ => &mut self.departure,
-        }
-    }
     fn position(&self, t: usize, i: usize) -> Point {
         match t {
             1 => self.props[i].pos,
             2 => self.pickups[i].pos,
-            3 => self.approach[i],
-            4 => self.route[i],
-            _ => self.departure[i],
+            _ => self.route[i],
         }
     }
 }
@@ -513,9 +555,15 @@ mod tests {
     fn route_limits_and_transitions() {
         let course = Course {
             ceiling: 45.,
-            approach: vec![[0., 100., 0.]],
-            route: vec![[0., 90., 0.], [0., 45., 0.], [3., 45., -4.]],
-            departure: vec![[3., 99., -4.]],
+            start: 1,
+            finish: Some(3),
+            route: vec![
+                [0., 100., 0.],
+                [0., 90., 0.],
+                [0., 45., 0.],
+                [3., 45., -4.],
+                [3., 99., -4.],
+            ],
             ..Course::default()
         };
         let path = course.flight();
@@ -526,6 +574,23 @@ mod tests {
         assert_eq!(p, vec3(1.5, 45., -2.));
         assert!(d.is_normalized());
         assert!(sample(&path, 120.).is_none());
+    }
+    #[test]
+    fn legacy_route_becomes_marked_path() {
+        let mut c: Course = serde_json::from_str(
+            r#"{"approach":[[0,100,0]],"route":[[1,5,0],[2,6,0]],"departure":[[3,90,0]]}"#,
+        )
+        .unwrap();
+        assert_eq!((c.route.len(), c.start, c.end()), (4, 1, 2));
+        let json = serde_json::to_value(&c).unwrap();
+        assert!(json.get("approach").is_none() && json.get("departure").is_none());
+        c.remove_node(0);
+        assert_eq!((c.start, c.end()), (0, 1));
+        c.remove_node(1);
+        assert_eq!((c.start, c.end()), (0, 1));
+        c.remove_node(0);
+        c.remove_node(0);
+        assert_eq!((c.start, c.finish), (0, None));
     }
     #[test]
     fn map_round_trip() {
@@ -548,9 +613,10 @@ mod tests {
             pos: [10., 13., 3.],
             ammo: true,
         });
-        doc.d.course.approach.push([1., 2., 3.]);
+        doc.d.course.route.push([1., 2., 3.]);
         doc.d.course.route.push([3., 4., 5.]);
-        doc.d.course.departure.push([4., 5., 6.]);
+        doc.d.course.route.push([4., 5., 6.]);
+        doc.d.course.finish = Some(1);
         doc.d.materials[0].metres = 23.;
         doc.d.background = Some(doc.d.materials[0].color.clone());
         files::save(&doc, &path).unwrap();

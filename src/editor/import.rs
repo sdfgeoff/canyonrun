@@ -73,28 +73,32 @@ pub(super) fn track(k: usize) -> Result<Doc, String> {
             ammo: p.ammo,
         })
         .collect();
-    let approach = (1..=10)
+    let mut approach: Vec<Point> = (1..=10)
         .rev()
         .map(|i| {
             let u = i as f32 / 10.;
             point(k, -3. * CRUISE * u, 0., 22. + 164. * u * u * (3. - 2. * u)).into()
         })
         .collect();
-    let route = (0..=end as usize)
+    let route: Vec<Point> = (0..=end as usize)
         .step_by(60)
         .map(|s| point(k, s as f32, 0., 22.).into())
         .collect();
-    let departure = (1..=10)
+    let departure: Vec<Point> = (1..=10)
         .map(|i| {
             let s = 64. * i as f32;
             point(k, end + s, 0., 22. + 0.42 * s).into()
         })
         .collect();
+    let start = approach.len();
+    approach.extend(route);
+    let finish = Some(approach.len() - 1);
+    approach.extend(departure);
     d.course = Course {
         ceiling: rim(k, 0.),
-        approach,
-        route,
-        departure,
+        start,
+        finish,
+        route: approach,
         pickups,
         props: vec![],
     };

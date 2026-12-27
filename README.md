@@ -350,7 +350,7 @@ above each player viewport to choose a course and ready each fighter.
 Right-click to go back or pause a race.
 
 The game and editor share `assets/textures/` (PNG and JPEG) and
-`assets/models/` (GLB). Reopen Materials or Assets to rescan each folder.
+`assets/models/` (GLB). Choose Sculpt or Objects from Mode to rescan the relevant library.
 Choosing an external file links it in place. The Blender export script
 writes GLBs into the shared model folder.
 
@@ -376,19 +376,25 @@ writes GLBs into the shared model folder.
    **Ceiling** draws a 20 m grid and colours terrain above it orange.
    **Sky** accepts a panoramic image (ideally a 2:1 equirectangular map).
    Shift-click Sky to restore the procedural background.
-4. **Materials** previews the selected layer. The base colour library
+4. Choose **Sculpt → Material paint** to preview, edit and paint the selected
+   layer. The base colour library
    changes that layer's colour map. **+ Material** starts with a PNG
    or JPEG. Add optional height, normal and packed ORM images. Green
    multiplies roughness and blue supplies metallic. The AO channel is
    unused. Drag a value or scroll over it to change the tile size or relief.
-5. **Objects** previews assets and pickups. **Route** edits the approach,
-   race path and departure. Click terrain to place an item at the selected offset.
+5. **Objects** previews assets and pickups. Click terrain to place an item
+   at the selected offset.
    Select a marker and drag an axis, or Shift-click to relocate it.
-   Assets also have rotation rings and a uniform scale handle. Static
+   The same widget has rotation rings and a gold uniform scale handle. Static
    triangle meshes use node transforms, vertex colours, base colour textures
    and scalar roughness and metallic factors.
-6. **Fly route** previews the ordered approach, route and departure at
-   the selected speed. The ceiling limits route points in world Y. The
+6. **Route** edits one ordered path. Select a node and choose **Set start**
+   or **Set finish**. Nodes before the start define the approach, nodes
+   after the finish define the departure. Finish follows the last node
+   until you pin it. Older maps with separate paths convert on load.
+   Saved start and finish indices count from zero. The UI counts from one.
+7. **Fly route** previews the full path at the selected speed. The ceiling
+   limits world Y from the start through the finish inclusive. The
    preview follows straight segments and does not run combat or collision.
    Saved maps are editor documents. The race selector still runs the four
    built-in courses.
@@ -431,8 +437,11 @@ normally covered by water.
    not introduce 1 and 2. One scalar cannot paint arbitrary independent
    weights across all layers at a single vertex.
 5. Geometry uses 32 × 32 cell tiles. Each camera chooses steps 1, 2, 4
-   or 8 in both axes from distance to the displaced tile bounds. Edges
-   always retain every sample. The colour, shadow and reflection passes
+   or 8 in both axes from distance to the displaced tile bounds. Adjacent
+   tiles differ by at most one level. The coarser tile splits boundary
+   triangles only where the finer neighbour needs an extra sample. The
+   experimental Redrock adapter keeps its joins to the legacy mesh at
+   full detail. The colour, shadow and reflection passes
    reuse the selected triangles. The viewer does not generate race gates,
    a flight ceiling or collision rules from a new map.
 

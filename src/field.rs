@@ -158,67 +158,77 @@ impl Patch {
     }
 }
 
-// Full perimeter at every step, with a decimated interior. Zip the four
-// outer strips to the inner rectangle so neighbouring levels cannot crack.
-fn indices(w: usize, h: usize, mut step: usize) -> Vec<u16> {
-    while step > 1 && 2 * step >= w.min(h) {
-        step /= 2;
-    }
+// Side bits run clockwise from the top. Only the coarser of two adjacent
+// patches adds edge vertices. Split a boundary triangle at the fine sample,
+// even when the last cell of a rectangular grid is shorter than the stride.
+fn indices(w: usize, h: usize, step: usize, mask: u8) -> Vec<u16> {
     let id = |x, y| (y * (w + 1) + x) as u16;
-    let mut out = Vec::new();
-    let inset = if step == 1 { 0 } else { step };
-    let axis = |size: usize| {
-        (inset..size - inset)
-            .step_by(step)
-            .chain([size - inset])
-            .collect::<Vec<_>>()
-    };
-    let xs = axis(w);
-    let ys = axis(h);
-    for x in xs.windows(2) {
-        for y in ys.windows(2) {
-            let [a, b, c, d] = [
-                id(x[0], y[0]),
-                id(x[1], y[0]),
-                id(x[1], y[1]),
-                id(x[0], y[1]),
-            ];
-            out.extend([a, b, c, a, c, d]);
-        }
-    }
-    if inset > 0 {
-        for side in 0..4 {
-            let (end, inner) = if side % 2 == 0 { (w, &xs) } else { (h, &ys) };
-            let reversed;
-            let inner = if side >= 2 {
-                reversed = inner.iter().rev().map(|i| end - i).collect::<Vec<_>>();
-                &reversed
-            } else {
-                inner
-            };
-            let at = |a, b| match side {
-                0 => id(a, b),
-                1 => id(w - b, a),
-                2 => id(w - a, h - b),
-                _ => id(b, h - a),
-            };
-            let (mut i, mut j) = (0, 0);
-            while i < end || j + 1 < inner.len() {
-                let a = at(i, 0);
-                let b = at(inner[j], inset);
-                if j + 1 == inner.len() || (i < end && i <= (inner[j] + inner[j + 1]) / 2) {
-                    i += 1;
-                    out.extend([a, at(i, 0), b]);
-                } else {
-                    j += 1;
-                    out.extend([a, at(inner[j], inset), b]);
-                }
+    let mut out = vec![];
+    for y in (0..h).step_by(step) {
+        for x in (0..w).step_by(step) {
+            let (r, b) = ((x + step).min(w), (y + step).min(h));
+            let corners = [id(x, y), id(r, y), id(r, b), id(x, b)];
+            let [a, right, c, d] = corners;
+            if mask == 0 || (x > 0 && y > 0 && r < w && b < h) {
+                out.extend([a, right, c, a, c, d]);
+                continue;
             }
+            let mut tris = vec![[a, right, c], [a, c, d]];
+            let half = step / 2;
+            let mx = x + half;
+            let my = y + half;
+            for (side, (boundary, mid)) in [
+                (y == 0 && mx < r, id(mx, y)),
+                (r == w && my < b, id(r, my)),
+                (b == h && mx < r, id(mx, b)),
+                (x == 0 && my < b, id(x, my)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if !boundary || half == 0 || mask & (1 << side) == 0 {
+                    continue;
+                }
+                let a = corners[side];
+                let b = corners[(side + 1) % 4];
+                let tri = tris
+                    .iter_mut()
+                    .find(|t| t.contains(&a) && t.contains(&b))
+                    .unwrap();
+                let other = *tri.iter().find(|&&i| i != a && i != b).unwrap();
+                *tri = [a, mid, other];
+                tris.push([mid, b, other]);
+            }
+            out.extend(tris.into_iter().flatten())
         }
     }
     out
 }
-
+fn neighbours(i: usize, cols: usize, n: usize) -> [Option<usize>; 4] {
+    [
+        i.checked_sub(cols),
+        (!(i + 1).is_multiple_of(cols) && i + 1 < n).then_some(i + 1),
+        (i + cols < n).then_some(i + cols),
+        (!i.is_multiple_of(cols)).then(|| i - 1),
+    ]
+}
+fn balance(steps: &mut [usize], cols: usize) {
+    // Three passes suffice for strides 1, 2, 4 and 8, including folded maps.
+    for _ in 0..3 {
+        let mut changed = false;
+        for i in 0..steps.len() {
+            for j in neighbours(i, cols, steps.len()).into_iter().flatten() {
+                if steps[i] > 2 * steps[j] {
+                    steps[i] = 2 * steps[j];
+                    changed = true
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
 struct Resident {
     vao: glow::VertexArray,
     buffer: glow::Buffer,
@@ -231,7 +241,7 @@ pub struct Terrain {
     spacing: f32,
     textures: [glow::Texture; 4],
     buffers: HashMap<usize, Resident>,
-    topology: HashMap<(usize, usize, usize), (glow::Buffer, i32)>,
+    topology: HashMap<(usize, usize, usize, u8), (glow::Buffer, i32)>,
     draws: Vec<(glow::VertexArray, glow::Buffer, i32)>,
     generation: u64,
     pub camera: Camera,
@@ -500,20 +510,38 @@ impl Terrain {
         }
         self.generation += 1;
         self.draws.clear();
+        let cols = (self.grid.width - 1).div_ceil(TILE);
+        let mut steps: Vec<_> = self
+            .patches
+            .iter()
+            .map(|t| {
+                let distance = t.distance(eye) / self.spacing;
+                // The legacy adapter joins both ends to an external mesh.
+                let pinned_end =
+                    !self.grid.pin.is_empty() && (t.y == 0 || t.y + t.h + 1 == self.grid.height);
+                if pinned_end || distance < 48. {
+                    1
+                } else if distance < 96. {
+                    2
+                } else if distance < 192. {
+                    4
+                } else {
+                    8
+                }
+            })
+            .collect();
+        balance(&mut steps, cols);
         for (i, t) in self.patches.iter().enumerate() {
-            let d = t.distance(eye);
-            if d > far {
+            if t.distance(eye) > far {
                 continue;
             }
-            let step = if d < self.spacing * 48. {
-                1
-            } else if d < self.spacing * 96. {
-                2
-            } else if d < self.spacing * 192. {
-                4
-            } else {
-                8
-            };
+            let step = steps[i];
+            let mut mask = 0;
+            for (side, other) in neighbours(i, cols, steps.len()).into_iter().enumerate() {
+                if other.is_some_and(|j| steps[j] < step) {
+                    mask |= 1 << side
+                }
+            }
             let resident = self.buffers.entry(i).or_insert_with(|| {
                 let vao = g.create_vertex_array().unwrap();
                 let buffer = g.create_buffer().unwrap();
@@ -544,17 +572,20 @@ impl Terrain {
             });
             resident.last = self.generation;
             g.bind_vertex_array(Some(resident.vao));
-            let (ebo, count) = *self.topology.entry((t.w, t.h, step)).or_insert_with(|| {
-                let data = indices(t.w, t.h, step);
-                let ebo = g.create_buffer().unwrap();
-                g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
-                g.buffer_data_u8_slice(
-                    glow::ELEMENT_ARRAY_BUFFER,
-                    bytemuck::cast_slice(&data),
-                    glow::STATIC_DRAW,
-                );
-                (ebo, data.len() as i32)
-            });
+            let (ebo, count) = *self
+                .topology
+                .entry((t.w, t.h, step, mask))
+                .or_insert_with(|| {
+                    let data = indices(t.w, t.h, step, mask);
+                    let ebo = g.create_buffer().unwrap();
+                    g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
+                    g.buffer_data_u8_slice(
+                        glow::ELEMENT_ARRAY_BUFFER,
+                        bytemuck::cast_slice(&data),
+                        glow::STATIC_DRAW,
+                    );
+                    (ebo, data.len() as i32)
+                });
             self.draws.push((resident.vao, ebo, count));
         }
         self.buffers.retain(|_, b| {
@@ -798,12 +829,22 @@ mod tests {
     #[test]
     fn all_steps_cover_partial_tiles_without_cracks() {
         for (w, h) in [(32, 32), (31, 29), (17, 32), (32, 3), (1, 2), (13, 7)] {
-            for step in [1, 2, 4, 8] {
+            for (step, mask) in [1usize, 2, 4, 8]
+                .into_iter()
+                .flat_map(|s| (0u8..16).map(move |m| (s, m)))
+            {
+                let stride = |side: usize| {
+                    if mask & (1u8 << side) != 0 {
+                        (step / 2).max(1)
+                    } else {
+                        step
+                    }
+                };
                 let mut edges = HashMap::new();
                 let mut area = 0;
                 let p =
                     |i: u16| ivec2((i as usize % (w + 1)) as i32, (i as usize / (w + 1)) as i32);
-                for tri in indices(w, h, step).chunks_exact(3) {
+                for tri in indices(w, h, step, mask).chunks_exact(3) {
                     let (a, b, c) = (p(tri[0]), p(tri[1]), p(tri[2]));
                     let cross = (b - a).perp_dot(c - a);
                     assert!(cross > 0);
@@ -814,12 +855,18 @@ mod tests {
                     }
                 }
                 assert_eq!(area as usize, 2 * w * h);
-                let mut perimeter = 0;
+                let mut perimeter = 0usize;
                 for ((a, b), n) in edges {
                     if n == 1 {
                         let a = p(a);
                         let b = p(b);
-                        assert_eq!((a - b).length_squared(), 1);
+                        let (side, start, end, limit) = if a.x == b.x {
+                            (if a.x == 0 { 3 } else { 1 }, a.y.min(b.y), a.y.max(b.y), h)
+                        } else {
+                            (if a.y == 0 { 0 } else { 2 }, a.x.min(b.x), a.x.max(b.x), w)
+                        };
+                        assert_eq!(start as usize % stride(side), 0);
+                        assert_eq!(end as usize, (start as usize + stride(side)).min(limit));
                         assert!(
                             (a.x == b.x && (a.x == 0 || a.x == w as i32))
                                 || (a.y == b.y && (a.y == 0 || a.y == h as i32))
@@ -829,9 +876,23 @@ mod tests {
                         assert_eq!(n, 2);
                     }
                 }
-                assert_eq!(perimeter, 2 * (w + h));
+                assert_eq!(
+                    perimeter,
+                    (0..4)
+                        .map(|i| if i % 2 == 0 { w } else { h }.div_ceil(stride(i)))
+                        .sum::<usize>()
+                );
             }
         }
+    }
+    #[test]
+    fn balance_and_triangle_budget() {
+        let mut steps = vec![8, 8, 8, 8, 8, 1];
+        balance(&mut steps, 6);
+        assert_eq!(steps, [8, 8, 8, 4, 2, 1]);
+        assert_eq!(indices(32, 32, 8, 0).len() / 3, 32);
+        assert_eq!(indices(32, 32, 8, 1).len() / 3, 36);
+        assert_eq!(indices(32, 32, 8, 15).len() / 3, 48);
     }
     #[test]
     fn displaced_bounds_use_all_three_world_axes() {
