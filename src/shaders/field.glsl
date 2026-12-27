@@ -7,37 +7,31 @@ float meshHeight, weightSum;
 void fieldLayer(int id, float weight) {
   if (weight <= 0.) return;
   vec4 setting = texelFetch(fieldParams,ivec2(0,id),0);
-  vec3 props = texelFetch(fieldParams,ivec2(1,id),0).xyz;
-  vec3 uv = vec3(gridUV/setting.a,id);
-  vec2 dx=gridDx/setting.a, dy=gridDy/setting.a;
+  int flags=int(setting.z);
+  vec3 uv = vec3(gridUV/setting.x,id);
+  vec2 dx=gridDx/setting.x, dy=gridDy/setting.x;
   vec4 tile=textureGrad(fieldTiles,uv,dx,dy);
-  if (setting.y > 0.) {
+  if ((flags&2)!=0) {
     // Soft height competition. Multiplying by coverage keeps unpainted layers absent.
     weight *= exp2(10.*(tile.a-.5));
     // Only residual microrelief belongs in the UVs. Bound the entire
     // excursion in texels, even for very large displacements and grazing rays.
     float texels=float(textureSize(fieldTiles,0).x);
     float fade=1.-smoothstep(1.,4.,max(length(dx),length(dy))*texels);
-    if (props.y>0. && fade>0.) {
-      vec2 offset=viewSlope*((tile.a-.5)*props.y-meshHeight)/setting.a;
+    if (setting.y>0. && fade>0.) {
+      vec2 offset=viewSlope*((tile.a-.5)*setting.y-meshHeight)/setting.x;
       uv.xy += fade*offset/(1.+length(offset)*texels);
       tile=textureGrad(fieldTiles,uv,dx,dy);
     }
   }
   weightSum+=weight;
   base+=weight*tile.rgb;
-  int flags=int(props.z);
   if ((flags&1)!=0) fieldBump+=weight*(textureGrad(fieldDetail,uv,dx,dy).rg*2.-1.);
-  vec3 orm=vec3(1.,1.,0.);
-  if ((flags&2)!=0) {
-    orm=textureGrad(fieldOrm,uv,dx,dy).rgb;
-    if (setting.x>0.) {
-      float level=orm.r*255.;
-      orm.r=min(level/128.,1.);
-      fieldEmission+=weight*tile.rgb*max((level-128.)/127.,0.);
-    }
-  }
-  surfaceAO+=weight*orm.r;
+  // R8 stores AO below 128 and albedo-coloured emission above 128.
+  vec3 orm=textureGrad(fieldOrm,uv,dx,dy).rgb;
+  float level=orm.r*255.;
+  fieldEmission+=weight*tile.rgb*max((level-128.)/127.,0.);
+  surfaceAO+=weight*min(level/128.,1.);
   rough+=weight*orm.g;
   metal+=weight*orm.b;
 }
@@ -47,7 +41,7 @@ void fieldMix(float id,float w) {
 }
 void fieldMaterial() {
   // Swatch coordinates are already in metres. Terrain uses the rest grid.
-  gridUV=Q.xy*(abs(M.x+.29)<.001 ? 1. : texelFetch(fieldParams,ivec2(1,0),0).w);
+  gridUV=Q.xy*(abs(M.x+.29)<.001 ? 1. : texelFetch(fieldParams,ivec2(0,0),0).w);
   gridDx=dFdx(gridUV);
   gridDy=dFdy(gridUV);
   vec3 fieldDx=dFdx(C), fieldDy=dFdy(C);

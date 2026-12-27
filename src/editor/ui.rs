@@ -1092,7 +1092,6 @@ impl Editor {
                     height: None,
                     metres: 10.,
                     relief: 0.15,
-                    packed_glow: false,
                 });
                 reload = true;
             }
@@ -1124,10 +1123,7 @@ impl Editor {
                     }
                     1 => m.height = p,
                     2 => m.normal = p,
-                    _ => {
-                        m.orm = p;
-                        m.packed_glow = false;
-                    }
+                    _ => m.orm = p,
                 }
                 reload = true;
             }
@@ -1140,30 +1136,13 @@ impl Editor {
             u.text(16., 438., "Relief", DIM);
             u.text(125., 438., "No height map", DIM);
         }
-        if m.orm.is_some()
-            && u.button(
-                16.,
-                464.,
-                268.,
-                if m.packed_glow {
-                    "Red channel  /  AO + glow"
-                } else {
-                    "Red channel  /  AO"
-                },
-                m.packed_glow,
-            )
-        {
-            m.packed_glow = !m.packed_glow;
-            changed = true;
-        }
-
-        u.text(16., 518., "PAINT BRUSH", GOLD);
-        u.adjust(546., "Radius m", &mut self.radius, 1., 0.5..=500.);
+        u.text(16., 478., "PAINT BRUSH", GOLD);
+        u.adjust(506., "Radius m", &mut self.radius, 1., 0.5..=500.);
         let mask = self
             .mask
             .as_ref()
             .map_or("Soft round".into(), |(p, ..)| label(p));
-        let clicked = u.button(16., 581., 268., &format!("Mask   /   {mask}"), false);
+        let clicked = u.button(16., 541., 268., &format!("Mask   /   {mask}"), false);
         self.mask_menu(u, clicked)?;
         if changed || reload {
             let prev = self.doc.clone();

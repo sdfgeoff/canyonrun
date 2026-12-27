@@ -366,11 +366,12 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    start with a PNG or JPEG. Scroll or use the arrows to change pages.
    **Colour** changes the active material’s base colour map. Add optional height, normal and packed ORM images. Green
    supplies roughness directly and blue supplies metallic. Without ORM the
-   surface is fully rough and nonmetallic. Red supplies ambient occlusion
-   by default. For packs with a shared occlusion and emission channel, click
-   **Red channel** to select **AO + glow**. Byte values 0–128 encode
-   occlusion and 128–255 encode emission in the albedo colour. This
-   choice is saved per material as `packed_glow`. Normal maps perturb lighting.
+   surface is fully rough and nonmetallic. All terrain ORM maps use
+   **AO + glow** in red. Byte values 0–128 encode ambient occlusion
+   and 128–255 encode emission in the albedo colour. Red 128 means
+   full ambient light and zero emission. To import ordinary ORM textures,
+   remap the red byte to `round(red * 128 / 255)` before use. Leave green
+   and blue unchanged. This applies only to terrain. Normal maps perturb lighting.
    Assign a height map to enable Relief for mesh displacement and
    close-up parallax. Height never generates a normal map. Drag a value
    or scroll over it to change the tile size or relief.

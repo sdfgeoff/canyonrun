@@ -18,9 +18,10 @@ void main(){
   M=vec2(-.29,0.);
   N=normal;
   C=P=3.*N;
-  float relief=texelFetch(fieldParams,ivec2(1,id),0).y;
+  vec4 params=texelFetch(fieldParams,ivec2(0,id),0);
+  float relief=params.y;
   if(relief!=0.){
-    float period=texelFetch(fieldParams,ivec2(0,id),0).w;
+    float period=params.x;
     P+=N*relief*(textureLod(fieldTiles,vec3(Q.xy/period,id),2.).a-.5);
   }
   vec4 clip=vp*vec4(P,1.);

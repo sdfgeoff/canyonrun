@@ -246,7 +246,6 @@ impl Editor {
                     orm: None,
                     height: None,
                     metres: 8.,
-                    packed_glow: false,
                     relief: 0.17,
                 }],
             },

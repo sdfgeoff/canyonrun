@@ -40,28 +40,18 @@ pub struct Material {
     pub orm: Option<PathBuf>,
     pub metres: f32,
     pub relief: f32,
-    // Some texture packs encode occlusion below byte 128 and glow above it.
-    #[serde(default)]
-    pub packed_glow: bool,
 }
+
 impl Material {
-    fn parameters(&self, spacing: f32) -> [f32; 8] {
+    // One RGBA32F texel per layer, also used by the swatch and shadow shaders.
+    fn parameters(&self, spacing: f32) -> [f32; 4] {
         let relief = if self.height.is_some() {
             self.relief
         } else {
             0.
         };
-        let flags = u8::from(self.normal.is_some()) | (u8::from(self.orm.is_some()) << 1);
-        [
-            f32::from(self.packed_glow),
-            f32::from(self.height.is_some()),
-            0.,
-            self.metres,
-            0.,
-            relief,
-            flags as f32,
-            spacing,
-        ]
+        let flags = u8::from(self.normal.is_some()) | (u8::from(self.height.is_some()) << 1);
+        [self.metres, relief, flags as f32, spacing]
     }
 }
 
@@ -405,14 +395,14 @@ impl Terrain {
                     let o = orm
                         .as_ref()
                         .map(|im| im.get_pixel(x, y).0)
-                        .unwrap_or([255, 255, 0]);
+                        .unwrap_or([128, 255, 0]); // Neutral AO, no glow, fully rough dielectric.
                     image::Rgba([o[0], o[1], o[2], 255])
                 },
             ));
             layers.push(tex);
             let data = mat.parameters(desc.spacing);
             params.extend(data);
-            pad = pad.max(data[5].abs());
+            pad = pad.max(data[1].abs());
         }
         let res = layers
             .iter()
@@ -511,7 +501,7 @@ impl Terrain {
                     desc.spacing,
                 ),
             )?,
-            upload(2, count, glow::RGBA32F, glow::RGBA, &params)?,
+            upload(1, count, glow::RGBA32F, glow::RGBA, &params)?,
             detail,
             make_array(orm_maps, glow::RGBA8)?,
         ];
@@ -778,14 +768,14 @@ impl Terrain {
             0,
             0,
             i as i32,
-            2,
+            1,
             1,
             glow::RGBA,
             glow::FLOAT,
             glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
         );
-        if data[5].abs() > self.pad {
-            self.pad = data[5].abs();
+        if data[1].abs() > self.pad {
+            self.pad = data[1].abs();
             self.patches = Patch::bounds(&self.grid, self.pad);
         }
     }
@@ -872,15 +862,25 @@ mod tests {
         .unwrap();
         let saved = serde_json::to_value(&m).unwrap();
         assert!(saved.get("roughness").is_none() && saved.get("tint").is_none());
-        assert_eq!(&m.parameters(2.)[5..7], &[0., 0.]);
+        assert_eq!(m.parameters(2.), [5., 0., 0., 2.]);
         m.orm = Some("orm.png".into());
-        assert_eq!(&m.parameters(2.)[5..7], &[0., 2.]);
+        assert_eq!(m.parameters(2.), [5., 0., 0., 2.]);
         m.normal = Some("normal.png".into());
-        assert_eq!(&m.parameters(2.)[5..7], &[0., 3.]);
+        assert_eq!(m.parameters(2.), [5., 0., 1., 2.]);
         m.height = Some("height.png".into());
-        assert_eq!(&m.parameters(2.)[5..7], &[0.75, 3.]);
+        assert_eq!(m.parameters(2.), [5., 0.75, 3., 2.]);
         m.normal = None;
-        assert_eq!(&m.parameters(2.)[5..7], &[0.75, 2.]);
+        assert_eq!(m.parameters(2.), [5., 0.75, 2., 2.]);
+    }
+    #[test]
+    fn non_emissive_terrain_orm_stays_below_glow_threshold() {
+        for bytes in [
+            include_bytes!("../assets/textures/basalt/Basalt_ORM.png").as_slice(),
+            include_bytes!("../assets/textures/sandstone/Sandstone_ORM.png").as_slice(),
+        ] {
+            let orm = image::load_from_memory(bytes).unwrap().into_rgb8();
+            assert_eq!(orm.pixels().map(|p| p[0]).max(), Some(128));
+        }
     }
     #[test]
     fn partial_upload_uses_absolute_grid_coordinates() {
