@@ -339,7 +339,11 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    existing map unchanged.
 3. Fly with WASD, Q/E and Shift. Right-drag to look. Scroll to dolly.
    In **Terrain → Sculpt**, left-drag to raise, lower, smooth, grab, twist,
-   pinch or flatten. Grab holds the original patch throughout the drag.
+   pinch, flatten or slide. **Slide** drags vertices over the surface frozen at
+   stroke start. Drag from a dense patch into a stretched one. Use wireframe
+   to check the spacing on both sides. The perimeter stays fixed and the
+   brush limits motion at sharp folds. Painted material boundaries are
+   resampled and can shift by part of a cell. Grab holds the original patch throughout the drag.
    View follows the screen. Depth moves along the camera axis. Normal
    follows the initial surface normal. X, Y and Z constrain the drag to
    a world axis. **Texture** uses image brightness times alpha as a brush
@@ -401,7 +405,9 @@ normally covered by water.
    (default is colour luminance), tile period `metres`, peak-to-peak
    displacement `relief` in metres, `roughness` from 0 to 1 and optional
    linear RGB `tint`. Textures are resampled to a common square resolution
-   up to 1024 and projected in world metres before fine displacement.
+   up to 1024. Colour, height, normal and ORM use the same UVs, computed
+   as (column, row) × grid spacing / tile period. Sculpting stretches the
+   texture with the lattice, including on vertical faces and undercuts.
 4. Alpha is a zero-based palette coordinate. A value of 1.25 gives 75%
    of layer 1 and 25% of layer 2. Missing alpha selects layer 0.
    The pixel shader mixes decoded corners, so adjacent IDs 0 and 3 do

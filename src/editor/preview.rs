@@ -30,9 +30,11 @@ impl Editor {
                             let n = vertex((i + x) as f32, (j + y) as f32);
                             g.mesh.extend((n * 3.).to_array());
                             g.mesh.extend(n.to_array());
+                            g.mesh.extend((n * 3.).to_array());
+                            let uv = vec2((i + x) as f32, (j + y) as f32)
+                                * (std::f32::consts::TAU * 3. / 48.);
                             g.mesh
-                                .extend((Quat::from_rotation_y(angle) * n * 3.).to_array());
-                            g.mesh.extend([-0.29, 0., 0., 0., self.layer as f32]);
+                                .extend([-0.29, 0., uv.x + angle * 3., uv.y, self.layer as f32]);
                         }
                     }
                 }

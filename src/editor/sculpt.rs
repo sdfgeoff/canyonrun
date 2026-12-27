@@ -27,7 +27,7 @@ impl Stroke {
         }
     }
 }
-fn weight(offset: Vec3, normal: Vec3, mask: Option<&image::GrayImage>) -> f32 {
+pub(super) fn weight(offset: Vec3, normal: Vec3, mask: Option<&image::GrayImage>) -> f32 {
     let r = offset.length_squared();
     if r >= 1. {
         return 0.;
@@ -116,7 +116,7 @@ impl Editor {
         }
         terrain.grid = self.doc.grid.clone();
         if lo[0] < w {
-            unsafe { terrain.refresh(&g.gl, lo, hi, self.brush == 3) }
+            unsafe { terrain.refresh(&g.gl, lo, hi, self.brush != 3, self.brush == 3) }
         }
     }
 }

@@ -749,13 +749,13 @@ impl Editor {
                 u.text(16., 241., "Drag to paint the active layer.", DIM);
                 self.materials(u)
             } else {
-                let brushes = [0, 1, 2, 4, 5, 6, 7];
+                let brushes = [0, 1, 2, 4, 5, 6, 7, 8];
                 if let Some(i) = u.menu(
                     "BRUSH",
                     189.,
                     brushes.iter().position(|b| *b == self.brush).unwrap_or(0),
                     [
-                        "Raise", "Lower", "Smooth", "Grab", "Twist", "Pinch", "Flatten",
+                        "Raise", "Lower", "Smooth", "Grab", "Twist", "Pinch", "Flatten", "Slide",
                     ]
                     .map(String::from)
                     .to_vec(),
@@ -821,6 +821,7 @@ impl Editor {
                 5 => "Rotate around surface normal",
                 6 => "Pull towards brush centre",
                 7 => "Level to first contact plane",
+                8 => "Drag vertices along surface",
                 _ => "Brush intensity",
             },
             GOLD,
@@ -1345,6 +1346,9 @@ impl Editor {
                 }
             }
         }
+        if !p.left || !hover || p.right {
+            self.slide.last = None;
+        }
         if !p.left {
             self.painting = false;
             self.drag = None
@@ -1468,12 +1472,16 @@ impl Editor {
         }
         let xy = (p.pos / size - 0.5) * 2.;
         let ray = (vp.inverse().project_point3(vec3(xy.x, -xy.y, 0.)) - eye).normalize();
-        if let Some((pos, normal)) = self.terrain.as_ref().unwrap().pick(eye, ray) {
+        if let Some((pos, normal, seed)) = self.terrain.as_ref().unwrap().pick(eye, ray) {
             if self.tool == 0 {
                 let r = self.radius * size.y
                     / (2. * (crate::scene::FOV * 0.5).tan() * (pos - eye).dot(dir));
                 ring(u.g, p.pos, r, WHITE);
                 if click || (p.left && inside(p.origin)) {
+                    if self.brush == 8 {
+                        self.slide_drag(u.g, seed, pos, normal, p.pos);
+                        return;
+                    }
                     let right = dir.cross(Vec3::Y).normalize_or(Vec3::X);
                     self.sculpt(
                         u.g,
@@ -1509,6 +1517,8 @@ impl Editor {
                     }
                 }
             }
+        } else {
+            self.slide.last = None;
         }
     }
 }

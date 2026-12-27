@@ -355,7 +355,7 @@ impl Terrain {
                 mat.roughness,
                 mat.relief,
                 (normal.is_some() || orm.is_some()) as u8 as f32,
-                0.,
+                desc.spacing,
             ]);
             pad = pad.max(mat.relief.abs());
         }
@@ -715,7 +715,7 @@ impl Terrain {
             values[1],
             values[2],
             (m.normal.is_some() || m.orm.is_some()) as u8 as f32,
-            0.,
+            self.spacing,
         ];
         g.bind_texture(glow::TEXTURE_2D, Some(self.textures[2]));
         g.tex_sub_image_2d(
@@ -736,7 +736,14 @@ impl Terrain {
     }
     // Normals read the adjacent grid samples. Invalidate a one-sample halo,
     // including both copies of a shared tile edge.
-    pub unsafe fn refresh(&mut self, g: &Context, lo: [usize; 2], hi: [usize; 2], paint: bool) {
+    pub unsafe fn refresh(
+        &mut self,
+        g: &Context,
+        lo: [usize; 2],
+        hi: [usize; 2],
+        geometry: bool,
+        paint: bool,
+    ) {
         for (i, p) in self.patches.iter_mut().enumerate() {
             if p.x > hi[0] + 1 || p.y > hi[1] + 1 || p.x + p.w + 1 < lo[0] || p.y + p.h + 1 < lo[1]
             {
@@ -746,7 +753,7 @@ impl Terrain {
                 g.delete_vertex_array(v.vao);
                 g.delete_buffer(v.buffer)
             }
-            if !paint {
+            if geometry {
                 p.min = Vec3::splat(f32::INFINITY);
                 p.max = -p.min;
                 for y in p.y..=p.y + p.h {
@@ -781,7 +788,8 @@ impl Terrain {
             );
         }
     }
-    pub fn pick(&self, o: Vec3, d: Vec3) -> Option<(Vec3, Vec3)> {
+    pub fn pick(&self, o: Vec3, d: Vec3) -> Option<(Vec3, Vec3, usize)> {
+        let mut seed = 0;
         let mut normal = Vec3::Y;
         let mut best = 1500f32;
         for p in &self.patches {
@@ -808,13 +816,14 @@ impl Terrain {
                         let t = v.dot(q.cross(u)) / det;
                         if i >= 0. && j >= 0. && i + j <= 1. && t > 0. && t < best {
                             best = t;
+                            seed = y * self.grid.width + x;
                             normal = u.cross(v).normalize() * det.signum();
                         }
                     }
                 }
             }
         }
-        (best < 1500.).then_some((o + d * best, normal))
+        (best < 1500.).then_some((o + d * best, normal, seed))
     }
 }
 #[cfg(test)]

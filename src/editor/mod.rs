@@ -6,6 +6,7 @@ mod preview;
 use glow::HasContext;
 pub(crate) mod props;
 mod sculpt;
+mod slide;
 use crate::{
     field::{Camera, Description, Grid, Material, Terrain},
     render::Gfx,
@@ -159,6 +160,7 @@ pub struct Editor {
     popup: Option<ui::Popup>,
     mask: Option<(PathBuf, image::GrayImage, glow::Texture)>,
     stroke: Option<sculpt::Stroke>,
+    slide: slide::Slide,
     axis: usize,
     turn: f32,
     panel: Panel,
@@ -256,6 +258,7 @@ impl Editor {
             popup: None,
             mask: None,
             stroke: None,
+            slide: Default::default(),
             axis: 0,
             turn: 0.,
             panel: Panel::Tools,
@@ -329,6 +332,7 @@ impl Editor {
             unsafe { old.dispose(&g.gl) }
         }
         self.doc = doc;
+        self.slide = Default::default();
         self.selected = None;
         self.drag = None;
 
