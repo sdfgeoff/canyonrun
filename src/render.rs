@@ -6,6 +6,7 @@ pub type Rect = [i32; 4];
 pub const AIRFRAMES: [&str; 4] = ["arrow", "volt", "comet", "swift"];
 pub struct Gfx {
     post: crate::post::Post,
+    pub(crate) gallery: crate::editor::preview::Gallery,
     pub(crate) distant: [[bool; 4]; 4],
     pub(crate) frames: [Airframe; 4],
     pub field: Option<crate::field::Terrain>,
@@ -66,6 +67,7 @@ impl Gfx {
                 include_str!("shaders/field.glsl"),
                 include_str!("shaders/vehicles.glsl"),
                 include_str!("shaders/water.glsl"),
+                include_str!("shaders/shade.glsl"),
                 include_str!("shaders/lighting.glsl"),
                 include_str!("shaders/fog.glsl"),
                 include_str!("shaders/effects.glsl"),
@@ -152,6 +154,7 @@ impl Gfx {
             show_field: false,
             scene_models: Default::default(),
             post: crate::post::Post::new(&gl),
+            gallery: crate::editor::preview::Gallery::new(&gl),
             effects,
             light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
             scenery: vec![],

@@ -2,7 +2,7 @@ mod files;
 
 pub mod runtime;
 use std::rc::Rc;
-mod preview;
+pub(crate) mod preview;
 use glow::HasContext;
 pub(crate) mod props;
 mod sculpt;

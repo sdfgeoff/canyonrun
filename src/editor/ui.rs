@@ -1022,6 +1022,7 @@ impl Editor {
             if hover || open { ICE } else { TILE },
         );
 
+        u.g.panel(16., ACTIVE_TOP, 124., 124., TILE);
         line(u.g, vec2(178., 192.), vec2(184., 198.), 2., ICE);
         line(u.g, vec2(184., 198.), vec2(190., 192.), 2., ICE);
         if hover && u.p.click {

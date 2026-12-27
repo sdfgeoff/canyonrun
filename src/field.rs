@@ -296,7 +296,6 @@ pub struct Terrain {
     generation: u64,
     pub camera: Camera,
     pub wire: bool,
-    pub swatch: bool,
     pub ceiling: Option<f32>,
     backdrop: Option<glow::Texture>,
 }
@@ -536,7 +535,6 @@ impl Terrain {
         };
         Ok(Self {
             wire: false,
-            swatch: false,
             ceiling: None,
             backdrop,
             grid,
@@ -552,9 +550,6 @@ impl Terrain {
         })
     }
     pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, clip: Mat4) {
-        if self.swatch {
-            return;
-        }
         self.generation += 1;
         self.draws.clear();
         let cols = (self.grid.width - 1).div_ceil(TILE);
@@ -636,7 +631,7 @@ impl Terrain {
             false
         });
     }
-    pub unsafe fn draw(&self, g: &Context, program: glow::Program, main: bool, clip: Mat4) {
+    pub(crate) unsafe fn bind_maps(&self, g: &Context, program: glow::Program) {
         for (i, name) in ["fieldTiles", "fieldIDs", "fieldParams", "fieldDetail"]
             .iter()
             .enumerate()
@@ -656,11 +651,11 @@ impl Terrain {
             );
         }
         g.active_texture(glow::TEXTURE0);
+    }
+    pub unsafe fn draw(&self, g: &Context, program: glow::Program, main: bool, clip: Mat4) {
+        self.bind_maps(g, program);
         if let Some(t) = self.backdrop {
             g.bind_texture(glow::TEXTURE_2D, Some(t))
-        }
-        if self.swatch {
-            return;
         }
         let frustum = planes(clip);
         let draw = || {
