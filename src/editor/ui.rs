@@ -41,8 +41,125 @@ pub(super) struct Popup {
     index: usize,
 }
 const ROWS: usize = 12;
+const GALLERY: &str = "Material gallery";
+const COLS: usize = 4;
+const PAGE: usize = COLS * 2;
+const CELL: f32 = 128.;
+const SWATCH: f32 = 88.;
+pub(super) const ACTIVE_TOP: f32 = 216.;
+
 impl Popup {
+    fn gallery(items: Vec<String>, index: usize) -> Self {
+        Self {
+            x: 16.,
+            y: ACTIVE_TOP + 140.,
+            id: GALLERY,
+            items,
+            offset: index / PAGE * PAGE,
+            index,
+        }
+    }
+    fn cards(&self) -> impl Iterator<Item = (usize, Vec2)> + '_ {
+        (self.offset..self.items.len().min(self.offset + PAGE))
+            .enumerate()
+            .map(|(j, i)| {
+                (
+                    i,
+                    vec2(
+                        self.x + (j % COLS) as f32 * CELL,
+                        self.y + (j / COLS) as f32 * 120.,
+                    ),
+                )
+            })
+    }
+    pub(super) fn spheres(&self) -> impl Iterator<Item = (usize, Vec2, f32)> + '_ {
+        self.cards()
+            .filter(|_| self.id == GALLERY)
+            .map(|(i, p)| (i, p + vec2(18., 2.), SWATCH))
+    }
+    fn footer(&self) -> f32 {
+        self.y + 120. * self.items.len().min(PAGE).div_ceil(COLS) as f32
+    }
+    fn gallery_width(&self) -> f32 {
+        CELL * self.items.len().clamp(1, COLS) as f32 - 4.
+    }
+    fn draw_gallery(&self, u: &mut Ui) {
+        let w = self.gallery_width();
+        let y = self.footer();
+        u.g.panel(
+            self.x - 8.,
+            self.y - 8.,
+            w + 16.,
+            y - self.y + 44.,
+            INK.with_w(1.),
+        );
+        for (i, p) in self.cards() {
+            let selected = i == self.index;
+            let hover = contains(u.p.pos, p.x, p.y, CELL - 4., 116.);
+            let c = if selected {
+                ICE
+            } else if hover {
+                GOLD
+            } else {
+                TILE
+            };
+            u.g.panel(p.x, p.y, CELL - 4., 116., c);
+            u.g.panel(p.x + 2., p.y + 2., CELL - 8., 88., TILE);
+            u.button(p.x, p.y + 88., CELL - 4., &self.items[i], selected);
+        }
+        if self.items.len() > PAGE {
+            u.button(self.x, y, w - 164., "+   New material", false);
+            u.button(self.x + w - 156., y, 32., "<", false);
+            u.text(
+                self.x + w - 107.,
+                y + 8.,
+                &format!(
+                    "{} / {}",
+                    self.offset / PAGE + 1,
+                    self.items.len().div_ceil(PAGE)
+                ),
+                DIM,
+            );
+            u.button(self.x + w - 32., y, 32., ">", false);
+        } else {
+            u.button(self.x, y, w, "+   New material", false);
+        }
+    }
+    fn navigate(&mut self, p: Pointer) -> bool {
+        let mut delta = -p.scroll.round() as isize;
+        if self.id != GALLERY {
+            self.offset = self
+                .offset
+                .saturating_add_signed(delta)
+                .min(self.items.len().saturating_sub(ROWS));
+            return false;
+        }
+        let right = self.x + self.gallery_width();
+        let mut arrow = false;
+        if p.click && self.items.len() > PAGE {
+            for (x, d) in [(right - 156., -1), (right - 32., 1)] {
+                if contains(p.pos, x, self.footer(), 32., 28.) {
+                    delta = d;
+                    arrow = true;
+                }
+            }
+        }
+        let pages = self.items.len().div_ceil(PAGE) as isize;
+        self.offset =
+            ((self.offset / PAGE) as isize + delta.signum()).rem_euclid(pages) as usize * PAGE;
+        arrow
+    }
     fn row(&self, p: Vec2) -> Option<usize> {
+        if self.id == GALLERY {
+            let w = self.gallery_width() - if self.items.len() > PAGE { 164. } else { 0. };
+            if contains(p, self.x, self.footer(), w, 28.) {
+                return Some(self.items.len());
+            }
+            return self
+                .cards()
+                .find(|(_, q)| contains(p, q.x, q.y, CELL - 4., 116.))
+                .map(|(i, _)| i);
+        }
         if !contains(
             p,
             self.x,
@@ -55,6 +172,9 @@ impl Popup {
         Some(self.offset + ((p.y - self.y) / 30.) as usize)
     }
     fn draw(&self, u: &mut Ui) {
+        if self.id == GALLERY {
+            return self.draw_gallery(u);
+        }
         let n = self.items.len().min(ROWS);
         let x = self.x;
         u.g.panel(x - 6., self.y - 6., 272., n as f32 * 30. + 12., INK);
@@ -337,14 +457,11 @@ impl Editor {
         let mut choice = None;
         let cursor = p.pos;
         if let Some(list) = popup.as_mut() {
-            let max = list.items.len().saturating_sub(ROWS);
-            list.offset =
-                (list.offset as isize - p.scroll.round() as isize).clamp(0, max as isize) as usize;
-            if p.click || p.right {
+            if !list.navigate(p) && (p.click || p.right) {
                 if p.click {
                     choice = list
                         .row(cursor)
-                        .filter(|&i| i < list.items.len())
+                        .filter(|&i| i < list.items.len() || list.id == GALLERY)
                         .map(|i| (list.id, i));
                 }
                 popup = None;
@@ -745,8 +862,7 @@ impl Editor {
                 self.images = files::images()
             }
             if self.brush == 3 {
-                u.text(16., 201., "MATERIAL PALETTE", GOLD);
-                u.text(16., 241., "Drag to paint the active layer.", DIM);
+                u.text(16., 189., "ACTIVE MATERIAL", GOLD);
                 self.materials(u)
             } else {
                 let brushes = [0, 1, 2, 4, 5, 6, 7, 8];
@@ -892,28 +1008,39 @@ impl Editor {
         Ok(())
     }
     fn materials(&mut self, u: &mut Ui) -> Result<(), String> {
-        u.text(151., 288., "SURFACE", GOLD);
-
         let filter = "*.png *.jpg *.jpeg *.PNG *.JPG";
         let mut next = self.doc.clone();
         let mut reload = false;
-        let m = &mut next.d.materials[self.layer];
-        let mut textures = self.images.clone();
-        if !textures.contains(&m.color) {
-            textures.push(m.color.clone())
+        let count = next.d.materials.len();
+        let choice = u.choice.filter(|(id, _)| *id == GALLERY).map(|(_, i)| i);
+        if let Some(i) = choice.filter(|&i| i < count) {
+            self.layer = i
         }
-        let index = textures.iter().position(|p| *p == m.color).unwrap();
-        if let Some(index) = u.menu(
-            "BASE",
-            459.,
-            index,
-            textures.iter().map(|p| label(p)).collect(),
-        ) {
-            m.color = textures[index].clone();
-            reload = true;
+        let name = |i: usize| {
+            let stem = next.d.materials[i]
+                .color
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy();
+            format!("{}  {}", i + 1, stem)
+        };
+        let hover = contains(u.p.pos, 16., ACTIVE_TOP, 124., 124.);
+        let open = u.popup.as_ref().is_some_and(|p| p.id == GALLERY);
+        u.g.panel(
+            14.,
+            ACTIVE_TOP - 2.,
+            128.,
+            128.,
+            if hover || open { ICE } else { TILE },
+        );
+        let clicked = u.button(150., ACTIVE_TOP, 134., &name(self.layer), open);
+        line(u.g, vec2(178., 192.), vec2(184., 198.), 2., ICE);
+        line(u.g, vec2(184., 198.), vec2(190., 192.), 2., ICE);
+        if clicked || (hover && u.p.click) {
+            u.popup = Some(Popup::gallery((0..count).map(name).collect(), self.layer));
         }
-
-        if u.button(150., 314., 134., "+ Material", false) {
+        u.text(151., 257., "TEXTURE MAPS", DIM);
+        if choice == Some(count) {
             if let Some(color) = files::dialog("Base colour", filter, false)? {
                 next.d.materials.push(Material {
                     color,
@@ -928,20 +1055,6 @@ impl Editor {
                 reload = true;
             }
         }
-        if let Some(layer) = u.menu(
-            "MATERIAL",
-            424.,
-            self.layer,
-            self.doc
-                .d
-                .materials
-                .iter()
-                .enumerate()
-                .map(|(i, m)| format!("{}  {}", i + 1, label(&m.color)))
-                .collect(),
-        ) {
-            self.layer = layer
-        }
         let m = &mut next.d.materials[self.layer];
         for (i, (name, set)) in [
             ("Colour", true),
@@ -952,7 +1065,7 @@ impl Editor {
         .into_iter()
         .enumerate()
         {
-            let y = 349. + (i / 2) as f32 * 33.;
+            let y = 279. + (i / 2) as f32 * 33.;
             let clicked = u.button(150. + (i % 2) as f32 * 69., y, 65., name, set);
             let current = match i {
                 0 => Some(m.color.as_path()),
@@ -974,16 +1087,18 @@ impl Editor {
                 reload = true;
             }
         }
-        let mut changed = u.adjust(493., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
-        changed |= u.adjust(525., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
-        changed |= u.adjust(557., "Roughness", &mut m.roughness, 0.02, 0.0..=1.);
+        u.text(16., 367., "SURFACE", GOLD);
+        let mut changed = u.adjust(396., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
+        changed |= u.adjust(430., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
+        changed |= u.adjust(464., "Roughness", &mut m.roughness, 0.02, 0.0..=1.);
 
-        u.adjust(589., "Radius m", &mut self.radius, 1., 0.5..=500.);
+        u.text(16., 518., "PAINT BRUSH", GOLD);
+        u.adjust(546., "Radius m", &mut self.radius, 1., 0.5..=500.);
         let mask = self
             .mask
             .as_ref()
             .map_or("Soft round".into(), |(p, ..)| label(p));
-        let clicked = u.button(16., 619., 268., &format!("Mask   /   {mask}"), false);
+        let clicked = u.button(16., 581., 268., &format!("Mask   /   {mask}"), false);
         self.mask_menu(u, clicked)?;
         if changed || reload {
             let prev = self.doc.clone();
@@ -1535,6 +1650,41 @@ impl Course {
             1 => &mut self.props[i].pos,
             2 => &mut self.pickups[i].pos,
             _ => &mut self.route[i],
+        }
+    }
+}
+
+#[cfg(test)]
+mod gallery_tests {
+    use super::*;
+    #[test]
+    fn previews_and_click_targets_agree_across_pages() {
+        for n in [1, 4, 5, 8, 9, 18] {
+            for selected in 0..n {
+                let mut gallery = Popup::gallery(vec![String::new(); n], selected);
+                assert!(gallery.spheres().any(|(i, _, _)| i == selected));
+                for (i, p, side) in gallery.spheres() {
+                    assert_eq!(gallery.row(p + side * 0.5), Some(i));
+                }
+                let footer = vec2(gallery.x + 25., gallery.footer() + 14.);
+                assert_eq!(gallery.row(footer), Some(n));
+                assert_eq!(gallery.row(Vec2::ZERO), None);
+                if n > PAGE {
+                    let before = gallery.offset;
+                    let next = vec2(gallery.x + gallery.gallery_width() - 16., footer.y);
+                    assert!(gallery.navigate(Pointer {
+                        pos: next,
+                        click: true,
+                        ..Default::default()
+                    }));
+                    assert_ne!(gallery.offset, before);
+                    gallery.navigate(Pointer {
+                        scroll: 1.,
+                        ..Default::default()
+                    });
+                    assert_eq!(gallery.offset, before);
+                }
+            }
         }
     }
 }

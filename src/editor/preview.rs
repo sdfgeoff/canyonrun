@@ -2,14 +2,23 @@ use super::*;
 const SIDE: f32 = 124.;
 impl Editor {
     pub(super) fn preview_tile(&mut self, g: &mut Gfx, h: i32, scale: f32) {
-        let side = (SIDE * scale).round() as i32;
-        let top = if self.tool == 0 { 286. } else { 243. };
-        let rect = [
-            (16. * scale).round() as i32,
-            h - side - (top * scale).round() as i32,
-            side,
-            side,
-        ];
+        let top = if self.tool == 0 { ui::ACTIVE_TOP } else { 243. };
+        let mut tiles = vec![(self.layer, vec2(16., top), SIDE)];
+        if let Some(popup) = &self.popup {
+            tiles.extend(popup.spheres())
+        }
+        for (layer, pos, size) in tiles {
+            let side = (size * scale).round() as i32;
+            let rect = [
+                (pos.x * scale).round() as i32,
+                h - side - (pos.y * scale).round() as i32,
+                side,
+                side,
+            ];
+            self.draw_tile(g, rect, layer);
+        }
+    }
+    fn draw_tile(&mut self, g: &mut Gfx, rect: [i32; 4], layer: usize) {
         let bg = vec3(0.14, 0.205, 0.26);
         g.begin(rect, bg);
 
@@ -34,7 +43,7 @@ impl Editor {
                             let uv = vec2((i + x) as f32, (j + y) as f32)
                                 * (std::f32::consts::TAU * 3. / 48.);
                             g.mesh
-                                .extend([-0.29, 0., uv.x + angle * 3., uv.y, self.layer as f32]);
+                                .extend([-0.29, 0., uv.x + angle * 3., uv.y, layer as f32]);
                         }
                     }
                 }

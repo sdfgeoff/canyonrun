@@ -352,9 +352,10 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    **Level → Level settings** sets the flight ceiling and sky. The sky accepts a panoramic image (ideally a 2:1 equirectangular map).
    Shift-click Sky to restore the procedural background.
 4. Choose **Terrain → Paint** to preview, edit and paint the selected
-   layer. The base colour library
-   changes that layer's colour map. **+ Material** starts with a PNG
-   or JPEG. Add optional height, normal and packed ORM images. Green
+   layer. Click the sphere to open the level’s material gallery. Pick a
+   preview to paint with it, or use **+ New material** at the bottom to
+   start with a PNG or JPEG. Scroll or use the arrows to change pages.
+   **Colour** changes the active material’s base colour map. Add optional height, normal and packed ORM images. Green
    multiplies roughness and blue supplies metallic. The AO channel is
    unused. Drag a value or scroll over it to change the tile size or relief.
 5. **Objects → Place** previews assets and pickups. Click terrain to place an item
