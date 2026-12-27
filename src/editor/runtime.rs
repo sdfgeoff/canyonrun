@@ -366,7 +366,7 @@ impl Course {
         time: f32,
         pickups: bool,
     ) {
-        use crate::shapes as art;
+        use crate::hardware::Kind::*;
         let eye = Vec3::from(camera.eye);
         camera.sky(g);
         g.light.biome = self.biome;
@@ -403,26 +403,14 @@ impl Course {
                 let base = p - Vec3::Y * 28.;
                 let scale = basis * Mat3::from_diagonal(vec3(1., height, 1.));
                 for side in [-50., 50.] {
-                    g.stamp(&art::PYLON, base + right * side, scale, 1.);
+                    g.hardware.gate(Pylon, base + right * side, scale);
                 }
                 if i == self.start {
-                    g.stamp(
-                        if launched { &art::GO } else { &art::HOLD },
-                        base,
-                        scale,
-                        1.,
-                    );
+                    g.hardware
+                        .gate(if launched { Go } else { Hold }, base, scale);
                 }
-                g.stamp(
-                    if i == self.start {
-                        &art::START
-                    } else {
-                        &art::FINISH
-                    },
-                    base,
-                    scale,
-                    1.,
-                );
+                g.hardware
+                    .gate(if i == self.start { Start } else { Finish }, base, scale);
             }
         }
         if let Some(y) = g.field.as_ref().and_then(|t| t.ceiling) {

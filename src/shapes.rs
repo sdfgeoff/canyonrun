@@ -21,11 +21,6 @@ shapes!(
     BRACKET = "bracket",
     OPEN = "bracket_open",
     SELECT = "selection_ring",
-    START = "start",
-    GO = "go",
-    HOLD = "hold",
-    FINISH = "finish",
-    PYLON = "timing_pylon",
     TRACER = "tracer",
     WAKE = "wake",
     SPARK = "spark",
@@ -33,7 +28,6 @@ shapes!(
     CONTRAIL = "contrail",
     SHARD = "shard",
     SLICE = "fire_slice",
-    GLOW = "missile_glow",
     NOZZLE = "nozzle"
 );
 

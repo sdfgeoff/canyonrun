@@ -257,6 +257,7 @@ pub struct Scenery {
 
 // Alpha-blended water sheets and mist must also appear in the river reflection.
 pub struct Batch<'a> {
+    pub hardware: &'a crate::hardware::Hardware,
     pub scenery: &'a [Scenery],
     pub prop_draws: &'a [(i32, i32, glow::Texture)],
     pub terrain: Option<&'a crate::field::Terrain>,
@@ -308,6 +309,7 @@ impl Batch<'_> {
             t.draw(g, program, !auxiliary, clip);
         }
 
+        self.hardware.draw(g, program, false);
         if !self.scenery.is_empty() {
             let planes = crate::field::planes(clip).map(|p| p / p.truncate().length().max(1e-8));
             let model = g.get_uniform_location(program, "propModel");

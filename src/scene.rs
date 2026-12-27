@@ -32,17 +32,9 @@ pub(crate) fn rand(i: i32) -> f32 {
     (x ^ (x >> 16)) as f32 / u32::MAX as f32
 }
 impl Gfx {
-    pub fn mounted_missiles(
-        &mut self,
-        ship: usize,
-        eye: Vec3,
-        p: Vec3,
-        q: Quat,
-        owner: usize,
-        count: i32,
-    ) {
+    pub fn mounted_missiles(&mut self, ship: usize, p: Vec3, q: Quat, owner: usize, count: i32) {
         for local in SOCKETS[ship][1..5].iter().take(count.max(0) as usize) {
-            self.missile_pose(eye, p + q * *local, q, missile_color(owner), false);
+            self.missile_pose(p + q * *local, q, missile_color(owner), false);
         }
     }
 
@@ -95,7 +87,7 @@ impl Gfx {
         let pos = vec3(0., 27., -56.);
         let throat = pos + Vec3::Z * 1.25;
         let eye = throat + vec3(-angle.sin(), 0., angle.cos()) * 2.6;
-        self.missile(eye, pos, Vec3::NEG_Z, missile_color(0), true);
+        self.missile(pos, Vec3::NEG_Z, missile_color(0), true);
         self.world(eye, throat, sky(0), 0., 0.54);
     }
     pub fn missile_preview(&mut self) {
@@ -103,7 +95,7 @@ impl Gfx {
         let eye = mid + vec3(-5., 0.25, 2.6);
         for i in 0..4 {
             let pos = mid + vec3(0., (1.5 - i as f32) * 0.81, 0.);
-            self.missile(eye, pos, Vec3::NEG_Z, missile_color(i), true);
+            self.missile(pos, Vec3::NEG_Z, missile_color(i), true);
         }
         self.world(eye, mid + Vec3::Z * 0.55, sky(0), 0., 0.66);
     }
@@ -251,7 +243,7 @@ impl Gfx {
                     frame.use_low();
                 }
             }
-            self.mounted_missiles(b.ship, eye, b.p, q, i, b.rockets);
+            self.mounted_missiles(b.ship, b.p, q, i, b.rockets);
             let tint = |on: bool| art::FX.trail[on as usize];
             self.lamps
                 .push((b.p + q * Vec3::Z * 4., tint(b.burn) * 9., 9.));
@@ -315,7 +307,7 @@ impl Gfx {
             let color = missile_color(b.owner);
             let burning = r.tick * STEP - b.born < MOTOR;
             let dir = b.v.normalize_or_zero();
-            self.missile(eye, b.p, dir, color, burning);
+            self.missile(b.p, dir, color, burning);
             if burning {
                 self.lamps.push((b.p - dir * 1.65, color * 5., 7.));
             }
@@ -343,5 +335,14 @@ impl Gfx {
 #[test]
 fn missile_budget_including_wake() {
     let model = crate::asset::MISSILE.geometry(0).indices.len() / 3;
-    assert!(model + art::GLOW.len() / 3 + art::WAKE.len() / 3 * WAKE_TICKS as usize <= 1000);
+    assert!(
+        model
+            + crate::asset::Model::new(include_bytes!("../assets/models/missile_glow.glb"))
+                .geometry(0)
+                .indices
+                .len()
+                / 3
+            + art::WAKE.len() / 3 * WAKE_TICKS as usize
+            <= 1000
+    );
 }

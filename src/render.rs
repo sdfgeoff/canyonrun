@@ -29,7 +29,7 @@ pub struct Gfx {
     pub translucent: Vec<f32>,
     pub rect: Rect,
     pub size: Vec2,
-    props: [Vec<f32>; 3],
+    pub(crate) hardware: crate::hardware::Hardware,
     pub lamps: Vec<(Vec3, Vec3, f32)>,
 }
 pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
@@ -156,6 +156,7 @@ impl Gfx {
             light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
             scenery: vec![],
             prop_draws: vec![],
+            hardware: crate::hardware::Hardware::new(&gl),
             gl,
             world,
             ui,
@@ -163,15 +164,6 @@ impl Gfx {
             buf,
             font,
             widths,
-            props: [
-                crate::asset::Model::new(include_bytes!("../assets/models/repair.glb"))
-                    .expanded()
-                    .into_flattened(),
-                crate::asset::Model::new(include_bytes!("../assets/models/ammo.glb"))
-                    .expanded()
-                    .into_flattened(),
-                crate::asset::MISSILE.expanded().into_flattened(),
-            ],
             mesh: vec![],
             hud: vec![],
             plume: vec![],
@@ -182,6 +174,7 @@ impl Gfx {
         }
     }
     pub fn begin(&mut self, rect: Rect, sky: Vec3) {
+        self.hardware.clear();
         self.rect = rect;
         self.light.biome = 0;
 
@@ -284,7 +277,9 @@ impl Gfx {
                 t.prepare(g, eye, p * v);
                 &*t
             });
+            self.hardware.upload(g);
             let batch = crate::lighting::Batch {
+                hardware: &self.hardware,
                 scenery: &self.scenery,
                 prop_draws: &self.prop_draws,
                 terrain,
@@ -300,12 +295,15 @@ impl Gfx {
             g.uniform_4_f32(u("rect").as_ref(), 0., 0., w as f32, h as f32);
             batch.draw(g, self.world, Some(&self.light), false, p * v);
             g.active_texture(glow::TEXTURE0);
-            if !self.plume.is_empty() {
-                let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
+            if !self.plume.is_empty() || self.hardware.burning() {
                 g.enable(glow::BLEND);
                 g.blend_func(glow::SRC_ALPHA, glow::ONE);
                 g.depth_mask(false);
-                g.draw_arrays(glow::TRIANGLES, 0, n);
+                if !self.plume.is_empty() {
+                    let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
+                    g.draw_arrays(glow::TRIANGLES, 0, n);
+                }
+                self.hardware.draw(g, self.world, true);
                 g.depth_mask(true);
                 self.plume.clear();
             }
@@ -448,55 +446,28 @@ impl Gfx {
             ));
             return;
         }
-        for v in self.props[id - self.frames.len()].chunks_exact(11) {
-            self.mesh
-                .extend((pos + q * Vec3::from_slice(v) * scale).to_array());
-            self.mesh.extend((q * Vec3::from_slice(&v[3..])).to_array());
-            self.mesh.extend_from_slice(&v[6..]);
-            self.mesh.extend_from_slice(&v[..3]);
-        }
+        use crate::hardware::Kind::*;
+        self.hardware.push(
+            [Repair, Ammo][id - self.frames.len()],
+            Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
+            Vec3::ONE,
+        );
     }
-    pub fn missile(&mut self, eye: Vec3, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {
-        let q = Quat::from_rotation_arc(Vec3::NEG_Z, dir);
-        self.missile_pose(eye, pos, q, tint, burning);
+    pub fn missile(&mut self, pos: Vec3, dir: Vec3, tint: Vec3, burning: bool) {
+        self.missile_pose(
+            pos,
+            Quat::from_rotation_arc(Vec3::NEG_Z, dir),
+            tint,
+            burning,
+        );
     }
-    pub fn missile_pose(&mut self, eye: Vec3, pos: Vec3, q: Quat, tint: Vec3, burning: bool) {
-        let dir = q * Vec3::NEG_Z;
-        for v in self.props[2].chunks_exact(11) {
-            let flare = v[8] > 0.5;
-            if flare && !burning {
-                continue;
-            }
-            let out = if flare {
-                &mut self.plume
-            } else {
-                &mut self.mesh
-            };
-            let local = Vec3::from_slice(v);
-            out.extend((pos + q * local).to_array());
-            if flare {
-                // The shell carries the radial direction, axial UV and motor axis.
-                let radial = vec3(local.x, local.y, 0.).normalize_or_zero();
-                out.extend((q * radial).to_array());
-                out.extend(tint.to_array());
-                out.extend([-4., v[6], dir.x, dir.y, dir.z]);
-            } else {
-                out.extend((q * Vec3::from_slice(&v[3..])).to_array());
-                out.extend(tint.to_array());
-                out.extend([2. + v[9], 0., v[6], v[7], 0.]);
-            }
-        }
+    pub fn missile_pose(&mut self, pos: Vec3, q: Quat, tint: Vec3, burning: bool) {
+        use crate::hardware::Kind::*;
+        let m = Mat4::from_rotation_translation(q, pos);
+        self.hardware.push(Missile, m, tint);
         if burning {
-            for v in art::GLOW.iter() {
-                let center = pos - dir * v[2];
-                let view = (eye - center).normalize_or(Vec3::Z);
-                let (x, y) = view.any_orthonormal_pair();
-                self.plume.extend((center + x * v[0] + y * v[1]).to_array());
-                self.plume.extend(view.to_array());
-                self.plume.extend(tint.to_array());
-                self.plume
-                    .extend([-5., 0., v[0] / v[6], v[1] / v[6], v[10]]);
-            }
+            self.hardware.push(Motor, m, tint);
+            self.hardware.push(Glow, m, tint);
         }
     }
     pub fn face(&mut self, pts: [Vec3; 4], c: Vec3, m: f32, e: f32) {

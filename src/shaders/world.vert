@@ -4,6 +4,10 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 albedo;
 layout(location = 3) in vec2 material;
 layout(location = 4) in vec3 local;
+layout(location = 5) in mat4 instanceTransform;
+layout(location = 9) in vec4 instanceTint;
+uniform bool hardware;
+uniform vec3 eye;
 out vec3 Q;
 uniform mat4 vp, airframe;
 uniform bool useFrame, placed;
@@ -24,6 +28,33 @@ float fieldHeight(int id) {
   return (h-.5)*props.y;
 }
 void main() {
+  if (hardware) {
+    mat3 basis=mat3(instanceTransform);
+    P=(instanceTransform*vec4(pos,1.)).xyz;
+    N=normalize(transpose(inverse(basis))*normal);
+    C=albedo;
+    M=material;
+    Q=pos;
+    int mode=int(instanceTint.w);
+    if(mode!=0) C=instanceTint.rgb;
+    if(mode==1) {
+      Q=vec3(albedo.xy,0.);
+      M=vec2(2.+material.x,0.);
+    } else if(mode==2) {
+      N=basis*vec3(pos.xy,0.)/max(length(pos.xy),1e-7);
+      Q=-basis[2];
+      M=vec2(-4.,albedo.x);
+    } else if(mode==3) {
+      vec3 center=instanceTransform[3].xyz+basis[2]*pos.z;
+      N=normalize(eye-center);
+      vec3 right=normalize(cross(abs(N.y)<.99 ? vec3(0,1,0) : vec3(1,0,0),N));
+      P=center+right*pos.x+cross(N,right)*pos.y;
+      M=vec2(-5.,0.);
+      Q=vec3(pos.xy/albedo.x,material.y);
+    }
+    gl_Position=vp*vec4(P.xy,P.z-originZ,1.);
+    return;
+  }
   Q = local;
   P = placed ? (propModel*vec4(pos,1.)).xyz : pos;
   if (abs(material.x+.28)<.001 || abs(material.x+.29)<.001) {

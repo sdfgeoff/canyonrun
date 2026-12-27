@@ -10,6 +10,7 @@ mod flyby;
 mod foliage;
 mod game;
 
+mod hardware;
 mod hud;
 
 mod lighting;
