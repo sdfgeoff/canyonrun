@@ -331,7 +331,8 @@ when editing. Hiding tools leaves the active tool available in the viewport.
 1. **Open level** reads any level JSON. **Open a copy** opens it for editing
    under a new name. **New level** takes X metres, Y metres and pixels per
    metre. Each dimension rounds to a whole number of intervals plus one
-   endpoint. A 512 × 1024 m map at 0.5 pixels/m has 257 × 513 samples.
+   endpoint. The default 1024 × 8192 samples at 2 m per pixel span
+   2046 × 16382 m between the outermost vertices.
 2. **Save as** writes a JSON document and a matching `.terrain.exr` with
    half-float XYZ offsets and material coordinates. Save also records the
    current camera. Keep external textures and GLBs with the map when moving

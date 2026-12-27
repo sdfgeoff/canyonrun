@@ -214,7 +214,11 @@ fn grid_size(metres: [f32; 2], density: f32) -> Result<[usize; 2], String> {
     if cells.iter().any(|&n| n >= 16384) {
         return Err("Maximum 16384 samples per side".into());
     }
-    Ok(cells.map(|n| n + 1))
+    let samples = cells.map(|n| n + 1);
+    if samples[0] * samples[1] > 8_388_608 {
+        return Err("Max 8,388,608 samples".into());
+    }
+    Ok(samples)
 }
 impl Editor {
     fn clear_mask(&mut self, g: &Gfx) {
@@ -292,7 +296,8 @@ impl Editor {
             status: "Ready".into(),
             preview: None,
             speed: 1.,
-            metres: [512., 1024.],
+            // A 1024 × 8192 grid has one fewer interval per axis.
+            metres: [1023. * 2., 8191. * 2.],
             density: 0.5,
         }
     }
@@ -394,9 +399,6 @@ impl Editor {
             }
             Request::New => {
                 let [width, height] = grid_size(self.metres, self.density)?;
-                if width * height > 4_000_000 {
-                    return Err("Choose at most four million samples".into());
-                }
                 let mut d = self.doc.d.clone();
                 d.course = Course::default();
                 d.background = None;
@@ -606,6 +608,16 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn default_grid() {
+        let editor = Editor::new();
+        assert_eq!(editor.density.recip(), 2.);
+        assert_eq!(
+            grid_size(editor.metres, editor.density).unwrap(),
+            [1024, 8192]
+        );
+        assert!(grid_size([2048., 16382.], 0.5).is_err());
+    }
     #[test]
     fn metres_to_grid() {
         assert_eq!(grid_size([512., 1024.], 0.5).unwrap(), [257, 513]);

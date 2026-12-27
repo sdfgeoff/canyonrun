@@ -751,11 +751,8 @@ impl Editor {
                         ),
                         DIM,
                     );
-                    if x * y > 4_000_000 {
-                        u.text(16., 284., "Over 4M sample limit", GOLD)
-                    }
                 }
-                Err(_) => u.text(16., 234., "Size outside grid limits", GOLD),
+                Err(e) => u.text(16., 234., &e, GOLD),
             }
             if u.button(16., 322., 128., "Create", true) {
                 grid_size(self.metres, self.density)?;
