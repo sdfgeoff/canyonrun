@@ -43,6 +43,18 @@ pub struct Material {
 }
 
 impl Material {
+    pub fn broken_rocks() -> Self {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/textures/Broken-Rocks");
+        Self {
+            color: dir.join("2-Broken-Rocks_Albedo.png"),
+            normal: Some(dir.join("2-Broken-Rocks_NormalGL.png")),
+            height: Some(dir.join("2-Broken-Rocks_Height.png")),
+            orm: Some(dir.join("2-Broken-Rocks_ORM.png")),
+            metres: 8.,
+            relief: 8. * 0.069,
+        }
+    }
+
     // One RGBA32F texel per layer, also used by the swatch and shadow shaders.
     fn parameters(&self, spacing: f32) -> [f32; 4] {
         let relief = if self.height.is_some() {

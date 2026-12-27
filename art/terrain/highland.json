@@ -4,8 +4,29 @@
   "spacing":2,
   "camera":{"eye":[-111,69,132],"target":[25,20,-18]},
   "materials":[
-    {"color":"../../assets/textures/moss.png","metres":12,"relief":0.32},
-    {"color":"../../assets/textures/scree.png","metres":8,"relief":0.17},
-    {"color":"../../assets/textures/basalt.png","metres":16,"relief":0.83}
+    {
+      "color": "../../assets/textures/Grass-Moss/3-Grass-Moss_Albedo.png",
+      "metres": 12,
+      "relief": 0.168,
+      "height": "../../assets/textures/Grass-Moss/3-Grass-Moss_Height.png",
+      "normal": "../../assets/textures/Grass-Moss/3-Grass-Moss_NormalGL.png",
+      "orm": "../../assets/textures/Grass-Moss/3-Grass-Moss_ORM.png"
+    },
+    {
+      "color": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Albedo.png",
+      "metres": 8,
+      "relief": 0.552,
+      "height": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Height.png",
+      "normal": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_NormalGL.png",
+      "orm": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_ORM.png"
+    },
+    {
+      "color": "../../assets/textures/basalt/Albedo.png",
+      "metres": 16,
+      "relief": 0.48,
+      "height": "../../assets/textures/basalt/Height.png",
+      "normal": "../../assets/textures/basalt/NormalGL.png",
+      "orm": "../../assets/textures/basalt/Basalt_ORM.png"
+    }
   ]
 }

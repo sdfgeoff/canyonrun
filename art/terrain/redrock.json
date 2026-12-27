@@ -4,9 +4,37 @@
   "spacing": 2,
   "camera": {"eye":[0,84,-413],"target":[0,25,-601]},
   "materials": [
-    {"color":"../../assets/textures/sandstone.png","metres":24,"relief":0.42},
-    {"color":"../../assets/textures/scree.png","metres":9,"relief":0.08},
-    {"color":"../../assets/textures/sandstone.png","metres":15,"relief":0.24},
-    {"color":"../../assets/textures/basalt.png","metres":12,"relief":0.55}
+    {
+      "color": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Albedo.png",
+      "metres": 24,
+      "relief": 0.504,
+      "height": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Height.png",
+      "normal": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_NormalGL.png",
+      "orm": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_ORM.png"
+    },
+    {
+      "color": "../../assets/textures/sandstone/Sandstone_Albedo.png",
+      "metres": 9,
+      "relief": 0.144,
+      "height": "../../assets/textures/sandstone/Sandstone_Height.png",
+      "normal": "../../assets/textures/sandstone/Sandstone_NormalGL.png",
+      "orm": "../../assets/textures/sandstone/Sandstone_ORM.png"
+    },
+    {
+      "color": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Albedo.png",
+      "metres": 15,
+      "relief": 1.035,
+      "height": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Height.png",
+      "normal": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_NormalGL.png",
+      "orm": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_ORM.png"
+    },
+    {
+      "color": "../../assets/textures/basalt/Albedo.png",
+      "metres": 12,
+      "relief": 0.36,
+      "height": "../../assets/textures/basalt/Height.png",
+      "normal": "../../assets/textures/basalt/NormalGL.png",
+      "orm": "../../assets/textures/basalt/Basalt_ORM.png"
+    }
   ]
 }

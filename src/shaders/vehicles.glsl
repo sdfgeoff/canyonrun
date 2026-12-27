@@ -46,13 +46,6 @@ void vehicleMaterial() {
     float mask = smoothstep(.03, .55, paint.r - max(paint.g, paint.b));
     base = mix(paint, C * paint.r, mask);
     rough = mix(.38, .21, metal);
-  } else if (metal > .01 && metal < .7) {
-    vec2 uv = vec2(abs(Q.x) + .75 * Q.y, Q.z + Q.y * .37) / 2.85;
-    float panels = texture(skin, uv, -0.65).r;
-    float seam = abs(fract(uv.y * 2. + .08) - .5);
-    base *= clamp(2.1 * panels - .82, .09, .92) *
-            mix(.29, 1., smoothstep(.0, .014, seam));
-    rough = .29 + .23 * panels;
   }
 }
 

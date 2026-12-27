@@ -94,8 +94,9 @@ all racers (including solo AI) to cross and all human pilots to climb out.
    instance record per placement per view. The material gallery uses one
    instanced draw with a dedicated shader and no world passes. A depth map
    handles sun shadows. A lower-resolution mirrored pass provides water
-   reflections on the three water courses. Generated sandstone and aircraft skin maps
-   in assets/ supply surface detail. First-pass limitations include simple
+   reflections where enabled. Terrain materials reference the Albedo, Height,
+   NormalGL and ORM files in `assets/textures/`. Each fighter carries
+   its own PBR maps in its GLB. First-pass limitations include simple
    AI and no controller remapping. Menus use keyboard or gamepad.
 3. Each model in art/ has its own editable Blender master. Keep geometry in
    mesh objects with material slots, X right, Y forward and Z up. Save the

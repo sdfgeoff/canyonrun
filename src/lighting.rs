@@ -97,7 +97,6 @@ pub struct Lighting {
     pub station: f32,
     foliage: Texture,
     noise: Texture,
-    skin: Texture,
     detail: Texture,
     aircraft: [[Texture; 3]; 4],
     missile: Texture,
@@ -155,7 +154,6 @@ impl Lighting {
     pub unsafe fn new(g: &Context, aircraft: [[Texture; 3]; 4], detail: Texture) -> Self {
         let load = |bytes: &[u8]| decode_map(g, bytes, SRGB8_ALPHA8);
         let missile = load(crate::asset::MISSILE.png("base"));
-        let skin = load(include_bytes!("../assets/textures/skin.png"));
         // Tileable RG random field. Bilinear filtering evaluates value noise
         // with one fetch and two channels give procedural cells their centres.
         let values: Vec<u8> = (0..256 * 256 * 4)
@@ -204,7 +202,6 @@ impl Lighting {
             station: 0.,
             foliage,
             noise,
-            skin,
             detail,
             aircraft,
             missile,
@@ -290,7 +287,6 @@ impl Lighting {
             (9, "aircraftOrm", None),
             (10, "aircraftNormal", None),
             (7, "randomField", Some(self.noise)),
-            (4, "skin", Some(self.skin)),
             (5, "missilePaint", Some(self.missile)),
             (2, "depthMap", Some(self.depth)),
             (3, "river", None),

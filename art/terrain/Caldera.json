@@ -9,28 +9,28 @@
   "spacing": 6.0,
   "materials": [
     {
-      "color": "../../assets/textures/moss.png",
-      "height": null,
-      "normal": null,
-      "orm": null,
+      "color": "../../assets/textures/Lava/4-Lava_Albedo.png",
+      "height": "../../assets/textures/Lava/4-Lava_Height.png",
+      "normal": "../../assets/textures/Lava/4-Lava_NormalGL.png",
+      "orm": "../../assets/textures/Lava/4-Lava_ORM.png",
       "metres": 12.0,
-      "relief": 0.32
+      "relief": 0.228
     },
     {
-      "color": "../../assets/textures/scree.png",
-      "height": null,
-      "normal": null,
-      "orm": null,
+      "color": "../../assets/textures/Lava-Cracks/5-Lava-Cracks_Albedo.png",
+      "height": "../../assets/textures/Lava-Cracks/5-Lava-Cracks_Height.png",
+      "normal": "../../assets/textures/Lava-Cracks/5-Lava-Cracks_NormalGL.png",
+      "orm": "../../assets/textures/Lava-Cracks/5-Lava-Cracks_ORM.png",
       "metres": 8.0,
-      "relief": 0.17
+      "relief": 0.304
     },
     {
-      "color": "../../assets/textures/basalt.png",
-      "height": null,
-      "normal": null,
-      "orm": null,
+      "color": "../../assets/textures/basalt/Albedo.png",
+      "height": "../../assets/textures/basalt/Height.png",
+      "normal": "../../assets/textures/basalt/NormalGL.png",
+      "orm": "../../assets/textures/basalt/Basalt_ORM.png",
       "metres": 16.0,
-      "relief": 0.83
+      "relief": 0.48
     }
   ],
   "camera": {

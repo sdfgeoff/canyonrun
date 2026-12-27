@@ -240,14 +240,7 @@ impl Editor {
                 camera: None,
                 background: None,
                 course: Course::default(),
-                materials: vec![Material {
-                    color: Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/textures/scree.png"),
-                    normal: None,
-                    orm: None,
-                    height: None,
-                    metres: 8.,
-                    relief: 0.17,
-                }],
+                materials: vec![Material::broken_rocks()],
             },
             grid: Arc::new(Grid {
                 width: 0,
@@ -622,6 +615,30 @@ mod tests {
         assert!(json.get("biome").is_none());
         let saved: Course = serde_json::from_value(json).unwrap();
         assert_eq!(saved.environment, c.environment);
+    }
+    #[test]
+    fn bundled_maps_and_new_levels_have_complete_materials() {
+        let check = |m: &Material, root: &Path| {
+            for path in [
+                &m.color,
+                m.normal.as_ref().unwrap(),
+                m.height.as_ref().unwrap(),
+                m.orm.as_ref().unwrap(),
+            ] {
+                assert!(root.join(path).is_file(), "Missing {}", path.display());
+            }
+        };
+        check(&Editor::new().doc.d.materials[0], Path::new("."));
+        for name in crate::sim::COURSES
+            .into_iter()
+            .chain(["Sunbreak Gorge", "highland", "redrock"])
+        {
+            let path = preset(name);
+            let data: Description = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            for material in &data.materials {
+                check(material, path.parent().unwrap());
+            }
+        }
     }
     #[test]
     fn default_grid() {

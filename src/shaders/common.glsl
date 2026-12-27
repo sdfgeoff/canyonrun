@@ -8,7 +8,7 @@ uniform uvec4 bins[120];
 uniform vec4 lights[32];
 uniform vec3 power[32];
 uniform float time;
-uniform sampler2D randomField, leaves, river, skin, missilePaint;
+uniform sampler2D randomField, leaves, river, missilePaint;
 uniform sampler2D aircraftBase, aircraftOrm, aircraftNormal;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;

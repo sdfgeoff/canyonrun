@@ -9,36 +9,36 @@
   "spacing": 1.5,
   "materials": [
     {
-      "color": "../../assets/textures/sandstone.png",
-      "height": null,
-      "normal": null,
-      "orm": null,
+      "color": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Albedo.png",
+      "height": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Height.png",
+      "normal": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_NormalGL.png",
+      "orm": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_ORM.png",
       "metres": 24.0,
-      "relief": 0.42
+      "relief": 0.504
     },
     {
-      "color": "../../assets/textures/scree.png",
-      "height": null,
-      "normal": null,
-      "orm": null,
+      "color": "../../assets/textures/sandstone/Sandstone_Albedo.png",
+      "height": "../../assets/textures/sandstone/Sandstone_Height.png",
+      "normal": "../../assets/textures/sandstone/Sandstone_NormalGL.png",
+      "orm": "../../assets/textures/sandstone/Sandstone_ORM.png",
       "metres": 9.0,
-      "relief": 0.08
+      "relief": 0.144
     },
     {
-      "color": "../../assets/textures/sandstone.png",
-      "height": null,
-      "normal": null,
-      "orm": null,
+      "color": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Albedo.png",
+      "height": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Height.png",
+      "normal": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_NormalGL.png",
+      "orm": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_ORM.png",
       "metres": 15.0,
-      "relief": 0.24
+      "relief": 1.035
     },
     {
-      "color": "../../assets/textures/basalt.png",
-      "height": null,
-      "normal": null,
-      "orm": null,
+      "color": "../../assets/textures/basalt/Albedo.png",
+      "height": "../../assets/textures/basalt/Height.png",
+      "normal": "../../assets/textures/basalt/NormalGL.png",
+      "orm": "../../assets/textures/basalt/Basalt_ORM.png",
       "metres": 12.0,
-      "relief": 0.55
+      "relief": 0.36
     }
   ],
   "camera": {
