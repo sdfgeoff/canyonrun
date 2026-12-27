@@ -350,13 +350,20 @@ above each player viewport to choose a course and ready each fighter.
 Right-click to go back or pause a race.
 
 The game and editor share `assets/textures/` (PNG and JPEG) and
-`assets/models/` (GLB). Choose Sculpt or Objects from Mode to rescan the relevant library.
+`assets/models/` (GLB). Choose Terrain or Objects from Mode to rescan the relevant library.
 Choosing an external file links it in place. The Blender export script
 writes GLBs into the shared model folder.
 
-1. **Open** reads a JSON map, including Highland and the Redrock bend in
-   `art/terrain`. **New** creates a flat grid with the current palette.
-   **Import race** makes an editable copy of the original Redrock grid or
+The picker offers **New level**, **Open level** and **Import race copy**.
+While editing, use **Level** for these commands and saving. **Close level**
+returns to the picker. **Exit editor** returns to the main menu. Closing or
+replacing a modified level offers Save, Discard and Cancel. **Edit** holds
+Undo and Redo. Escape dismisses a menu or panel and toggles the tools
+when editing. Hiding tools leaves the active tool available in the viewport.
+
+1. **Open level** reads a JSON map, including Highland and the Redrock bend in
+   `art/terrain`. **New level** creates a flat grid with the current palette or scree by default.
+   **Import race copy** makes an editable copy of the original Redrock grid or
    samples the other three courses' banks and cliffs. It copies the pickup
    positions and creates an approximate centreline, approach, departure
    and one ceiling. Water, vegetation, bridges and other generated scenery
@@ -367,24 +374,24 @@ writes GLBs into the shared model folder.
    it. They are linked by relative paths. Use **Save as** to keep an
    existing map unchanged.
 3. Fly with WASD, Q/E and Shift. Right-drag to look. Scroll to dolly.
-   In **Sculpt**, left-drag to raise, lower, smooth, paint, grab, twist,
+   In **Terrain → Sculpt**, left-drag to raise, lower, smooth, grab, twist,
    pinch or flatten. Grab holds the original patch throughout the drag.
    View follows the screen. Depth moves along the camera axis. Normal
    follows the initial surface normal. X, Y and Z constrain the drag to
    a world axis. **Texture** uses image brightness times alpha as a brush
-   mask. White gives full strength. **Wire** overlays the rendered triangles.
-   **Ceiling** draws a 20 m grid and colours terrain above it orange.
-   **Sky** accepts a panoramic image (ideally a 2:1 equirectangular map).
+   mask. White gives full strength. **View** toggles wireframe and the ceiling overlay in all modes, and resets the camera.
+   The ceiling overlay draws a 20 m grid and colours terrain above it orange.
+   **Level → Level settings** sets the flight ceiling and sky. The sky accepts a panoramic image (ideally a 2:1 equirectangular map).
    Shift-click Sky to restore the procedural background.
-4. Choose **Sculpt → Material paint** to preview, edit and paint the selected
+4. Choose **Terrain → Paint** to preview, edit and paint the selected
    layer. The base colour library
    changes that layer's colour map. **+ Material** starts with a PNG
    or JPEG. Add optional height, normal and packed ORM images. Green
    multiplies roughness and blue supplies metallic. The AO channel is
    unused. Drag a value or scroll over it to change the tile size or relief.
-5. **Objects** previews assets and pickups. Click terrain to place an item
-   at the selected offset.
-   Select a marker and drag an axis, or Shift-click to relocate it.
+5. **Objects → Place** previews assets and pickups. Click terrain to place an item
+   at the selected offset. This switches to **Select**.
+   Click a marker and drag an axis, or Shift-click to relocate it.
    The same widget has rotation rings and a gold uniform scale handle. Static
    triangle meshes use node transforms, vertex colours, base colour textures
    and scalar roughness and metallic factors.
@@ -393,7 +400,7 @@ writes GLBs into the shared model folder.
    after the finish define the departure. Finish follows the last node
    until you pin it. Older maps with separate paths convert on load.
    Saved start and finish indices count from zero. The UI counts from one.
-7. **Fly route** previews the full path at the selected speed. The ceiling
+7. **Preview → Fly route** previews the full path at the selected speed. The ceiling
    limits world Y from the start through the finish inclusive. The
    preview follows straight segments and does not run combat or collision.
    Saved maps are editor documents. The race selector still runs the four

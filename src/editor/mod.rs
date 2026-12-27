@@ -143,7 +143,16 @@ const TOOLS: [&str; 6] = [
     "Route",
     "Departure",
 ];
+#[derive(PartialEq, Eq)]
+enum Panel {
+    Tools,
+    Hidden,
+    New,
+    Import,
+    Settings,
+}
 enum Request {
+    Close,
     Menu,
     Open(PathBuf),
     Track(usize),
@@ -160,7 +169,9 @@ pub struct Editor {
     stroke: Option<sculpt::Stroke>,
     axis: usize,
     turn: f32,
-    panel: usize,
+    panel: Panel,
+    selecting: bool,
+    sculpt_brush: usize,
     drag: Option<(usize, usize, Vec2)>,
 
     doc: Doc,
@@ -201,13 +212,34 @@ fn label(p: &Path) -> String {
         .into_owned()
 }
 impl Editor {
-    pub fn new(g: &Gfx) -> Result<Self, String> {
-        let path = preset("highland");
-        let doc = files::load(&path)?;
-        let t = unsafe {
-            Terrain::build(&g.gl, Path::new("."), doc.d.clone(), Some(doc.grid.clone()))?
+    pub fn new() -> Self {
+        let doc = Doc {
+            d: Description {
+                map: PathBuf::new(),
+                origin: [0.; 3],
+                spacing: 2.,
+                camera: None,
+                background: None,
+                course: Course::default(),
+                materials: vec![Material {
+                    color: Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/textures/scree.png"),
+                    normal: None,
+                    orm: None,
+                    height: None,
+                    metres: 8.,
+                    roughness: 0.86,
+                    relief: 0.17,
+                    tint: [1.; 3],
+                }],
+            },
+            grid: Arc::new(Grid {
+                width: 0,
+                height: 0,
+                points: vec![],
+                pin: vec![],
+            }),
         };
-        let mut ed = Self {
+        Self {
             input: Default::default(),
             library: files::models(),
             images: files::images(),
@@ -218,13 +250,18 @@ impl Editor {
             stroke: None,
             axis: 0,
             turn: 0.,
-            panel: 0,
+            panel: Panel::Tools,
+            selecting: false,
+            sculpt_brush: 0,
             drag: None,
 
             doc,
-            path: Some(path),
-            cam: t.camera,
-            terrain: Some(t),
+            path: None,
+            cam: Camera {
+                eye: [0.; 3],
+                target: [0., 0., -1.],
+            },
+            terrain: None,
             models: HashMap::new(),
             asset: None,
             tool: 0,
@@ -246,9 +283,7 @@ impl Editor {
             speed: 75.,
             dimensions: [257, 513],
             spacing: 2.,
-        };
-        ed.models_for(g, &ed.doc.d.course.clone())?;
-        Ok(ed)
+        }
     }
     fn import(&mut self, g: &Gfx, path: &Path) -> Result<(), String> {
         if !self.models.contains_key(path) {
@@ -322,6 +357,10 @@ impl Editor {
             return Ok(());
         }
         match r {
+            Request::Close => {
+                std::mem::replace(self, Self::new()).dispose(g);
+                return Ok(());
+            }
             Request::Menu => {
                 self.exit = true;
                 return Ok(());
@@ -334,8 +373,6 @@ impl Editor {
                 self.replace(g, import::track(k)?)?;
                 self.path = None;
                 self.dirty = true;
-                self.tool = 4;
-                self.height = 20.;
             }
             Request::New => {
                 let [width, height] = self.dimensions;
@@ -344,6 +381,7 @@ impl Editor {
                 }
                 let mut d = self.doc.d.clone();
                 d.course = Course::default();
+                d.background = None;
                 d.spacing = self.spacing;
                 d.camera = None;
                 d.origin = [-(width as f32 - 1.) * d.spacing * 0.5, 0., 0.];
@@ -370,6 +408,18 @@ impl Editor {
                 self.dirty = true;
             }
         }
+        self.panel = Panel::Tools;
+        self.selecting = false;
+        self.tool = if self.doc.d.course.route.is_empty() {
+            0
+        } else {
+            4
+        };
+        self.height = 20.;
+        self.layer = 0;
+        self.brush = 0;
+        self.sculpt_brush = 0;
+        self.stroke = None;
         self.cam = self.terrain.as_ref().unwrap().camera;
         self.undo.clear();
         self.redo.clear();
@@ -405,6 +455,8 @@ impl Editor {
         Ok(())
     }
     pub fn close(&mut self) {
+        self.popup = None;
+        self.preview = None;
         if self.dirty {
             self.pending = Some(Request::Menu)
         } else {
@@ -460,6 +512,23 @@ impl Editor {
         dt: f32,
         keys: &std::collections::HashSet<winit::keyboard::KeyCode>,
     ) {
+        if self.terrain.is_none() {
+            let sky = crate::scene::sky(0);
+            g.begin([0, 0, w, h], sky);
+            g.canyon(0, 65.);
+            g.world(
+                crate::sim::point(0, 65., 0., 24.),
+                crate::sim::point(0, 120., 0., 22.),
+                sky,
+                1.,
+                1.,
+            );
+            let scale = (w as f32 / 1120.).min(h as f32 / 680.);
+            g.size = vec2(w as f32, h as f32) / scale;
+            self.interface(g, Mat4::IDENTITY, dt, scale, false);
+            g.flush();
+            return;
+        }
         let mut view = self.cam;
         let mut jet = None;
         if let Some(d) = self.preview {
@@ -531,8 +600,8 @@ impl Editor {
         g.flush();
         if self.preview.is_none()
             && self.pending.is_none()
-            && self.panel == 0
-            && (matches!(self.tool, 1 | 2) || self.tool == 0 && self.brush == 3)
+            && self.panel == Panel::Tools
+            && (matches!(self.tool, 1 | 2) && !self.selecting || self.tool == 0 && self.brush == 3)
         {
             self.preview_tile(g, h, scale);
         }

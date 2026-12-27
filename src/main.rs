@@ -655,14 +655,7 @@ fn main() {
                     if let Some(audio) = &audio {
                         audio.idle()
                     }
-                    match editor::Editor::new(&g) {
-                        Ok(ed) => editing = Some(ed),
-                        Err(e) => {
-                            eprintln!("Editor: {e}");
-                            game.page = Page::Home;
-                            return;
-                        }
-                    }
+                    editing = Some(editor::Editor::new());
                 }
                 let ed = editing.as_mut().unwrap();
                 ed.event(&event);

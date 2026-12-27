@@ -33,6 +33,7 @@ struct Ui<'a> {
     choice: Option<(&'static str, usize)>,
 }
 pub(super) struct Popup {
+    x: f32,
     id: &'static str,
     items: Vec<String>,
     y: f32,
@@ -44,7 +45,7 @@ impl Popup {
     fn row(&self, p: Vec2) -> Option<usize> {
         if !contains(
             p,
-            WIDTH + 8.,
+            self.x,
             self.y,
             260.,
             (self.items.len().min(ROWS) as f32) * 30.,
@@ -55,7 +56,7 @@ impl Popup {
     }
     fn draw(&self, u: &mut Ui) {
         let n = self.items.len().min(ROWS);
-        let x = WIDTH + 8.;
+        let x = self.x;
         u.g.panel(x - 6., self.y - 6., 272., n as f32 * 30. + 12., INK);
         for (j, item) in self.items.iter().enumerate().skip(self.offset).take(n) {
             u.button(
@@ -79,6 +80,25 @@ impl Popup {
     }
 }
 impl Ui<'_> {
+    fn commands(&mut self, id: &'static str, x: f32, items: &[&str]) -> Option<usize> {
+        if self.button(
+            x,
+            12.,
+            88.,
+            id,
+            self.popup.as_ref().is_some_and(|p| p.id == id),
+        ) {
+            self.popup = Some(Popup {
+                id,
+                x,
+                y: TOP + 6.,
+                offset: 0,
+                index: usize::MAX,
+                items: items.iter().map(|v| v.to_string()).collect(),
+            })
+        }
+        self.choice.filter(|(name, _)| *name == id).map(|(_, i)| i)
+    }
     fn menu(
         &mut self,
         id: &'static str,
@@ -99,6 +119,7 @@ impl Ui<'_> {
         ) {
             let count = items.len().min(ROWS);
             self.popup = Some(Popup {
+                x: WIDTH + 8.,
                 id,
                 y: y.min(self.g.size.y - FOOT - 10. - 30. * count as f32),
                 index,
@@ -137,6 +158,7 @@ impl Ui<'_> {
                 .position(|p| Some(p.as_path()) == current)
                 .unwrap_or(usize::MAX);
             self.popup = Some(Popup {
+                x: WIDTH + 8.,
                 id,
                 offset: 0,
                 index,
@@ -290,10 +312,12 @@ impl Editor {
                 }
                 if self.pending.is_some() {
                     self.pending = None
-                } else if self.panel != 0 {
-                    self.panel = 0
+                } else if self.panel != Panel::Tools {
+                    self.panel = Panel::Tools
                 } else if self.preview.is_some() {
                     self.preview = None
+                } else if self.terrain.is_some() {
+                    self.panel = Panel::Hidden
                 } else {
                     self.close()
                 }
@@ -349,7 +373,7 @@ impl Editor {
         let size = ui.g.size;
         ui.g.panel(0., size.y - FOOT, size.x, FOOT, INK);
         ui.text(15., size.y - 23., &self.status, GOLD);
-        if self.status.len() < 43 {
+        if self.terrain.is_some() && self.status.len() < 43 {
             ui.text(
                 size.x - 687.,
                 size.y - 23.,
@@ -358,103 +382,226 @@ impl Editor {
             );
         }
     }
+    fn open_dialog(&mut self, g: &Gfx) -> Result<(), String> {
+        if let Some(p) = files::dialog("Open level", "*.json", false)? {
+            self.request(g, Request::Open(p))?
+        }
+        Ok(())
+    }
+    fn confirm(&mut self, u: &mut Ui) -> Result<(), String> {
+        let x = u.g.size.x / 2. - 210.;
+        let y = u.g.size.y / 2. - 70.;
+        u.g.panel(x, y, 420., 140., INK);
+        u.text(
+            x + 22.,
+            y + 30.,
+            "Save changes to the current level?",
+            WHITE,
+        );
+        let save = u.button(x + 22., y + 82., 120., "Save", true);
+        let discard = u.button(x + 150., y + 82., 120., "Discard", false);
+        if u.button(x + 278., y + 82., 120., "Cancel", false) {
+            self.pending = None;
+        } else if save || discard {
+            if save {
+                self.save(false)?;
+                if self.dirty {
+                    return Ok(());
+                }
+            }
+            self.dirty = false;
+            let r = self.pending.take().unwrap();
+            if let Err(e) = self.request(u.g, r) {
+                self.dirty = discard;
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+    fn picker(&mut self, u: &mut Ui) -> Result<(), String> {
+        let x = u.g.size.x * 0.5 - 188.;
+        let y = u.g.size.y * 0.5 - 166.;
+        u.g.panel(x, y, 376., 332., INK);
+        u.g.panel(x, y, 376., 4., GOLD);
+        u.text(x + 32., y + 34., "CANYONRUN", ICE);
+        u.g.text(x + 32., y + 60., 22., "LEVEL EDITOR", WHITE);
+        for (i, name) in [
+            "New level",
+            "Open level...",
+            "Import race copy",
+            "Exit editor",
+        ]
+        .iter()
+        .enumerate()
+        {
+            if u.button(x + 32., y + 117. + i as f32 * 46., 312., name, i == 1) {
+                match i {
+                    0 => self.panel = Panel::New,
+                    1 => self.open_dialog(u.g)?,
+                    2 => self.panel = Panel::Import,
+                    _ => self.close(),
+                }
+            }
+        }
+        Ok(())
+    }
+    fn toolbar(&mut self, u: &mut Ui) -> Result<(), String> {
+        let size = u.g.size;
+        u.g.panel(0., 0., size.x, TOP, INK);
+        u.g.panel(15., 12., 4., 28., GOLD);
+        let name = self.path.as_deref().map(label).unwrap_or("Untitled".into());
+        u.text(
+            30.,
+            19.,
+            &format!(
+                "{}{}",
+                name.chars().take(25).collect::<String>(),
+                if self.dirty { " *" } else { "" }
+            ),
+            WHITE,
+        );
+        if let Some(i) = u.commands(
+            "Level",
+            308.,
+            &[
+                "New level",
+                "Open level...",
+                "Import race copy",
+                "Save",
+                "Save as...",
+                "Level settings",
+                "Close level",
+            ],
+        ) {
+            self.preview = None;
+            match i {
+                0 => self.panel = Panel::New,
+                1 => self.open_dialog(u.g)?,
+                2 => self.panel = Panel::Import,
+                3 | 4 => self.save(i == 4)?,
+                5 => {
+                    self.images = files::images();
+                    self.panel = Panel::Settings
+                }
+                _ => self.request(u.g, Request::Close)?,
+            }
+            return Ok(());
+        }
+        if let Some(i) = u.commands("Edit", 402., &["Undo", "Redo"]) {
+            self.preview = None;
+            self.history(u.g, i == 0)?
+        }
+        if let Some(i) = u.commands(
+            "View",
+            496.,
+            &[
+                if self.wire {
+                    "Hide wireframe"
+                } else {
+                    "Show wireframe"
+                },
+                if self.show_ceiling {
+                    "Hide ceiling grid"
+                } else {
+                    "Show ceiling grid"
+                },
+                "Reset camera",
+            ],
+        ) {
+            self.preview = None;
+            match i {
+                0 => self.wire = !self.wire,
+                1 => self.show_ceiling = !self.show_ceiling,
+                _ => self.cam = self.terrain.as_ref().unwrap().camera,
+            }
+        }
+        if let Some(i) = u.commands(
+            "Preview",
+            590.,
+            &[
+                "Fly route",
+                "25 m/s",
+                "75 m/s",
+                "150 m/s",
+                "278 m/s",
+                "Stop",
+            ],
+        ) {
+            match i {
+                0 if sample(&self.doc.d.course.flight(), 0.).is_some() => {
+                    self.preview = Some(0.);
+                    self.panel = Panel::Tools
+                }
+                0 => return Err("Add at least two flight points first".into()),
+                5 => self.preview = None,
+                _ => self.speed = [25., 75., 150., 278.][i - 1],
+            }
+        }
+        if self.preview.is_some() {
+            u.text(696., 19., &format!("{} m/s", self.speed), DIM);
+        }
+        if self.preview.is_some() {
+            if u.button(798., 12., 132., "Stop preview", true) {
+                self.preview = None
+            }
+        } else if u.button(
+            798.,
+            12.,
+            132.,
+            if self.panel == Panel::Tools {
+                "Hide tools"
+            } else {
+                "Show tools"
+            },
+            false,
+        ) {
+            self.panel = if self.panel == Panel::Tools {
+                Panel::Hidden
+            } else {
+                Panel::Tools
+            };
+        }
+        if u.button(size.x - 150., 12., 134., "Exit editor", false) {
+            self.close()
+        }
+        Ok(())
+    }
     fn draw_ui(&mut self, u: &mut Ui, vp: Mat4, dt: f32) -> Result<(), String> {
         let size = u.g.size;
         if self.pending.is_some() {
-            let x = size.x / 2. - 180.;
-            let y = size.y / 2. - 65.;
-            u.g.panel(x, y, 360., 130., INK);
-            u.text(x + 22., y + 26., "Discard unsaved edits?", WHITE);
-            if u.button(x + 22., y + 72., 151., "Keep editing", true) {
-                self.pending = None
+            self.input.left = false;
+            return self.confirm(u);
+        }
+        if self.terrain.is_none() {
+            if !matches!(self.panel, Panel::New | Panel::Import) {
+                self.input.left = false;
+                return self.picker(u);
             }
-            if u.button(x + 185., y + 72., 151., "Discard", false) {
-                self.dirty = false;
-                let r = self.pending.take().unwrap();
-                if let Err(e) = self.request(u.g, r) {
-                    self.dirty = true;
-                    return Err(e);
-                }
+        } else {
+            if matches!(self.panel, Panel::Tools | Panel::Hidden) && self.preview.is_none() {
+                self.viewport(u, vp, dt)
             }
-            return Ok(());
-        }
-        if self.panel == 0 && self.preview.is_none() {
-            self.viewport(u, vp, dt)
-        }
-        u.g.panel(0., 0., size.x, TOP, INK);
-        u.g.panel(15., 12., 4., 28., GOLD);
-        u.g.text(30., 19., 13., "MAP EDITOR", ICE);
-        if u.button(165., 12., 66., "Menu", false) {
-            self.close()
-        }
-        if u.button(237., 12., 60., "New", self.panel == 1) {
-            self.panel = if self.panel == 1 { 0 } else { 1 };
-            u.p.click = false;
-        }
-        if u.button(303., 12., 65., "Open", false) {
-            if let Some(p) = files::dialog("Open vector map", "*.json", false)? {
-                self.request(u.g, Request::Open(p))?
+            self.toolbar(u)?;
+            if self.terrain.is_none()
+                || self.pending.is_some()
+                || self.preview.is_some()
+                || self.panel == Panel::Hidden
+            {
+                return Ok(());
             }
-        }
-        if u.button(374., 12., 105., "Import race", self.panel == 2) {
-            self.panel = if self.panel == 2 { 0 } else { 2 };
-            u.p.click = false;
-        }
-        if u.button(485., 12., 64., "Save", false) {
-            self.save(false)?
-        }
-        if u.button(555., 12., 82., "Save as", false) {
-            self.save(true)?
-        }
-        if u.button(651., 12., 62., "Undo", false) {
-            self.history(u.g, true)?
-        }
-        if u.button(719., 12., 62., "Redo", false) {
-            self.history(u.g, false)?
-        }
-        if u.button(size.x - 296., 12., 86., "Reset view", false) {
-            self.cam = self.terrain.as_ref().unwrap().camera
-        }
-        if u.button(
-            size.x - 204.,
-            12.,
-            106.,
-            if self.preview.is_some() {
-                "Stop"
-            } else {
-                "Fly route"
-            },
-            true,
-        ) {
-            if self.preview.is_some() {
-                self.preview = None
-            } else if sample(&self.doc.d.course.flight(), 0.).is_some() {
-                self.preview = Some(0.);
-                self.panel = 0
-            } else {
-                return Err("Add at least two flight points first".into());
-            }
-        }
-        if u.button(
-            size.x - 92.,
-            12.,
-            78.,
-            &format!("{} m/s", self.speed),
-            false,
-        ) {
-            self.speed = match self.speed as i32 {
-                75 => 150.,
-                150 => 278.,
-                278 => 25.,
-                _ => 75.,
-            }
-        }
-        if self.preview.is_some() && self.panel == 0 {
-            return Ok(());
         }
         u.g.panel(0., TOP, WIDTH, size.y - TOP - FOOT, INK);
-        if self.panel == 1 {
-            u.text(16., 72., "NEW GRID   /   Current palette", ICE);
+        if self.panel == Panel::New {
+            u.text(
+                16.,
+                72.,
+                if self.terrain.is_none() {
+                    "NEW LEVEL   /   Flat grid"
+                } else {
+                    "NEW GRID   /   Current palette"
+                },
+                ICE,
+            );
             for (i, name) in ["Columns", "Rows"].iter().enumerate() {
                 let mut n = self.dimensions[i] as f32;
                 if u.adjust(112. + i as f32 * 36., name, &mut n, 4., 3.0..=16384.) {
@@ -463,124 +610,63 @@ impl Editor {
             }
             u.adjust(184., "Spacing m", &mut self.spacing, 0.25, 0.1..=100.);
             if u.button(16., 240., 128., "Create", true) {
-                self.panel = 0;
+                self.panel = Panel::Tools;
                 self.request(u.g, Request::New)?
             }
             if u.button(150., 240., 134., "Cancel", false) {
-                self.panel = 0
+                self.panel = Panel::Tools
             }
             return Ok(());
         }
-        if self.panel == 2 {
+        if self.panel == Panel::Import {
             u.text(16., 72., "IMPORT A RACE COPY", ICE);
             u.text(16., 100., "Terrain, flight paths and pickups", DIM);
             for (k, name) in crate::sim::COURSES.iter().enumerate() {
                 if u.button(16., 136. + 36. * k as f32, 268., name, false) {
-                    self.panel = 0;
+                    self.panel = Panel::Tools;
                     self.request(u.g, Request::Track(k))?
                 }
             }
             if u.button(16., 298., 268., "Cancel", false) {
-                self.panel = 0
+                self.panel = Panel::Tools
             }
             return Ok(());
         }
-        let name = self.path.as_deref().map(label).unwrap_or("Untitled".into());
-        u.text(
-            16.,
-            68.,
-            &format!(
-                "{}{}",
-                name.chars().take(28).collect::<String>(),
-                if self.dirty { " *" } else { "" }
-            ),
-            WHITE,
-        );
-        u.text(
-            16.,
-            90.,
-            &format!(
-                "{} x {}    /    {} m grid",
-                self.doc.grid.width, self.doc.grid.height, self.doc.d.spacing
-            ),
-            DIM,
-        );
-        let prev = self.doc.clone();
-        if u.adjust(
-            115.,
-            "Ceiling Y m",
-            &mut self.doc.d.course.ceiling,
-            1.,
-            -32000.0..=32000.,
-        ) {
-            self.remember(prev)
-        }
-        let group = match self.tool {
-            0 => 0,
-            1 | 2 => 1,
-            _ => 2,
-        };
-        if let Some(i) = u.menu(
-            "MODE",
-            153.,
-            group,
-            ["Sculpt", "Objects", "Route"].map(String::from).to_vec(),
-        ) {
-            self.select_tool([0, 1, 4][i]);
-            self.images = files::images();
-        }
-        if self.tool == 0 {
-            if let Some(i) = u.menu(
-                "BRUSH",
-                189.,
-                self.brush,
-                [
-                    "Raise",
-                    "Lower",
-                    "Smooth",
-                    "Material paint",
-                    "Grab",
-                    "Twist",
-                    "Pinch",
-                    "Flatten",
-                ]
-                .map(String::from)
-                .to_vec(),
+        if self.panel == Panel::Settings {
+            u.text(16., 72., "LEVEL SETTINGS", ICE);
+            u.text(
+                16.,
+                102.,
+                &format!(
+                    "{} x {}    /    {} m grid",
+                    self.doc.grid.width, self.doc.grid.height, self.doc.d.spacing
+                ),
+                DIM,
+            );
+            let prev = self.doc.clone();
+            if u.adjust(
+                148.,
+                "Ceiling Y m",
+                &mut self.doc.d.course.ceiling,
+                1.,
+                -32000.0..=32000.,
             ) {
-                self.brush = i;
-                self.images = files::images()
+                self.remember(prev)
             }
-        } else if self.tool <= 2 {
-            if let Some(i) = u.menu(
-                "TYPE",
-                189.,
-                self.tool - 1,
-                vec!["Assets".into(), "Pickups".into()],
-            ) {
-                self.select_tool(i + 1)
-            }
-        } else {
-            let c = &self.doc.d.course;
-            if c.route.is_empty() {
-                u.text(16., 196., "Place the first route node.", DIM)
-            } else {
-                u.text(
-                    16.,
-                    196.,
-                    &format!("START   {}       FINISH   {}", c.start + 1, c.end() + 1),
-                    ICE,
-                )
-            }
-        }
-        u.g.panel(16., 231., 268., 1., TILE);
-        if self.tool == 0 {
-            if u.button(16., 243., 84., "Wire", self.wire) {
-                self.wire = !self.wire
-            }
-            if u.button(106., 243., 86., "Ceiling", self.show_ceiling) {
-                self.show_ceiling = !self.show_ceiling
-            }
-            let sky = u.button(198., 243., 86., "Sky...", self.doc.d.background.is_some());
+            u.text(16., 210., "BACKGROUND", GOLD);
+            let sky = u.button(
+                16.,
+                243.,
+                268.,
+                &self
+                    .doc
+                    .d
+                    .background
+                    .as_deref()
+                    .map(label)
+                    .unwrap_or("Sky / Procedural".into()),
+                self.doc.d.background.is_some(),
+            );
             if let Some(path) = u.image_menu(
                 "Sky",
                 243.,
@@ -594,12 +680,91 @@ impl Editor {
                 self.replace(u.g, next)?;
                 self.remember(prev)
             }
+
+            u.text(16., 289., "Shift-click to reset sky.", DIM);
+            if u.button(16., 344., 268., "Back to tools", true) {
+                self.panel = Panel::Tools
+            }
+            return Ok(());
+        }
+        u.text(16., 72., "EDIT MODE", ICE);
+        let group = match self.tool {
+            0 => 0,
+            1 | 2 => 1,
+            _ => 2,
+        };
+        if let Some(i) = u.menu(
+            "MODE",
+            98.,
+            group,
+            ["Terrain", "Objects", "Route"].map(String::from).to_vec(),
+        ) {
+            self.select_tool([0, 1, 4][i]);
+            self.selecting = false;
+            self.images = files::images();
+        }
+        if self.tool == 0 {
+            if u.button(16., 143., 131., "Sculpt", self.brush != 3) {
+                self.brush = self.sculpt_brush
+            }
+            if u.button(153., 143., 131., "Paint", self.brush == 3) {
+                self.brush = 3;
+                self.images = files::images()
+            }
             if self.brush == 3 {
+                u.text(16., 201., "MATERIAL PALETTE", GOLD);
+                u.text(16., 241., "Drag to paint the active layer.", DIM);
                 self.materials(u)
             } else {
+                let brushes = [0, 1, 2, 4, 5, 6, 7];
+                if let Some(i) = u.menu(
+                    "BRUSH",
+                    189.,
+                    brushes.iter().position(|b| *b == self.brush).unwrap_or(0),
+                    [
+                        "Raise", "Lower", "Smooth", "Grab", "Twist", "Pinch", "Flatten",
+                    ]
+                    .map(String::from)
+                    .to_vec(),
+                ) {
+                    self.brush = brushes[i];
+                    self.sculpt_brush = self.brush;
+                }
+                u.text(16., 253., "BRUSH SETTINGS", GOLD);
                 self.brush_settings(u)
             }
         } else {
+            if self.tool <= 2 {
+                if u.button(16., 143., 131., "Place", !self.selecting) {
+                    self.selecting = false;
+                    self.selected = None;
+                }
+                if u.button(153., 143., 131., "Select", self.selecting) {
+                    self.selecting = true
+                }
+                if let Some(i) = u.menu(
+                    "TYPE",
+                    189.,
+                    self.tool - 1,
+                    vec!["Models".into(), "Pickups".into()],
+                ) {
+                    self.select_tool(i + 1)
+                }
+            } else {
+                let c = &self.doc.d.course;
+                u.text(16., 153., "ROUTE NODES", GOLD);
+                if c.route.is_empty() {
+                    u.text(16., 196., "Place the first route node.", DIM)
+                } else {
+                    u.text(
+                        16.,
+                        196.,
+                        &format!("START   {}       FINISH   {}", c.start + 1, c.end() + 1),
+                        ICE,
+                    )
+                }
+            }
+            u.g.panel(16., 231., 268., 1., TILE);
             self.objects(u)
         }
     }
@@ -679,7 +844,6 @@ impl Editor {
             u.text(98., 582., "White applies fully.", DIM);
         } else {
             u.text(16., 558., "Drag over the terrain.", DIM);
-            u.text(16., 584., "Shift-click Sky to reset.", DIM);
         }
         Ok(())
     }
@@ -820,7 +984,43 @@ impl Editor {
         Ok(())
     }
     fn objects(&mut self, u: &mut Ui) -> Result<(), String> {
-        if self.tool == 1 {
+        if self.selecting && self.tool <= 2 {
+            u.text(16., 249., "SELECTION", GOLD);
+            if let Some(i) = self.selected {
+                if self.tool == 1 {
+                    let a = &self.doc.d.course.props[i];
+                    u.text(
+                        16.,
+                        278.,
+                        &label(&a.path).chars().take(28).collect::<String>(),
+                        WHITE,
+                    );
+                    u.text(16., 305., &format!("Scale {:.2}", a.scale), DIM);
+                    u.text(
+                        16.,
+                        329.,
+                        &format!(
+                            "Rotation {:.0}  {:.0}  {:.0}",
+                            a.rotation[0], a.rotation[1], a.rotation[2]
+                        ),
+                        DIM,
+                    );
+                } else {
+                    u.text(
+                        16.,
+                        278.,
+                        if self.doc.d.course.pickups[i].ammo {
+                            "Ammo pickup"
+                        } else {
+                            "Health pickup"
+                        },
+                        WHITE,
+                    )
+                }
+            } else {
+                u.text(16., 278., "Click a model or pickup marker.", DIM)
+            }
+        } else if self.tool == 1 {
             u.text(150., 249., "MODEL LIBRARY", GOLD);
             if u.button(150., 280., 134., "+ Import GLB", false) {
                 if let Some(p) = files::dialog("Add static model", "*.glb *.GLB", false)? {
@@ -871,19 +1071,23 @@ impl Editor {
             );
             u.text(16., 279., "Click terrain to append a point.", DIM);
         }
-        let dy = if self.tool == 1 {
-            94.
-        } else if self.tool == 2 {
-            58.
-        } else {
-            0.
-        };
-        u.adjust(318. + dy, "Offset m", &mut self.height, 1., -1000.0..=2000.);
+        if self.tool <= 2 && !self.selecting {
+            let dy = if self.tool == 1 { 94. } else { 58. };
+            u.adjust(318. + dy, "Offset m", &mut self.height, 1., -1000.0..=2000.);
+            u.text(16., 375. + dy, "Click terrain to place.", DIM);
+            return Ok(());
+        }
+        if self.tool <= 2 && self.selected.is_some() {
+            u.adjust(543., "Offset m", &mut self.height, 1., -1000.0..=2000.);
+        }
+        if self.tool == 4 {
+            u.adjust(318., "Offset m", &mut self.height, 1., -1000.0..=2000.);
+        }
         let t = self.tool;
         let n = self.doc.d.course.len(t);
         u.text(
             16.,
-            365. + dy,
+            365.,
             &format!("{}   /   {}", TOOLS[t].to_uppercase(), n),
             GOLD,
         );
@@ -915,12 +1119,12 @@ impl Editor {
                 ) {
                     self.selected = Some(node)
                 }
-            } else if u.cycle(391. + dy, &title, &mut i, n) {
+            } else if u.cycle(391., &title, &mut i, n) {
                 self.selected = Some(i)
             }
             if t != 4
                 && self.selected.is_none()
-                && contains(u.p.pos, 52., 391. + dy, 196., 28.)
+                && contains(u.p.pos, 52., 391., 196., 28.)
                 && u.p.click
             {
                 self.selected = Some(0)
@@ -932,12 +1136,12 @@ impl Editor {
             let pos = Vec3::from(c.position(t, i));
             let mut changed = false;
             if t == 1 {
-                u.text(16., 436. + dy, "Axes move  Rings rotate  + size", DIM);
+                u.text(16., 436., "Axes move  Rings rotate  + size", DIM);
             } else if t == 2 {
                 let site = &mut c.pickups[i];
                 if u.button(
                     16.,
-                    430. + dy,
+                    430.,
                     268.,
                     if site.ammo {
                         "Change to health"
@@ -956,7 +1160,7 @@ impl Editor {
                 {
                     if u.button(
                         16. + 137. * k as f32,
-                        430. + dy,
+                        430.,
                         131.,
                         ["Earlier", "Later"][k],
                         false,
@@ -967,13 +1171,13 @@ impl Editor {
                     }
                 }
             }
-            if u.button(16., 467. + dy, 131., "Focus", false) {
+            if u.button(16., 467., 131., "Focus", false) {
                 self.cam = Camera {
                     eye: (pos + vec3(0., 15., 34.)).into(),
                     target: pos.into(),
                 }
             }
-            if u.button(153., 467. + dy, 131., "Delete", false) {
+            if u.button(153., 467., 131., "Delete", false) {
                 match t {
                     1 => {
                         c.props.remove(i);
@@ -1021,7 +1225,7 @@ impl Editor {
             }
             u.text(
                 16.,
-                504. + dy,
+                504.,
                 &format!("X {:.1}   Y {:.1}   Z {:.1}", pos.x, pos.y, pos.z),
                 WHITE,
             );
@@ -1039,7 +1243,12 @@ impl Editor {
         let size = u.g.size;
         let p = u.p;
 
-        let inside = |v: Vec2| contains(v, WIDTH, TOP, size.x - WIDTH, size.y - TOP - FOOT);
+        let left = if self.panel == Panel::Hidden {
+            0.
+        } else {
+            WIDTH
+        };
+        let inside = |v: Vec2| contains(v, left, TOP, size.x - left, size.y - TOP - FOOT);
         let hover = inside(p.pos);
         let click = hover && p.click;
         let eye = Vec3::from(self.cam.eye);
@@ -1083,9 +1292,11 @@ impl Editor {
                     if let Some(a) = last.filter(|_| t >= 3) {
                         line(u.g, a, q, 2., col)
                     }
-                    if self.tool == t && q.distance(p.pos) < best {
+                    if (self.tool == t || self.selecting && matches!(self.tool, 1 | 2) && t <= 2)
+                        && q.distance(p.pos) < best
+                    {
                         best = q.distance(p.pos);
-                        hit = Some(i)
+                        hit = Some((t, i))
                     }
                     if shown.iter().all(|p| p.distance(q) > 24.)
                         || self.tool == t
@@ -1207,7 +1418,11 @@ impl Editor {
                 return;
             }
         }
-        if let Some(i) = hit.filter(|_| click) {
+        if let Some((t, i)) = hit.filter(|_| click) {
+            if t != self.tool {
+                self.select_tool(t)
+            }
+            self.selecting = t <= 2;
             self.selected = Some(i);
             return;
         }
@@ -1220,6 +1435,12 @@ impl Editor {
             return;
         }
         if !hover || p.right {
+            return;
+        }
+        if self.selecting && self.tool <= 2 && !(u.shift && self.selected.is_some()) {
+            if click {
+                self.selected = None
+            }
             return;
         }
         let xy = (p.pos / size - 0.5) * 2.;
@@ -1251,6 +1472,7 @@ impl Editor {
                 }
                 if click {
                     if self.tool == 1
+                        && !self.selecting
                         && !self
                             .asset
                             .as_ref()
@@ -1258,7 +1480,8 @@ impl Editor {
                     {
                         self.status = "Select a valid model first".into()
                     } else {
-                        self.place(pos, u.shift)
+                        self.place(pos, u.shift);
+                        self.selecting = self.tool <= 2 && self.selected.is_some()
                     }
                 }
             }
