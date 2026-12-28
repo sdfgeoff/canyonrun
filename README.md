@@ -62,11 +62,11 @@ cone within 210 m. A powered missile travels at Mach 2.5 (3,087 km/h).
 Without a lock the missile flies straight. Guided missiles
 steer towards a predicted intercept. After four seconds the motor cuts out
 and missiles coast for up to two more seconds under gravity and drag.
-LOCKED means another pilot has a firing solution. MISSILE means a guided
-missile is tracking you. Each chaff burst has a 70% chance of breaking
-all incoming locks and preventing new ones for 1.2 seconds. Watch for
-CHAFF ACTIVE or CHAFF FAILED. Either result starts a five-second cooldown.
-AI pilots need 0.2 seconds after launch to react and deploy within 90 m.
+MISSILE appears only while a guided missile is tracking you. Each chaff
+burst has a 70% chance of breaking all incoming locks and preventing new
+ones for 1.2 seconds. The cooldown is five seconds either way.
+AI pilots need 0.2 seconds of continuous lock to fire a missile. They
+can deploy chaff within 90 m after a 0.2 second reaction time.
 One missile or ten cannon hits deplete full hull. A wall, pillar
 or river strike destroys even a full-hull jet. A wingtip counts. Aircraft
 can still knock one another off course.
@@ -468,6 +468,9 @@ normally covered by water.
    be rectangular and its edges need not align with tile boundaries.
    Write raw data with colour transforms and alpha premultiplication off.
    The minimum is 2 × 2. Both dimensions must fit GL_MAX_TEXTURE_SIZE.
+   Races and Fly Route mirror the terrain beyond each displaced edge.
+   These copies are scenery only. Collision, props, pickups, editing and
+   the route all stay on the original sheet.
 2. Set `camera.eye` and `camera.target` in world metres, or omit the camera
    to start above the middle sample. The two positions must be distinct.
    Camera travel is unrestricted. Terrain drawing and picking reach 6,000 m.

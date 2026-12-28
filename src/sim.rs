@@ -82,6 +82,7 @@ pub struct Pilot {
     pub rockets: i32,
     pub flare: f32,
     chaff_failed: bool,
+    tracking: Option<(usize, u64)>,
     pub releases: Vec<(u64, Vec3, Vec3)>,
     pub burn: bool,
     pub wreck: Option<Wreck>,
@@ -125,6 +126,7 @@ impl Pilot {
             rockets: 4,
             flare: 0.,
             chaff_failed: false,
+            tracking: None,
             releases: Vec::new(),
             burn: false,
             wreck: None,
@@ -188,6 +190,7 @@ impl Pilot {
         }
         let (w, contact) = Wreck::strike(self, cause);
         let ground = self.p.y <= 1.2 || contact.y <= 0.33;
+        self.tracking = None;
         self.wreck = Some(w);
         self.burn = false;
         self.flare = 0.;
@@ -499,8 +502,50 @@ impl Race {
         let mut old: Vec<_> = self.pilots.iter().map(|a| a.p).collect();
         // Snapshot before moving anyone so launch sees exactly the HUD's candidate.
         let locks: Vec<_> = (0..old.len()).map(|i| self.missile_lock(i)).collect();
+        let mut pursuit = [None; 4];
+        let mut launch_ready = [false; 4];
         let mut gun_ready = [false; 4];
         for (i, a) in self.pilots.iter().enumerate().skip(self.humans) {
+            // A modest lead correction only when it agrees with the race line.
+            if a.end == 0. && a.wreck.is_none() {
+                let forward = a.velocity.normalize_or_zero();
+                pursuit[i] = self
+                    .pilots
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(j, b)| {
+                        let delta = b.p - a.p;
+                        let range = delta.length();
+                        if i == j
+                            || b.end > 0.
+                            || b.wreck.is_some()
+                            || !(50.0..260.).contains(&range)
+                            || forward.dot(delta) < 0.975 * range
+                        {
+                            return None;
+                        }
+                        let lead = delta
+                            + b.velocity
+                                * (range / (BULLET_SPEED - b.velocity.dot(forward)).max(200.));
+                        Some((range, lead.normalize_or_zero()))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, dir)| dir);
+            }
+            if let Some(j) = locks[i] {
+                let target = &self.pilots[j];
+                let delta = target.p - a.p;
+                let forward = a.velocity.normalize_or_zero();
+                let closing = MISSILE_SPEED - forward.dot(target.velocity);
+                let eta = forward.dot(delta) / closing;
+                let intercept = delta + target.velocity * eta;
+                // Allow time to turn onto the predicted intercept. Avoid tail-chasing
+                // shots on crossing aircraft and wasteful launches at point blank range.
+                launch_ready[i] = eta > 0.055
+                    && intercept.dot(forward)
+                        > intercept.length() * (1.6 * eta + 0.025).min(0.55).cos()
+                    && track.sweep(a.p, a.p + intercept, 0.).is_none();
+            }
             gun_ready[i] = a.ammo > 0
                 && a.fire < now + STEP
                 && a.end == 0.
@@ -534,14 +579,37 @@ impl Race {
                 let (target, dir) = track.at((a.distance + 150.).min(track.length));
                 let right = dir.cross(Vec3::Y).normalize_or(Vec3::X);
                 let target = target + right * (i as f32 - 1.5) * 6.;
-                let aim = (target - a.p).xz().normalize_or(dir.xz());
+                let mut aim = (target - a.p).xz().normalize_or(dir.xz());
+                let mut altitude = target.y + 2. * t.sin();
+                if let Some(lead) = pursuit[i] {
+                    let correction = lead.xz() - aim;
+                    if correction.length() < 0.10 {
+                        aim += correction * 0.6;
+                        altitude += (lead.y * 150. - (altitude - a.p.y)).clamp(-5., 5.) * 0.7;
+                    }
+                }
                 let heading = a.velocity.xz().normalize_or(aim);
                 let error = heading.perp_dot(aim).atan2(heading.dot(aim));
                 u.x = error * 6.8 + a.roll * 0.32;
-                u.y = (target.y - a.p.y + 2. * t.sin()) * 0.08;
+                u.y = (altitude - a.p.y) * 0.08;
                 u.gun = gun_ready[i];
-                u.missile = locks[i].is_some() && t % 9. < 0.1;
-                u.boost = t % 8. < 1.1 && dir.dot(a.velocity.normalize_or_zero()) > 0.985;
+                // Ignore fleeting locks while passing another pilot.
+                a.tracking =
+                    locks[i].map(|j| a.tracking.filter(|&(k, _)| j == k).unwrap_or((j, now)));
+                u.missile = launch_ready[i]
+                    && !u.gun
+                    && a.tracking
+                        .is_some_and(|(_, since)| now - since >= CLOCK / 5);
+                // Look ahead through the coast after releasing the burner.
+                let forward = a.velocity.normalize_or_zero();
+                u.boost = a.fuel > if a.burn { 1. } else { 24. }
+                    && error.abs() < 0.085
+                    && a.roll.abs() < 0.42
+                    && [210., 390., 570.].into_iter().all(|ahead| {
+                        let (p, bearing) = track.at((a.distance + ahead).min(track.length));
+                        forward.dot(bearing) > 0.965
+                            && (p - a.p).cross(forward).length() < 32. + ahead * 0.055
+                    });
                 u.chaff = self.shots.iter().any(|shot| {
                     shot.missile
                         && shot.target == Some(i)
@@ -943,7 +1011,24 @@ mod tests {
         assert_eq!(r.missile_lock(0), Some(1));
         r.step(Default::default());
         assert_eq!(r.pilots[0].ammo, ammo);
-        assert!(r.shots.iter().any(|b| b.owner == 0 && b.target == Some(1)));
+        assert!(r.shots.is_empty());
+    }
+    #[test]
+    fn ai_uses_a_sustained_lock_outside_the_old_firing_window() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.humans = 0;
+        r.approach(0.);
+        r.time = 2.;
+        r.pilots[1].p = r.pilots[0].p + vec3(15., 0., -145.);
+        for _ in 0..24 {
+            r.step(Default::default());
+            assert_eq!(r.pilots[0].rockets, 4);
+        }
+        r.step(Default::default());
+        assert!(r
+            .shots
+            .iter()
+            .any(|b| b.missile && b.owner == 0 && b.target == Some(1)));
     }
     #[test]
     fn swept_hit_preserves_final_tracer() {
