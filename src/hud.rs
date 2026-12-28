@@ -149,13 +149,40 @@ impl Gfx {
                 WARN,
             );
         }
-        let warning = if r.shots.iter().any(|b| b.target == Some(i)) {
-            if a.flare > 0. {
-                "MISSILE"
-            } else {
-                "MISSILE   /   CHAFF"
-            }
-        } else if a.velocity.dot(r.track.at(a.distance).1) < 0. {
+        let incoming = r.shots.iter().any(|b| b.target == Some(i));
+        let threat = if incoming {
+            Some((
+                if a.flare > 0. {
+                    "MISSILE INBOUND"
+                } else {
+                    "MISSILE  /  CHAFF"
+                },
+                vec4(1., 0.28, 0.14, 1.),
+            ))
+        } else if (0..r.pilots.len()).any(|j| j != i && r.missile_lock(j) == Some(i)) {
+            Some(("LOCKED", WARN))
+        } else {
+            None
+        };
+        if let Some((text, color)) = threat {
+            let y = h * 0.22;
+            let half = self.text_width(22., text) * 0.5 + 14.;
+            self.panel(mid - half, y - 17., half * 2., 34., DARK);
+            self.label(vec2(mid, y), 22., text, color);
+        }
+        if a.chaff_active() {
+            self.label(
+                vec2(mid, h * 0.31),
+                19.,
+                if a.jamming() {
+                    "CHAFF ACTIVE"
+                } else {
+                    "CHAFF FAILED"
+                },
+                if a.jamming() { GREEN } else { WARN },
+            );
+        }
+        let warning = if a.velocity.dot(r.track.at(a.distance).1) < 0. {
             "WRONG WAY"
         } else if limit - alt < 10. {
             "CANYON RIM"

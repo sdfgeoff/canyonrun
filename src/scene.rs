@@ -25,11 +25,10 @@ pub fn aerial_heading(viewport: usize, t: f32) -> Vec3 {
 pub fn sky() -> Vec3 {
     crate::lighting::Environment::default().fog.into()
 }
-pub(crate) fn rand(i: i32) -> f32 {
-    let mut x = i as u32;
-    x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
-    x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
-    (x ^ (x >> 16)) as f32 / u32::MAX as f32
+pub(crate) use crate::sim::rand;
+fn chase_fov(speed: f32, stats: FlightStats) -> f32 {
+    let u = ((speed - stats.cruise) / (stats.burner - stats.cruise)).clamp(0., 1.);
+    FOV + (1.25 - FOV) * u * u * (3. - 2. * u)
 }
 impl Gfx {
     pub fn mounted_missiles(&mut self, ship: usize, p: Vec3, q: Quat, owner: usize, count: i32) {
@@ -158,7 +157,7 @@ impl Gfx {
         if r.time < 0. {
             let u = -r.time / 3.;
             eye += vec3(if id < 2 { 1. } else { -1. }, 1., 1.) * u * u * 11.;
-            look = look.lerp(a.p + Vec3::Y * 1.5, u);
+            look = look.lerp(a.p + Vec3::Y * 1.5, u * u * (3. - 2. * u));
         }
         if a.end > 0. {
             let t = (r.time - a.end).clamp(0., FLYAWAY);
@@ -192,15 +191,12 @@ impl Gfx {
                 self.pickup(d.p, d.ammo, r.time);
             }
         }
-        let fov: f32 = if aerial.is_some() {
-            0.85
+        let mut fov = chase_fov(a.speed, FLIGHT[a.ship]);
+        if aerial.is_some() {
+            fov = 0.85;
         } else if a.end > 0. {
-            1.1 - 0.32 * ((r.time - a.end) / FLYAWAY).clamp(0., 1.)
-        } else if a.burn {
-            1.25
-        } else {
-            FOV
-        };
+            fov += (0.78 - fov) * ((r.time - a.end) / FLYAWAY).clamp(0., 1.);
+        }
         let focus = self.rect[3] as f32 / (2. * (fov * 0.5).tan());
         let view = (look - eye).normalize();
         for (i, b) in r.pilots.iter().enumerate() {
@@ -281,18 +277,32 @@ impl Gfx {
                     tip = edge;
                 }
             }
-            if b.flare > 3.8 {
-                let t = 5. - b.flare;
+            if b.chaff_active() {
                 let (count, dispersion, width) = art::FX.chaff;
-                let (origin, velocity) = b.release;
-                let center =
-                    origin + velocity * ((1. - (-4. * t).exp()) / 4.) - Vec3::Y * 4.9 * t * t;
-                for j in 0..count {
-                    let p = center
-                        + vec3(rand(j * 123) - 0.5, rand(j * 11) - 0.5, rand(j * 55) + 0.7)
-                            * t
-                            * dispersion;
-                    self.filament(&art::CHAFF, p, p + Vec3::Z, width);
+                for (n, &(tick, origin, velocity)) in b.releases.iter().enumerate() {
+                    let t = (r.tick - tick) as f32 * DT;
+                    if t >= 0.5 {
+                        continue;
+                    }
+                    let forward = velocity.normalize_or(Vec3::NEG_Z);
+                    let side = forward.cross(Vec3::Y).normalize_or(Vec3::X);
+                    let up = side.cross(forward);
+                    let center =
+                        origin + velocity * ((1. - (-4. * t).exp()) / 4.) - Vec3::Y * 4.9 * t * t;
+                    for j in 0..count {
+                        let k = j + count * n as i32;
+                        let sign = if j % 2 == 0 { 1. } else { -1. };
+                        let fan = side * sign * (0.3 + rand(k * 123)) + up * (rand(k * 11) - 0.08)
+                            - forward * rand(k * 55);
+                        let p = center + side * sign * 1.8 + fan * dispersion * t;
+                        let glint = (t * 42. + k as f32).sin();
+                        self.filament(
+                            &art::CHAFF,
+                            p,
+                            p + (fan + up * glint) * 0.22,
+                            width * (0.55 + 0.34 * glint) * (1. - 2. * t),
+                        );
+                    }
                 }
             }
         }
@@ -345,4 +355,20 @@ fn missile_budget_including_wake() {
             + art::WAKE.len() / 3 * WAKE_TICKS as usize
             <= 1000
     );
+}
+
+#[test]
+fn chase_lens_follows_airspeed() {
+    for stats in FLIGHT {
+        let mut prev = FOV;
+        for i in 0..=100 {
+            let next = chase_fov(
+                stats.cruise + (stats.burner - stats.cruise) * i as f32 / 100.,
+                stats,
+            );
+            assert!((prev..=prev + 0.003).contains(&next));
+            prev = next;
+        }
+        assert_eq!(prev, 1.25);
+    }
 }

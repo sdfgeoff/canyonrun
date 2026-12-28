@@ -146,13 +146,38 @@ impl Track {
         let dir = (self.route[i] - self.route[i - 1]).normalize();
         (self.route[i - 1] + dir * (d - self.distances[i - 1]), dir)
     }
-    pub fn approach(&self, u: f32) -> (Vec3, Vec3) {
-        let d = self.distances[0];
-        self.at(if d < 0. {
-            d * u
-        } else {
-            -u * 3. * crate::sim::CRUISE
-        })
+    pub fn approach(&self, u: f32, cruise: f32) -> (Vec3, Vec3) {
+        let start = self.doc.d.course.start;
+        if start == 0 || u <= 0. {
+            return self.at(-3. * cruise * u);
+        }
+        // Keep the three-second countdown and reach the line at this ship's cruise speed.
+        let ratio = 3. * cruise / -self.distances[0];
+        let d = self.distances[0] * (ratio * u / (1. - u + ratio * u));
+        let i = self.distances[..=start]
+            .partition_point(|&x| x < d)
+            .clamp(1, start);
+        // Hermite segments share unit tangents, including the first racing heading.
+        let edge = |k: usize| (self.route[k + 1] - self.route[k]).normalize();
+        let tangent = |k: usize| {
+            if k == 0 || k == start {
+                edge(k)
+            } else {
+                (edge(k - 1) + edge(k)).normalize_or(edge(k))
+            }
+        };
+        let length = self.distances[i] - self.distances[i - 1];
+        let t = (d - self.distances[i - 1]) / length;
+        let a = self.route[i - 1];
+        let delta = self.route[i] - a;
+        let b = tangent(i - 1) * length;
+        let end = tangent(i) * length;
+        let c = 3. * delta - 2. * b - end;
+        let e = b + end - 2. * delta;
+        (
+            a + t * (b + t * (c + t * e)),
+            (b + t * (2. * c + 3. * t * e)).normalize_or(edge(i - 1)),
+        )
     }
     pub fn departure(&self, d: f32) -> Vec3 {
         let extra = (d - self.distances.last().unwrap()).max(0.);

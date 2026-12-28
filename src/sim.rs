@@ -81,7 +81,8 @@ pub struct Pilot {
     pub ammo: i32,
     pub rockets: i32,
     pub flare: f32,
-    pub release: (Vec3, Vec3),
+    chaff_failed: bool,
+    pub releases: Vec<(u64, Vec3, Vec3)>,
     pub burn: bool,
     pub wreck: Option<Wreck>,
     pub flash: f32,
@@ -93,7 +94,22 @@ pub struct Pilot {
     pub condensation: f32,
     pub trail: VecDeque<(Vec3, Quat, bool, f32)>,
 }
+pub(crate) fn rand(i: i32) -> f32 {
+    let mut x = i as u32;
+    x = (x ^ (x >> 16)).wrapping_mul(0x7feb352d);
+    x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
+    (x ^ (x >> 16)) as f32 / u32::MAX as f32
+}
+pub const CHAFF_COOLDOWN: f32 = 5.;
+pub const CHAFF_DURATION: f32 = 1.2;
 impl Pilot {
+    pub fn chaff_active(&self) -> bool {
+        self.flare > CHAFF_COOLDOWN - CHAFF_DURATION
+    }
+    pub fn jamming(&self) -> bool {
+        self.chaff_active() && !self.chaff_failed
+    }
+
     fn new(track: &Track, i: usize, ship: usize) -> Self {
         Self {
             distance: 0.,
@@ -108,7 +124,8 @@ impl Pilot {
             ammo: 80,
             rockets: 4,
             flare: 0.,
-            release: (Vec3::ZERO, Vec3::ZERO),
+            chaff_failed: false,
+            releases: Vec::new(),
             burn: false,
             wreck: None,
             flash: 0.,
@@ -319,7 +336,7 @@ pub struct Race {
 }
 impl Shot {
     fn guide(&mut self, target: &Pilot, dt: f32) {
-        if target.flare > 3.8 || target.end > 0. || target.wreck.is_some() {
+        if target.jamming() || target.end > 0. || target.wreck.is_some() {
             self.target = None;
             self.v = (self.v + Vec3::Y * 350.).normalize_or(Vec3::Y) * MISSILE_SPEED;
             return;
@@ -371,7 +388,7 @@ impl Race {
                 *j != i
                     && b.end == 0.
                     && b.wreck.is_none()
-                    && b.flare <= 3.8
+                    && !b.jamming()
                     && delta.length_squared() < 210. * 210.
                     && delta.normalize_or_zero().dot(aim) > 0.68
                     && self.track.sweep(a.p, a.p + delta, 0.).is_none()
@@ -440,13 +457,13 @@ impl Race {
         let descent = u * u * (3. - 2. * u);
         for (i, a) in self.pilots.iter_mut().enumerate() {
             let cruise = FLIGHT[a.ship].cruise;
-            let (p, dir) = self.track.approach(u);
+            let (p, dir) = self.track.approach(u, cruise);
             let side = (i as f32 - 1.5) * 12.;
             a.distance = 0.;
             a.p = p + dir.cross(Vec3::Y).normalize_or(Vec3::X) * side * (1. + 0.7 * descent);
             a.velocity = dir * cruise;
             a.speed = a.velocity.length();
-            a.roll = side.signum() * 0.42 * (std::f32::consts::TAU * u).sin();
+            a.roll = side.signum() * 0.42 * (std::f32::consts::TAU * descent).sin();
             if ((time * 120.).round() as i32) % 2 == 0 {
                 a.trail_sample();
             }
@@ -528,6 +545,7 @@ impl Race {
                 u.chaff = self.shots.iter().any(|shot| {
                     shot.missile
                         && shot.target == Some(i)
+                        && now.saturating_sub(shot.born) >= CLOCK / 5
                         && shot.p.distance_squared(a.p) < 90. * 90.
                         && (shot.v - a.velocity).dot(a.p - shot.p) > 0.
                 });
@@ -549,8 +567,20 @@ impl Race {
                 *b = (*b - DT).max(0.)
             }
             if u.chaff && a.flare <= 0. {
-                a.release = (a.p + a.rot() * Vec3::Z * 2., a.velocity);
-                a.flare = 5.
+                a.releases.clear();
+                // One deterministic roll per burst, shared by all seekers for its lifetime.
+                a.chaff_failed = rand((now / STEP * 4 + i as u64) as i32) >= 0.70;
+                a.flare = CHAFF_COOLDOWN
+            }
+            // Emit a short train so the plume is visible from the chase camera.
+            if a.chaff_active()
+                && a.releases.len() < 8
+                && a.releases
+                    .last()
+                    .is_none_or(|&(tick, _, _)| self.tick - tick >= 12)
+            {
+                a.releases
+                    .push((self.tick, a.p + a.rot() * Vec3::Z * 2., a.velocity));
             }
             a.burn = u.boost && a.fuel > 0.;
             a.fuel = (a.fuel
@@ -724,7 +754,7 @@ impl Race {
                 b.v.y -= 9.81 * dt;
             } else if let Some(j) = b.target {
                 // Let the missile leave its rail before turning. The lock is already held.
-                if age > STEP || self.pilots[j].flare > 3.8 {
+                if age > STEP || self.pilots[j].jamming() {
                     b.guide(&self.pilots[j], dt);
                 }
             }
@@ -1497,5 +1527,59 @@ fn finish_order_freezes_at_line_while_others_can_still_race() {
             r.step([Input::default(); 4]);
         }
         assert!(r.done());
+    }
+}
+
+#[test]
+fn missile_response() {
+    let mut defeated = 0;
+    for tick in 0..100 {
+        for range in [80., 180.] {
+            let mut r = Race::new(0, 2, [0; 4]);
+            r.approach(0.);
+            r.humans = 1;
+            r.tick = tick;
+            r.pilots[0].p = vec3(0., 41., 0.);
+            r.pilots[1].p = vec3(15., 41., -range);
+            assert_eq!(r.missile_lock(0), Some(1));
+            let mut u = [Input::default(); 4];
+            u[0].missile = true;
+            for _ in 0..56 {
+                r.step(u);
+                u[0].missile = false;
+                if r.shots.is_empty() {
+                    break;
+                }
+            }
+            let a = &r.pilots[1];
+            if range == 80. {
+                assert!(a.wreck.is_some() && a.releases.is_empty());
+            } else {
+                assert!(!a.releases.is_empty());
+                assert_eq!(a.wreck.is_none(), !a.chaff_failed);
+                defeated += usize::from(a.wreck.is_none());
+            }
+        }
+    }
+    assert!((55..85).contains(&defeated));
+}
+
+#[test]
+fn approach_heading_is_continuous() {
+    for k in 0..COURSES.len() {
+        let mut r = Race::new(k, 4, [0, 1, 2, 3]);
+        r.approach(-3.);
+        let mut peak = 0_f32;
+        for _ in 0..360 {
+            let prev: Vec<_> = r.pilots.iter().map(|a| (a.p, a.velocity)).collect();
+            r.step([Input::default(); 4]);
+            for (a, (p, v)) in r.pilots.iter().zip(prev) {
+                peak = peak.max(v.angle_between(a.velocity).to_degrees());
+                if r.time == 0. {
+                    assert!(((a.p - p) / DT - a.velocity).length() < 3.);
+                }
+            }
+        }
+        assert!(peak < 0.5, "{k} {peak}");
     }
 }

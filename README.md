@@ -62,8 +62,12 @@ cone within 210 m. A powered missile travels at Mach 2.5 (3,087 km/h).
 Without a lock the missile flies straight. Guided missiles
 steer towards a predicted intercept. After four seconds the motor cuts out
 and missiles coast for up to two more seconds under gravity and drag.
-Chaff defeats a lock for 1.2 seconds on a five-second
-cooldown. One missile or ten cannon hits deplete full hull. A wall, pillar
+LOCKED means another pilot has a firing solution. MISSILE means a guided
+missile is tracking you. Each chaff burst has a 70% chance of breaking
+all incoming locks and preventing new ones for 1.2 seconds. Watch for
+CHAFF ACTIVE or CHAFF FAILED. Either result starts a five-second cooldown.
+AI pilots need 0.2 seconds after launch to react and deploy within 90 m.
+One missile or ten cannon hits deplete full hull. A wall, pillar
 or river strike destroys even a full-hull jet. A wingtip counts. Aircraft
 can still knock one another off course.
 
