@@ -64,6 +64,10 @@ fn menu_key(key: winit::keyboard::KeyCode, game: &mut Game) {
         game.action(0, Action::Back);
         return;
     }
+    // Flight controls are sampled from held keys. Only Escape opens the menu.
+    if game.page == Page::Fly {
+        return;
+    }
     if key == Enter {
         game.action(0, Action::Ok);
         return;
@@ -81,6 +85,29 @@ fn menu_key(key: winit::keyboard::KeyCode, game: &mut Game) {
         }
     }
 }
+#[test]
+fn keyboard_chaff_does_not_pause_flight() {
+    let mut game = Game::new();
+    game.n = 4;
+    game.start();
+    game.race.approach(0.);
+    let mut pads = Pads {
+        gil: None,
+        slots: [None; 4],
+    };
+    for (i, key) in [KeyQ, Period, KeyH, Numpad1].into_iter().enumerate() {
+        menu_key(key, &mut game);
+        assert_eq!(game.page, Page::Fly);
+        let inputs = pads.inputs(&mut game, &HashSet::from([key]));
+        game.update(sim::DT, inputs);
+        assert!(game.race.pilots[i].chaff_active());
+    }
+    menu_key(Escape, &mut game);
+    assert_eq!(game.page, Page::Pause);
+    menu_key(KeyQ, &mut game);
+    assert_eq!(game.page, Page::Fly);
+}
+
 struct Pads {
     gil: Option<Gilrs>,
     slots: [Option<GamepadId>; 4],
