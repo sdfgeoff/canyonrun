@@ -146,6 +146,7 @@ impl Grid {
 mod flow;
 mod sun;
 const TILE: usize = 32;
+#[derive(Clone, Copy)]
 struct Patch {
     x: usize,
     y: usize,
@@ -220,6 +221,58 @@ impl Patch {
     fn distance(&self, eye: Vec3) -> f32 {
         eye.distance(eye.clamp(self.min, self.max))
     }
+}
+
+// Distance in patches from the original sheet. At either side of a join
+// this is identical, including at corners and on partial end patches.
+fn copy_depth(i: usize, cols: usize, count: usize, copy: IVec2) -> usize {
+    let depth = |x, n, side| match side {
+        -2 => 2 * (n - 1) - x,
+        -1 => x,
+        1 => n - 1 - x,
+        2 => n - 1 + x,
+        _ => 0,
+    };
+    depth(i % cols, cols, copy.x) + depth(i / cols, count / cols, copy.y)
+}
+fn copy_bounds(patches: &[Patch], i: usize, cols: usize, copy: IVec2) -> Patch {
+    let mut p = patches[i];
+    // Conservative bounds on the curved mirror plane for this row/column.
+    // Two reflections translate by twice the local span, even on a bent edge.
+    let axis = |lo: f32, hi: f32, side: i32, a: &Patch, b: &Patch, k: usize| {
+        let (near, far) = if side < 0 { (a, b) } else { (b, a) };
+        if side.abs() == 1 {
+            (2. * near.min[k] - hi, 2. * near.max[k] - lo)
+        } else {
+            (
+                lo + 2. * (near.min[k] - far.max[k]),
+                hi + 2. * (near.max[k] - far.min[k]),
+            )
+        }
+    };
+    if copy.x != 0 {
+        let row = i - i % cols;
+        (p.min.x, p.max.x) = axis(
+            p.min.x,
+            p.max.x,
+            copy.x,
+            &patches[row],
+            &patches[row + cols - 1],
+            0,
+        );
+    }
+    if copy.y != 0 {
+        let col = i % cols;
+        (p.min.z, p.max.z) = axis(
+            p.min.z,
+            p.max.z,
+            copy.y,
+            &patches[col],
+            &patches[patches.len() - cols + col],
+            2,
+        );
+    }
+    p
 }
 
 // Side bits run clockwise from the top. Only the coarser of two adjacent
@@ -304,7 +357,7 @@ pub enum Pass {
 struct Topology {
     ebo: glow::Buffer,
     count: i32,
-    tiles: [Vec<usize>; 2],
+    tiles: [Vec<(usize, IVec2)>; 2],
 }
 pub struct Terrain {
     sun: Option<sun::Sun>,
@@ -319,6 +372,7 @@ pub struct Terrain {
     topology: BTreeMap<(usize, usize, usize, u8), Topology>,
     pub camera: Camera,
     pub wire: bool,
+    pub repeat: bool,
     pub ceiling: Option<f32>,
     backdrop: Option<glow::Texture>,
 }
@@ -589,6 +643,7 @@ impl Terrain {
         Ok(Self {
             environment: desc.course.environment,
             wire: false,
+            repeat: false,
             ceiling: None,
             backdrop,
 
@@ -645,42 +700,62 @@ impl Terrain {
         balance(&mut steps, cols);
         let view = planes(clip);
 
-        for (i, t) in self.patches.iter().enumerate() {
-            let distance = t.distance(eye);
-            // Keep nearby off-camera casters for the 324 × 324 × 720 m sun volume.
-            if camera.is_some()
-                && (distance > VIEW_DISTANCE
-                    || ((mirror || distance > 550.) && !t.visible(&view))
-                    || (mirror && t.max.y < self.environment.water.level + 0.05))
-            {
-                continue;
+        // Keep the editor canvas and the cached full-resolution sun map finite.
+        let rings = |n: usize| {
+            if !self.repeat || camera.is_none() {
+                0
+            } else if (n - 1) as f32 * self.spacing < 2100. {
+                2
+            } else {
+                1
             }
-            let step = steps[i];
-            let mut mask = 0;
-            for (side, other) in neighbours(i, cols, steps.len()).into_iter().enumerate() {
-                if other.is_some_and(|j| steps[j] < step) {
-                    mask |= 1 << side
+        };
+        let (nx, ny) = (rings(self.grid.width), rings(self.grid.height));
+        for y in -ny..=ny {
+            for x in -nx..=nx {
+                let copy = ivec2(x, y);
+                let stride =
+                    |i: usize| steps[i].max(1 << copy_depth(i, cols, steps.len(), copy).min(4));
+                for i in 0..self.patches.len() {
+                    let t = copy_bounds(&self.patches, i, cols, copy);
+                    let distance = t.distance(eye);
+                    // Keep nearby off-camera casters for the 324 × 324 × 720 m sun volume.
+                    if camera.is_some()
+                        && (distance > VIEW_DISTANCE
+                            || ((mirror || copy != IVec2::ZERO || distance > 550.)
+                                && !t.visible(&view))
+                            || (mirror && t.max.y < self.environment.water.level + 0.05))
+                    {
+                        continue;
+                    }
+                    let step = stride(i);
+                    let mut mask = 0;
+                    for (side, other) in neighbours(i, cols, steps.len()).into_iter().enumerate() {
+                        if other.is_some_and(|j| stride(j) < step) {
+                            mask |= 1 << side
+                        }
+                    }
+                    self.topology
+                        .entry((step, t.w, t.h, mask))
+                        .or_insert_with(|| {
+                            let data = indices(t.w, t.h, step, mask);
+                            let ebo = g.create_buffer().unwrap();
+                            g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
+                            g.buffer_data_u8_slice(
+                                glow::ELEMENT_ARRAY_BUFFER,
+                                bytemuck::cast_slice(&data),
+                                glow::STATIC_DRAW,
+                            );
+                            Topology {
+                                ebo,
+                                count: data.len() as i32,
+                                tiles: Default::default(),
+                            }
+                        })
+                        .tiles[mirror as usize]
+                        .push((i, copy));
                 }
             }
-            self.topology
-                .entry((step, t.w, t.h, mask))
-                .or_insert_with(|| {
-                    let data = indices(t.w, t.h, step, mask);
-                    let ebo = g.create_buffer().unwrap();
-                    g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
-                    g.buffer_data_u8_slice(
-                        glow::ELEMENT_ARRAY_BUFFER,
-                        bytemuck::cast_slice(&data),
-                        glow::STATIC_DRAW,
-                    );
-                    Topology {
-                        ebo,
-                        count: data.len() as i32,
-                        tiles: Default::default(),
-                    }
-                })
-                .tiles[mirror as usize]
-                .push(i);
         }
     }
     pub(crate) unsafe fn bind_maps(&self, g: &Context, program: glow::Program) {
@@ -726,13 +801,13 @@ impl Terrain {
             &self.origin.extend(self.spacing).to_array(),
         );
         let draw = || {
-            let mut batch = [[0i32; 3]; 128];
+            let mut batch = [[0i32; 4]; 128];
             // Fine patches first so nearby terrain can occlude distant fragments.
             for topology in self.topology.values() {
                 let mut n = 0;
-                let submit = |tiles: &[[i32; 3]]| {
+                let submit = |tiles: &[[i32; 4]]| {
                     g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(topology.ebo));
-                    g.uniform_3_i32_slice(tile_loc.as_ref(), bytemuck::cast_slice(tiles));
+                    g.uniform_4_i32_slice(tile_loc.as_ref(), bytemuck::cast_slice(tiles));
                     g.draw_elements_instanced(
                         glow::TRIANGLES,
                         topology.count,
@@ -741,12 +816,17 @@ impl Terrain {
                         tiles.len() as i32,
                     );
                 };
-                for &i in &topology.tiles[(pass == Pass::Reflection) as usize] {
+                for &(i, copy) in &topology.tiles[(pass == Pass::Reflection) as usize] {
                     let t = &self.patches[i];
-                    if !t.visible(&frustum) {
+                    if copy == IVec2::ZERO && !t.visible(&frustum) {
                         continue;
                     }
-                    batch[n] = [t.x as i32, t.y as i32, t.w as i32 + 1];
+                    batch[n] = [
+                        t.x as i32,
+                        t.y as i32,
+                        t.w as i32 + 1,
+                        copy.x + 2 + 5 * (copy.y + 2),
+                    ];
                     n += 1;
                     if n == batch.len() {
                         submit(&batch);
@@ -998,6 +1078,17 @@ mod tests {
         }
     }
     #[test]
+    fn mirrored_copies_share_the_edge_stride() {
+        for cols in [1, 2, 3, 6] {
+            for y in -2..=2 {
+                for (x, edge) in [(-2, cols - 1), (-1, 0), (0, cols - 1), (1, 0)] {
+                    let depth = |x| copy_depth(edge, cols, cols * 3, ivec2(x, y));
+                    assert_eq!(depth(x), depth(x + 1));
+                }
+            }
+        }
+    }
+    #[test]
     fn distant_tiles_and_lod() {
         let clip = Mat4::perspective_rh_gl(1., 1., 0.2, VIEW_DISTANCE);
         let mut tile = Patch {
@@ -1022,7 +1113,7 @@ mod tests {
     #[test]
     fn all_steps_cover_partial_tiles_without_cracks() {
         for (w, h) in [(32, 32), (31, 29), (17, 32), (32, 3), (1, 2), (13, 7)] {
-            for (step, mask) in [1usize, 2, 4, 8]
+            for (step, mask) in [1usize, 2, 4, 8, 16]
                 .into_iter()
                 .flat_map(|s| (0u8..16).map(move |m| (s, m)))
             {

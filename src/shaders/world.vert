@@ -22,7 +22,7 @@ uniform sampler2D fieldMap;
 uniform float waterY;
 uniform bool terrainPass;
 uniform vec4 gridRest;
-uniform ivec3 fieldTile[128];
+uniform ivec4 fieldTile[128];
 
 vec3 gridPoint(ivec2 pixel, vec3 displacement) {
   return gridRest.xyz+vec3(float(pixel.x),0.,-float(pixel.y))*gridRest.w+displacement;
@@ -33,13 +33,34 @@ vec3 neighbour(ivec2 pixel) {
 }
 void main() {
   if(terrainPass){
-    ivec3 tile=fieldTile[gl_InstanceID];
+    ivec4 tile=fieldTile[gl_InstanceID];
     ivec2 pixel=tile.xy+ivec2(gl_VertexID%tile.z,gl_VertexID/tile.z);
     vec4 sampleData=texelFetch(fieldMap,pixel,0);
     C=gridPoint(pixel,sampleData.xyz);
     // Always take adjacent full-resolution samples, even at coarse LODs.
     vec3 dx=neighbour(pixel+ivec2(1,0))-neighbour(pixel-ivec2(1,0));
     vec3 dy=neighbour(pixel+ivec2(0,1))-neighbour(pixel-ivec2(0,1));
+    // Mirror around the actual displaced edge at this row or column.
+    // Keep the source UVs. Reflect the tangent frame with the surface.
+    vec3 flip=vec3(1.);
+    if(tile.w!=12){
+      ivec2 copy=ivec2(tile.w%5,tile.w/5)-2;
+      ivec2 last=textureSize(fieldMap,0)-1;
+      if(abs(copy.x)==2){
+        C.x+=float(copy.x)*(neighbour(ivec2(last.x,pixel.y)).x-neighbour(ivec2(0,pixel.y)).x);
+      }else if(copy.x!=0){
+        float edge=neighbour(ivec2(copy.x<0?0:last.x,pixel.y)).x;
+        C.x=2.*edge-C.x;
+        flip.x=-1.;
+      }
+      if(abs(copy.y)==2){
+        C.z+=float(copy.y)*(neighbour(ivec2(pixel.x,last.y)).z-neighbour(ivec2(pixel.x,0)).z);
+      }else if(copy.y!=0){
+        float edge=neighbour(ivec2(pixel.x,copy.y<0?0:last.y)).z;
+        C.z=2.*edge-C.z;
+        flip.z=-1.;
+      }
+    }
     vec3 face=cross(dx,dy);
     N=dot(face,face)>1.e-20 ? normalize(face) : vec3(0.,1.,0.);
     // Dual basis converts a metre of travel on the cliff into rest-grid metres.
@@ -48,6 +69,7 @@ void main() {
     float scale=gridRest.w/max(length(face),1.e-8);
     restU=cross(dy,N)*(width.x*scale);
     restV=cross(N,dx)*(width.y*scale);
+    N*=flip; restU*=flip; restV*=flip;
     Q=vec3(pixel,sampleData.a);
     M=vec2(-.28,0.);
     P=C;

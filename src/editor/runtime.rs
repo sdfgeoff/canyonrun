@@ -372,6 +372,7 @@ impl Track {
                 }
             }
         }
+        g.field.as_mut().unwrap().repeat = true;
         let mut models = std::mem::take(&mut g.scene_models);
         let plane = self.environment.water.flood.then(water_model);
         for path in self
@@ -514,6 +515,25 @@ mod tests {
             ],
         });
         doc
+    }
+    #[test]
+    fn ai_boosts_on_a_straight_but_lifts_before_the_bend() {
+        for bend in [false, true] {
+            let mut doc = level(&[
+                vec3(-160., 30., 0.),
+                vec3(0., 30., 0.),
+                vec3(300., 30., 0.),
+                vec3(850., 30., if bend { 180. } else { 0. }),
+                vec3(1200., 30., 0.),
+            ]);
+            doc.d.course.start = 1;
+            doc.d.course.finish = Some(3);
+            let mut race = Race::on(Track::build(&doc, &HashMap::new()).unwrap(), 0, [0; 4]);
+            race.approach(0.);
+            race.time = 3.;
+            race.step(Default::default());
+            assert_eq!(race.pilots[1].burn, !bend);
+        }
     }
     #[test]
     fn caldera_fault_flight_path() {
