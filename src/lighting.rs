@@ -545,14 +545,13 @@ pub struct Scenery {
     pub count: i32,
     pub transform: Mat4,
     pub radius: f32,
-    pub texture: Option<Texture>,
+    pub textures: [Option<Texture>; 3],
 }
 
 // Alpha-blended water sheets and mist must also appear in the river reflection.
 pub struct Batch<'a> {
     pub hardware: &'a crate::hardware::Hardware,
     pub scenery: &'a [Scenery],
-    pub prop_draws: &'a [(i32, i32, glow::Texture)],
     pub terrain: Option<&'a crate::field::Terrain>,
     pub frames: &'a [crate::render::Airframe; 4],
     pub vao: VertexArray,
@@ -619,11 +618,15 @@ impl Batch<'_> {
                 };
                 g.bind_vertex_array(Some(part.vao));
                 if !shadow && !liquid {
-                    let texture = part.texture;
-                    g.uniform_1_i32(flag.as_ref(), texture.is_some() as i32);
-                    if texture.is_some() {
-                        g.bind_texture(TEXTURE_2D, texture)
+                    let mut mask = 0;
+                    for (i, t) in part.textures.into_iter().enumerate() {
+                        if t.is_some() {
+                            mask |= 1 << i;
+                            g.active_texture(TEXTURE8 + i as u32);
+                            g.bind_texture(TEXTURE_2D, t);
+                        }
                     }
+                    g.uniform_1_i32(flag.as_ref(), mask);
                 }
                 for instance in group {
                     if planes
@@ -701,20 +704,7 @@ impl Batch<'_> {
         self.hardware.draw(g, program, false);
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;
-        let mut first = 0;
-        if !shadow && !self.prop_draws.is_empty() {
-            let flag = g.get_uniform_location(program, "propTexture");
-            g.active_texture(TEXTURE8);
-            for &(start, count, t) in self.prop_draws {
-                g.draw_arrays(TRIANGLES, first, start - first);
-                g.bind_texture(TEXTURE_2D, Some(t));
-                g.uniform_1_i32(flag.as_ref(), 1);
-                g.draw_arrays(TRIANGLES, start, count);
-                g.uniform_1_i32(flag.as_ref(), 0);
-                first = start + count;
-            }
-        }
-        g.draw_arrays(TRIANGLES, first, transparent.start - first);
+        g.draw_arrays(TRIANGLES, 0, transparent.start);
         fighters(false);
         if !shadow {
             g.bind_vertex_array(Some(self.vao));

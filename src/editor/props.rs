@@ -4,7 +4,7 @@ type Vertex = (Vec3, Vec3, Vec3, Vec2);
 struct Part {
     vertices: Vec<Vertex>,
     gpu: Option<(glow::VertexArray, glow::Buffer, f32)>,
-    texture: Option<glow::Texture>,
+    textures: [Option<glow::Texture>; 3],
     surface: Option<f32>,
     metal: f32,
     rough: f32,
@@ -77,41 +77,69 @@ impl Model {
                         vertices.push((pos[i], n, Vec3::from(col) * color, st.into()));
                     }
                 }
-                let texture = tex.and_then(|t| {
-                    let g = g?;
-                    let im = &images[t.texture().source().index()];
-                    let channels = match im.format {
-                        gltf::image::Format::R8G8B8 => 3,
-                        gltf::image::Format::R8G8B8A8 => 4,
-                        _ => return None,
-                    };
-                    let pixels: Vec<_> = im
-                        .pixels
-                        .chunks_exact(channels)
-                        .flat_map(|p| [p[0], p[1], p[2], 255])
-                        .collect();
-                    unsafe {
-                        let tex = g.create_texture().ok()?;
-                        g.bind_texture(glow::TEXTURE_2D, Some(tex));
-                        g.tex_image_2d(
-                            glow::TEXTURE_2D,
-                            0,
-                            glow::SRGB8_ALPHA8 as i32,
-                            im.width as i32,
-                            im.height as i32,
-                            0,
-                            glow::RGBA,
-                            glow::UNSIGNED_BYTE,
-                            glow::PixelUnpackData::Slice(Some(&pixels)),
-                        );
-                        g.generate_mipmap(glow::TEXTURE_2D);
-                        Some(tex)
-                    }
-                });
+                // The packed ORM map shares UVs with albedo. Keep data maps linear.
+                let mr = mat.metallic_roughness_texture();
+                let normal = prim.material().normal_texture();
+                let set = tex.as_ref().map_or(0, |t| t.tex_coord());
+                let channels = [
+                    tex.map(|t| t.texture()),
+                    mr.filter(|t| t.tex_coord() == set).map(|t| t.texture()),
+                    normal.filter(|t| t.tex_coord() == set).map(|t| t.texture()),
+                ];
+                let mut textures = [None; 3];
+                for (slot, t) in channels.into_iter().enumerate() {
+                    textures[slot] = t.and_then(|t| {
+                        let g = g?;
+                        let im = &images[t.source().index()];
+                        let channels = match im.format {
+                            gltf::image::Format::R8G8B8 => 3,
+                            gltf::image::Format::R8G8B8A8 => 4,
+                            _ => return None,
+                        };
+                        // glTF leaves red undefined in a standalone metal/roughness map.
+                        let packed_ao = prim.material().occlusion_texture().is_some_and(|a| {
+                            a.tex_coord() == set
+                                && a.texture().source().index() == t.source().index()
+                        });
+                        let pixels: Vec<_> = im
+                            .pixels
+                            .chunks_exact(channels)
+                            .flat_map(|p| {
+                                [
+                                    if slot == 1 && !packed_ao { 255 } else { p[0] },
+                                    p[1],
+                                    p[2],
+                                    255,
+                                ]
+                            })
+                            .collect();
+                        unsafe {
+                            let tex = g.create_texture().ok()?;
+                            g.bind_texture(glow::TEXTURE_2D, Some(tex));
+                            g.tex_image_2d(
+                                glow::TEXTURE_2D,
+                                0,
+                                if slot == 0 {
+                                    glow::SRGB8_ALPHA8
+                                } else {
+                                    glow::RGBA8
+                                } as i32,
+                                im.width as i32,
+                                im.height as i32,
+                                0,
+                                glow::RGBA,
+                                glow::UNSIGNED_BYTE,
+                                glow::PixelUnpackData::Slice(Some(&pixels)),
+                            );
+                            g.generate_mipmap(glow::TEXTURE_2D);
+                            Some(tex)
+                        }
+                    });
+                }
                 parts.push(Part {
                     gpu: None,
                     vertices,
-                    texture,
+                    textures,
                     surface: prim
                         .material()
                         .extras()
@@ -131,7 +159,10 @@ impl Model {
             for part in &mut parts {
                 // Keep the small cards in the shared dynamic batch, but upload
                 // large meshes once instead of expanding every copy per view.
-                if part.vertices.len() >= 100 || part.is_water() {
+                if part.vertices.len() >= 100
+                    || part.is_water()
+                    || part.textures.iter().any(Option::is_some)
+                {
                     unsafe { part.upload(gl)? }
                 }
             }
@@ -169,7 +200,7 @@ impl Model {
                     g.delete_buffer(buf)
                 }
             }
-            if let Some(t) = p.texture {
+            for t in p.textures.into_iter().flatten() {
                 unsafe { g.delete_texture(t) }
             }
         }
@@ -195,15 +226,11 @@ impl Model {
                         pos,
                     ),
                     radius: radius * item.scale.abs(),
-                    texture: p.texture,
+                    textures: p.textures,
                 });
                 continue;
             }
-            let start = (g.mesh.len() / 14) as i32;
             p.append(&mut g.mesh, pos, q, item.scale);
-            if let Some(t) = p.texture {
-                g.prop_draws.push((start, p.vertices.len() as i32, t))
-            }
         }
     }
 }
@@ -287,5 +314,37 @@ impl Part {
         }
         self.gpu = Some((vao, buf, radius));
         Ok(())
+    }
+}
+
+#[test]
+fn landmark_materials_keep_their_maps_and_uvs() {
+    for name in ["aqueduct", "arch", "tower", "ice", "spire"] {
+        let path = files::library(true).join(format!("{name}.glb"));
+        let glb = gltf::Gltf::open(&path).unwrap();
+        let solid = glb
+            .meshes()
+            .flat_map(|mesh| mesh.primitives())
+            .find(|p| {
+                p.material()
+                    .pbr_metallic_roughness()
+                    .base_color_texture()
+                    .is_some()
+            })
+            .expect("missing textured stone or ice");
+        let mat = solid.material();
+        let orm = mat
+            .pbr_metallic_roughness()
+            .metallic_roughness_texture()
+            .unwrap();
+        assert_eq!(
+            orm.texture().index(),
+            mat.occlusion_texture().unwrap().texture().index()
+        );
+        assert!(mat.normal_texture().is_some(), "{name}");
+        let reader = solid.reader(|_| glb.blob.as_deref());
+        let mut uv = reader.read_tex_coords(0).unwrap().into_f32();
+        let first = uv.next().unwrap();
+        assert!(uv.any(|p| p != first), "{name} has collapsed UVs");
     }
 }

@@ -46,7 +46,7 @@ void main() {
   reflected = vec3(0.);
   if (water) waterMaterial(100.);
   else if (M.x < 0.) terrainMaterial();
-  else if (M.x==2.375) {metal=-M.y; rough=max(.08,Q.z); if(propTexture)base*=texture(aircraftBase,Q.xy).rgb;}
+  else if (M.x==2.375) propMaterial();
   else vehicleMaterial();
 
   vec3 rgb = illuminate();

@@ -24,7 +24,6 @@ pub struct Gfx {
     widths: [f32; 128],
     pub mesh: Vec<f32>,
     pub scenery: Vec<crate::lighting::Scenery>,
-    pub prop_draws: Vec<(i32, i32, glow::Texture)>,
     pub(crate) hud: Vec<f32>,
     pub plume: Vec<f32>,
     pub translucent: Vec<f32>,
@@ -157,7 +156,6 @@ impl Gfx {
             effects,
             light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
             scenery: vec![],
-            prop_draws: vec![],
             hardware: crate::hardware::Hardware::new(&gl),
             gl,
             world,
@@ -297,7 +295,6 @@ impl Gfx {
             let batch = crate::lighting::Batch {
                 hardware: &self.hardware,
                 scenery: &self.scenery,
-                prop_draws: &self.prop_draws,
                 terrain,
                 frames: &self.frames,
                 vao: self.vao,
@@ -334,7 +331,6 @@ impl Gfx {
             self.post.finish(&self.gl, view, self.rect);
         }
         self.scenery.clear();
-        self.prop_draws.clear();
         self.mesh.clear();
         self.lamps.clear();
         p * v

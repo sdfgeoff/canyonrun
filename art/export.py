@@ -54,7 +54,17 @@ class Asset:
                    metallicFactor=m.metallic, roughnessFactor=m.roughness)
         extra = {k: m[k] for k in ('glow', 'radiance', 'flare', 'glow_radius', 'surface') if k in m}
         record = dict(name=m.name, pbrMetallicRoughness=pbr, doubleSided=True)
-        if m.get('arrow_pbr'):
+        if m.get('scenery_pbr'):
+            def packed(channel):
+                image = m.node_tree.nodes[channel].image
+                if image.name not in self.textures:
+                    self.texture(image.name, image.name)
+                return self.textures[image.name]
+
+            pbr.update(baseColorTexture=packed('base'), metallicRoughnessTexture=packed('orm'),
+                       baseColorFactor=[1.]*4, metallicFactor=1., roughnessFactor=1.)
+            record.update(normalTexture=packed('normal'), occlusionTexture=packed('orm'))
+        elif m.get('arrow_pbr'):
             pbr.update(baseColorTexture=self.textures['base'],
                        metallicRoughnessTexture=self.textures['orm'],
                        baseColorFactor=[1., 1., 1., 1.], metallicFactor=1., roughnessFactor=1.)
@@ -135,7 +145,7 @@ class Asset:
                     if offset is not None:
                         p -= offset
                     vertex = xyz(p) + xyz((norm @ mesh.corner_normals[loop].vector).normalized())
-                    if 'surface' in mesh.materials[tri.material_index]:
+                    if 'surface' in mesh.materials[tri.material_index] or mesh.materials[tri.material_index].get('scenery_pbr'):
                         u, v = mesh.uv_layers.active.data[loop].uv
                         vertex += (u, 1-v) + tuple(mesh.color_attributes['Albedo'].data[i].color[:3])
                     elif textured:

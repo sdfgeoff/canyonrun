@@ -1,5 +1,4 @@
 uniform vec2 waterSize;
-uniform bool propTexture;
 uniform float waterPeriod;
 uniform vec4 waterParams; // speed, ripples, foam, roughness
 uniform int liquidKind;
