@@ -80,8 +80,7 @@
       "reflections": true,
       "water": {
         "flood": true,
-        "flow_map": true,
-        "kind": "Water"
+        "flow_map": true
       }
     },
     "ceiling": 67.57324,

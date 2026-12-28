@@ -85,7 +85,7 @@
       ],
       "cloud_cover": 0.82,
       "eruption": true,
-      "reflections": false,
+      "reflections": true,
       "water": {
         "layers": [
           0,
@@ -95,9 +95,6 @@
         "level": 0.0,
         "flood": true,
         "flow_map": true,
-        "kind": "Lava",
-        "glow": 1.0,
-        "metres": 12.0,
         "speed": 1.3020297,
         "ripples": 1.0,
         "foam": 1.0,

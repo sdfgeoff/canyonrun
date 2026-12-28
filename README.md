@@ -289,8 +289,7 @@ Caldera). Additional maps appear by filename in the race menu and editor.
 Caldera Fault follows Caldera’s main race line between tilted basalt plates.
 At the first split take the right channel for extra pickups, or stay left
 with the AI. The late detour goes left. Both rejoin the main line. Timing,
-respawns and AI still use the single route. The four original courses and
-Caldera Fault use level-wide liquid surfaces and terrain flow maps.
+respawns and AI still use the single route. All six race maps use level-wide liquid surfaces and terrain flow maps.
 Run `cargo test --locked flight_path` to check the central flight corridors,
 pickup clearance, both Caldera Fault detours and AI completion.
 
@@ -376,20 +375,20 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    selects controls for fog colour and density per km, sun colour and angles,
    ambient light, sky colour and cloud colour and coverage. Colours use linear
    RGB. Azimuth is measured from −Z towards +X. Eruption toggles the plume in the procedural sky.
-   **Mode → Level → Liquid** controls water and lava together. **Model**
-   follows each placed GLB. **Water** and **Lava** override all liquid tiles.
+   **Mode → Level → Liquid** controls the level surface and shoreline.
    With **Flood entire level** off, Y offset moves the placed sheets and
    their collisions vertically. Keep reflective tiles flat at local Y = 0
    before the offset since they share one mirror plane. Flooding replaces
    those tiles with one horizontal surface at Level Y, including collision.
-   In Model mode the flood plane defaults to water. Turning flooding off
-   restores the original placements. Check your flight path after raising it.
+   Turning flooding off restores any placed sheets. Check your flight
+   path after raising the level.
    Under **Liquid → Surface** and **Edge**, click the square or sphere
    to choose a shared material or create one with **+**. Colour, Height,
    Normal and ORM use the same formats and parallax controls as terrain.
-   Edits affect every use of the selected material. Use **Use default
-   appearance** to restore the procedural look for either slot. Earlier
-   maps with a single liquid texture import it as a Surface material.
+   Edits affect every use of the selected material. In either slot,
+   **Water** restores procedural water and **Lava** selects the shared
+   Lava material, adding it to the palette if needed. Earlier maps with
+   a single liquid texture import it as a Surface material.
    **Flow → Edge depth m** sets the vertical gap at which the edge fades
    completely into the surface. Zero disables the edge. A shallow bank
    gets a wider band than a steep one. Zero flow freezes animation.
@@ -401,9 +400,11 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    The map is shared across cameras and recalculated after terrain or
    level-height edits. It uses the submerged mesh. It cannot see placed
    models or parallax details, and narrow channels can fall below the map
-   resolution. Lava uses the same map to light nearby terrain.
+   resolution.
    Foam, roughness and ripples control procedural water. For custom
-   materials use the normal map and ORM. Lava glow scales emission.
+   materials the normal map distorts reflections, ORM green controls
+   roughness and blue controls metalness. Emission comes from the
+   material’s packed red channel. It does not illuminate nearby terrain.
    The shoreline uses the camera-visible parallax hit on terrain, including
    submerged ridges. It assumes horizontal sheets and excludes props.
    Hidden geometry and mesh silhouettes still limit the effect.

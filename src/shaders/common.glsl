@@ -32,23 +32,6 @@ vec3 tonemap(vec3 c) {
       clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.),
       vec3(.4545));
 }
-// Distance to the boundary of drifting plates, using the two nearest
-// Voronoi sites. Distort at several scales to avoid a regular cell grid.
-float joint(vec2 uv) {
-  vec2 p = floor(uv), f = fract(uv);
-  vec2 dist = vec2(9.);
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 b = vec2(i, j);
-      vec2 off = b + .15 +
-                 .7 * textureLod(randomField, (p + b + .5) / 256., 0.).rg - f;
-      float d = dot(off, off);
-      dist = vec2(min(dist.x, d), min(dist.y, max(dist.x, d)));
-    }
-  }
-  return sqrt(dist.y) - sqrt(dist.x);
-}
-
 // Per-fragment state shared by material evaluation and illumination.
 vec3 v, n, base, reflected;
 vec3 fieldEmission;

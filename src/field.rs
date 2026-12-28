@@ -60,6 +60,34 @@ impl Description {
                 });
             }
         }
+        let w = &mut self.course.environment.water;
+        if std::mem::take(&mut w.kind) == crate::lighting::Liquid::Lava {
+            for i in 0..2 {
+                if self.course.environment.water.layers[i].is_none() {
+                    self.assign_lava(i);
+                }
+            }
+        }
+    }
+    pub fn assign_lava(&mut self, slot: usize) {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/textures/Lava");
+        let color = dir.join("4-Lava_Albedo.png");
+        let id = self
+            .materials
+            .iter()
+            .position(|m| m.color == color)
+            .unwrap_or_else(|| {
+                self.materials.push(Material {
+                    color,
+                    normal: Some(dir.join("4-Lava_NormalGL.png")),
+                    height: Some(dir.join("4-Lava_Height.png")),
+                    orm: Some(dir.join("4-Lava_ORM.png")),
+                    metres: self.course.environment.water.metres,
+                    relief: 0.15,
+                });
+                self.materials.len() - 1
+            });
+        self.course.environment.water.layers[slot] = Some(id);
     }
 }
 impl Material {

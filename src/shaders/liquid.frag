@@ -31,7 +31,6 @@ void main(){
     float shelf=1.-smoothstep(.65,.96,shoal);
     edge=max(edge,shelf);
   }
-  bool molten=liquidKind==2 || (liquidKind==0 && M.y>0.);
   vis=lightVisibility(P);
   n=vec3(0.,1.,0.);
   vec3 rgb=vec3(0.);
@@ -66,31 +65,25 @@ void main(){
     rough=max(.04,rough*k); metal*=k;
     vec2 bump=fieldBump*k;
     n=normalize(vec3(bump.x,sqrt(max(.0001,1.-dot(bump,bump))),-bump.y));
-    if(molten) fieldEmission*=liquidGlow;
     rgb=illuminate();
-    if(!molten && reflectWater){
+    if(reflectWater){
       vec2 uv=gl_FragCoord.xy/rect.zw+n.xz*.025;
       vec2 px=clamp(uv*waterSize,vec2(.5),waterSize-.5);
-      float f=.04+.96*pow(1.-clamp(dot(n,v),0.,1.),5.);
-      rgb=mix(rgb,texture(river,px/vec2(textureSize(river,0))).rgb,f*(1.-rough));
+      vec3 f0=mix(vec3(.04),base,metal);
+      vec3 f=f0+(1.-f0)*pow(1.-clamp(dot(n,v),0.,1.),5.);
+      // Add reflected radiance without attenuating the material's own emission.
+      rgb+=texture(river,px/vec2(textureSize(river,0))).rgb*f*(1.-rough)*surfaceAO;
     }
   }
   if(custom<1.){
     vec3 fallback;
     float shore=edgeDepth>0. ? gap*3.86/edgeDepth : 100.;
-    if(molten){
-      float scale=12./waterPeriod;
-      vec3 hot=mapped ? mix(lava(first*scale,shore,0.),lava(second*scale,shore,0.),blend)
-                      : lava(P.xz*scale,shore,time*waterParams.x);
-      fallback=liquidGlow*mix(hot,vec3(.093,.017,.011),edge);
-    } else {
-      base=C; surfaceAO=1.; metal=0.; fieldEmission=vec3(0.);
-      waterMaterial(shore,mapped,first,second,blend);
-      fallback=illuminate();
-      fallback=mix(fallback,vec3(.61,.87,.91)*(.46+.7*vis),clamp(foam,0.,1.));
-      fallback=mix(fallback,reflected,fresnel);
-      waterLight(fallback);
-    }
+    base=C; surfaceAO=1.; metal=0.; fieldEmission=vec3(0.);
+    waterMaterial(shore,mapped,first,second,blend);
+    fallback=illuminate();
+    fallback=mix(fallback,vec3(.61,.87,.91)*(.46+.7*vis),clamp(foam,0.,1.));
+    fallback=mix(fallback,reflected,fresnel);
+    waterLight(fallback);
     rgb=mix(fallback,rgb,custom);
   }
   color=vec4(tonemap(applyFog(rgb)),1.);

@@ -418,9 +418,6 @@ impl Course {
         let eye = Vec3::from(camera.eye);
         camera.sky(g);
         g.light.environment = self.environment;
-        if self.environment.water.kind == crate::lighting::Liquid::Lava {
-            g.light.environment.reflections = false;
-        }
         g.light.station = -eye.z;
         for item in &self.props {
             if eye.distance_squared(item.pos.into()) > crate::render::VIEW_DISTANCE.powi(2) {
@@ -563,6 +560,20 @@ mod tests {
             }
             assert!(map.at(progress).0.distance(previous.unwrap()) < 1.);
         }
+        check_flight(map);
+    }
+    #[test]
+    fn sunbreak_flooded_flight_path() {
+        let map = Track::load(&builtin(0).with_file_name("Sunbreak Gorge.json")).unwrap();
+        assert!(map.environment.water.flood);
+        assert_eq!(map.environment.water.level, 0.);
+        assert!(map
+            .doc
+            .d
+            .course
+            .props
+            .iter()
+            .all(|p| !p.path.ends_with("water.glb")));
         check_flight(map);
     }
     #[test]

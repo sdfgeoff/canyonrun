@@ -625,12 +625,11 @@ mod tests {
         c.environment.water = crate::lighting::Water {
             layers: [Some(2), Some(1)],
             edge_depth: 1.25,
-            kind: crate::lighting::Liquid::Lava,
-            glow: 1.3,
+            kind: crate::lighting::Liquid::Water,
             level: 12.,
             flood: true,
             flow_map: true,
-            metres: 8.,
+            metres: 12.,
             speed: -0.5,
             ripples: 0.1,
             foam: 0.0,
@@ -721,6 +720,31 @@ mod tests {
         c.remove_node(0);
         c.remove_node(0);
         assert_eq!((c.start, c.finish), (0, None));
+    }
+    #[test]
+    fn migrate_liquid_defaults_to_shared_layers() {
+        let mut d = Editor::new().doc.d;
+        d.course.environment.water =
+            serde_json::from_str(r#"{"kind":"Model","glow":4.0}"#).unwrap();
+        d.upgrade_liquid();
+        assert_eq!(
+            d.course.environment.water,
+            crate::lighting::Water::default()
+        );
+        d.course.environment.water =
+            serde_json::from_str(r#"{"kind":"Lava","layers":[null,0],"metres":17.0,"glow":2.0}"#)
+                .unwrap();
+        let count = d.materials.len();
+        d.upgrade_liquid();
+        d.upgrade_liquid();
+        assert_eq!(d.course.environment.water.layers, [Some(count), Some(0)]);
+        assert_eq!(d.materials[count].metres, 17.);
+        assert!(d.materials[count].orm.as_ref().unwrap().is_file());
+        let saved = serde_json::to_value(d.course.environment.water).unwrap();
+        assert!(saved.get("glow").is_none() && saved.get("kind").is_none());
+        d.assign_lava(1);
+        assert_eq!(d.course.environment.water.layers, [Some(count); 2]);
+        assert_eq!(d.materials.len(), count + 1);
     }
     #[test]
     fn upgrade_single_liquid_texture_once() {

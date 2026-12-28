@@ -1,35 +1,5 @@
 uniform vec2 waterSize;
-uniform float waterPeriod;
 uniform vec4 waterParams; // speed, ripples, foam, roughness
-uniform int liquidKind;
-uniform float liquidGlow;
-vec3 lava(vec2 coord, float shore, float flowTime) {
-  vec2 p = coord * vec2(.096, .07) + vec2(0., flowTime * .27);
-  p += .54 * vec2(noise(p * 1.8 + flowTime * .05), noise(p * 1.45 + 38.));
-  p += .11 * vec2(noise(p * 6.), noise(p * 7.3 + 15.));
-  float fine = noise(p * 34.);
-  float dist = joint(p) + .085 * (fine - .5) + .076 * (noise(p * 8.) - .5);
-  float heat = .22 + .93 * pow(noise(p * .57 - flowTime * .09), 1.3);
-  float crack = 1. - smoothstep(.018, .12 * heat + .04, dist);
-  float veins =
-      (1. - smoothstep(.0, .063, joint(p * 2.8))) * smoothstep(.25, .85, heat);
-  float glow = exp(-dist * 8.) + .35 * exp(-shore * .42);
-  vec3 crust = vec3(.009, .005, .014) * (.52 + noise(p * 7.) + fine);
-  return crust + vec3(.64, .061, .004) * (glow + veins) +
-         vec3(5.8, .65, .04) * crack * heat +
-         vec3(2., 1.13, .24) * (1. - smoothstep(.0, .043, dist)) * heat;
-}
-void moltenSurface() {
-    float d = length(P - eye);
-    float shore = 100.; // Standalone object preview has no terrain.
-    vec3 hot = lava(P.xz * (12. / waterPeriod), shore,time*waterParams.x);
-    float bank = smoothstep(.0, 3.6, shore + noise(P.xz * .61) * 2. - .6);
-    hot = liquidGlow * mix(vec3(.093, .017, .011), hot, bank);
-    hot += vec3(.058, .013, .012) * (1. - exp(-d * .007));
-    color =
-        vec4(tonemap(mix(hot, fog, 1. - exp(-pow(d * fogDensity, 1.42)))), 1.);
-}
-
 vec2 waveNoise(vec2 flow,float t) {
     return vec2(noise(flow*.57+41.),noise(flow)+.45*noise(flow*2.4+t)+.23*noise(flow*4.6));
 }

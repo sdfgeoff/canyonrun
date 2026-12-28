@@ -898,7 +898,6 @@ impl Editor {
                 return self.materials(u);
             }
             let prev = self.doc.clone();
-            use crate::lighting::Liquid;
             let flood = prev.d.course.environment.water.flood;
             if u.button(16., 217., 268., "Flood entire level", flood) {
                 if !flood {
@@ -915,41 +914,18 @@ impl Editor {
                 1.,
                 -32000.0..=32000.,
             );
-            for (i, (name, k)) in [
-                ("Model", Liquid::Model),
-                ("Water", Liquid::Water),
-                ("Lava", Liquid::Lava),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if u.button(16. + 91. * i as f32, 285., 86., name, w.kind == k) {
-                    w.kind = k;
-                }
-            }
-            u.adjust(320., "Edge depth m", &mut w.edge_depth, 0.05, 0.0..=50.);
-            let defaults = w.layers.contains(&None);
-            let mut y = 354.;
+            u.adjust(285., "Edge depth m", &mut w.edge_depth, 0.05, 0.0..=50.);
+            let mut y = 319.;
             u.adjust(y, "Flow speed", &mut w.speed, 0.05, -5.0..=5.);
-            if w.kind != Liquid::Lava {
-                if defaults {
-                    u.adjust(y + 34., "Ripples", &mut w.ripples, 0.05, 0.0..=3.);
-                    u.adjust(y + 68., "Foam", &mut w.foam, 0.05, 0.0..=3.);
-                    u.adjust(y + 102., "Roughness", &mut w.roughness, 0.01, 0.04..=1.);
-                    y += 102.;
-                }
-                y += 34.;
-                if u.button(16., y, 268., "Reflections", e.reflections) {
-                    e.reflections = !e.reflections;
-                }
+            if w.layers.contains(&None) {
+                u.adjust(y + 34., "Ripples", &mut w.ripples, 0.05, 0.0..=3.);
+                u.adjust(y + 68., "Foam", &mut w.foam, 0.05, 0.0..=3.);
+                u.adjust(y + 102., "Roughness", &mut w.roughness, 0.01, 0.04..=1.);
+                y += 102.;
             }
-            if w.kind != Liquid::Water {
-                if defaults {
-                    y += 34.;
-                    u.adjust(y, "Lava tile m", &mut w.metres, 0.5, 0.1..=1024.);
-                }
-                y += 34.;
-                u.adjust(y, "Lava glow", &mut w.glow, 0.05, 0.0..=8.);
+            y += 34.;
+            if u.button(16., y, 268., "Reflections", e.reflections) {
+                e.reflections = !e.reflections;
             }
             if flood {
                 y += 34.;
@@ -1220,9 +1196,28 @@ impl Editor {
                 reload = true;
             }
         }
+        if let Some(i) = slot {
+            let water = u.button(16., 487., 131., "Water", layer.is_none());
+            let lava = u.button(153., 487., 131., "Lava", false);
+            if water || lava {
+                let prev = self.doc.clone();
+                if water {
+                    next.d.course.environment.water.layers[i] = None;
+                } else {
+                    next.d.assign_lava(i);
+                }
+                if next.d.materials.len() != count {
+                    self.replace(u.g, next)?;
+                } else {
+                    self.doc = next;
+                }
+                self.remember(prev);
+                return Ok(());
+            }
+        }
         let Some(layer) = layer else {
             u.text(32., 268., "+ Choose", ICE);
-            u.text(151., 232., "Default", GOLD);
+            u.text(151., 232., "Water", GOLD);
             u.text(151., 256., "appearance", DIM);
             u.text(16., 365., "Click to pick a material", DIM);
             u.text(16., 388., "or create one with +.", DIM);
@@ -1278,10 +1273,7 @@ impl Editor {
             u.text(16., 438., "Relief", DIM);
             u.text(125., 438., "No height map", DIM);
         }
-        if let Some(i) = slot {
-            if u.button(16., 487., 268., "Use default appearance", false) {
-                next.d.course.environment.water.layers[i] = None;
-            }
+        if slot.is_some() {
             u.text(16., 535., "Shared palette. Edits affect", DIM);
             u.text(16., 558., "all uses of this material.", DIM);
         } else {

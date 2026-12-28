@@ -26,7 +26,7 @@ pub struct Environment {
 #[derive(Clone, Copy, Default, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Liquid {
     #[default]
-    Model,
+    #[serde(alias = "Model")]
     Water,
     Lava,
 }
@@ -39,8 +39,10 @@ pub struct Water {
     pub level: f32,
     pub flood: bool,
     pub flow_map: bool,
+    // Read old map defaults once. New maps store explicit material slots.
+    #[serde(skip_serializing)]
     pub kind: Liquid,
-    pub glow: f32,
+    #[serde(skip_serializing)]
     pub metres: f32,
     pub speed: f32,
     pub ripples: f32,
@@ -55,8 +57,7 @@ impl Water {
     const DEFAULT: Self = Self {
         layers: [None; 2],
         edge_depth: 1.,
-        kind: Liquid::Model,
-        glow: 1.,
+        kind: Liquid::Water,
         level: 0.,
         flood: false,
         flow_map: false,
@@ -451,14 +452,6 @@ impl Lighting {
             g.uniform_1_f32(u("fogDensity").as_ref(), env.density * 0.001);
             g.uniform_1_f32(u("cloudCover").as_ref(), env.cloud_cover);
             g.uniform_1_i32(u("eruptionEnabled").as_ref(), env.eruption as i32);
-            g.uniform_1_f32(
-                u("bankGlow").as_ref(),
-                if env.water.kind == Liquid::Lava {
-                    env.water.glow
-                } else {
-                    0.
-                },
-            );
             g.uniform_1_f32(u("waterY").as_ref(), env.water.level);
             g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
             g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
@@ -498,9 +491,6 @@ impl Lighting {
 
             let [a, b] = w.layers.map(|v| v.map_or(-1, |i| i as i32));
             g.uniform_2_i32(u("liquidLayers").as_ref(), a, b);
-            g.uniform_1_i32(u("liquidKind").as_ref(), w.kind as i32);
-            g.uniform_1_f32(u("liquidGlow").as_ref(), w.glow);
-            g.uniform_1_f32(u("waterPeriod").as_ref(), w.metres.max(0.01));
             g.uniform_4_f32(
                 u("waterParams").as_ref(),
                 w.speed,

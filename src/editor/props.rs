@@ -279,13 +279,7 @@ impl Part {
             mesh.extend((pos + q * v * scale).to_array());
             mesh.extend((q * n).to_array());
             mesh.extend(c.to_array());
-            mesh.extend([
-                m,
-                if m < -1. { 2.4 } else { -self.metal },
-                uv.x,
-                uv.y,
-                self.rough,
-            ]);
+            mesh.extend([m, -self.metal, uv.x, uv.y, self.rough]);
         }
     }
     unsafe fn upload(&mut self, g: &glow::Context) -> Result<(), String> {

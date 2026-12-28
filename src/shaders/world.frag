@@ -31,10 +31,6 @@ void main() {
   if (reflection && (P.y < waterY + .05 || M.x < -.5))
     discard;
   bool water = M.x < -.5;
-  if (water && (liquidKind == 2 || (liquidKind == 0 && M.y > 0.))) {
-    moltenSurface();
-    return;
-  }
   aircraft = M.x > 3.5;
   glass = M.x > 4.5;
   metal = max(M.x, 0.);
