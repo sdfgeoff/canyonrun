@@ -21,28 +21,28 @@
       "height": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Height.png",
       "normal": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_NormalGL.png",
       "orm": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_ORM.png",
-      "metres": 8.0,
-      "relief": 0.552
+      "metres": 81.52241,
+      "relief": 2.4340873
     },
     {
       "color": "../../assets/textures/basalt/Albedo.png",
       "height": "../../assets/textures/basalt/Height.png",
       "normal": "../../assets/textures/basalt/NormalGL.png",
       "orm": "../../assets/textures/basalt/Basalt_ORM.png",
-      "metres": 16.0,
-      "relief": 0.48
+      "metres": 60.362103,
+      "relief": 7.4455175
     }
   ],
   "camera": {
     "eye": [
-      12.730164,
-      54.0,
-      70.0
+      21.836472,
+      16.83721,
+      -1629.8422
     ],
     "target": [
-      12.730164,
-      20.0,
-      -160.0
+      18.134535,
+      18.344133,
+      -1639.0087
     ]
   },
   "course": {
@@ -77,7 +77,23 @@
       ],
       "cloud_cover": 0.38,
       "eruption": false,
-      "reflections": true
+      "reflections": true,
+      "water": {
+        "layers": [
+          null,
+          null
+        ],
+        "edge_depth": 1.0,
+        "level": 0.0,
+        "flood": false,
+        "kind": "Model",
+        "glow": 1.0,
+        "metres": 12.0,
+        "speed": 1.0,
+        "ripples": 1.0,
+        "foam": 1.0,
+        "roughness": 0.16
+      }
     },
     "ceiling": 68.18368,
     "route": [

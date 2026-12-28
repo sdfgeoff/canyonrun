@@ -13,52 +13,52 @@
       "height": "../../assets/textures/basalt/Height.png",
       "normal": "../../assets/textures/basalt/NormalGL.png",
       "orm": "../../assets/textures/basalt/Basalt_ORM.png",
-      "metres": 11,
-      "relief": 0.27
+      "metres": 62.569515,
+      "relief": 1.8693587
     },
     {
       "color": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Albedo.png",
       "height": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_Height.png",
       "normal": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_NormalGL.png",
       "orm": "../../assets/textures/Broken-Rocks/2-Broken-Rocks_ORM.png",
-      "metres": 12,
-      "relief": 0.6
+      "metres": 44.628853,
+      "relief": 1.3965807
     },
     {
       "color": "../../assets/textures/Ironstone/Albedo.png",
       "height": "../../assets/textures/Ironstone/Height.png",
       "normal": "../../assets/textures/Ironstone/NormalGL.png",
       "orm": "../../assets/textures/Ironstone/ORM.png",
-      "metres": 18,
-      "relief": 0.54
+      "metres": 75.81566,
+      "relief": 3.321418
     },
     {
       "color": "../../assets/textures/Siltstone/Albedo.png",
       "height": "../../assets/textures/Siltstone/Height.png",
       "normal": "../../assets/textures/Siltstone/NormalGL.png",
       "orm": "../../assets/textures/Siltstone/ORM.png",
-      "metres": 26,
-      "relief": 0.72
+      "metres": 63.46022,
+      "relief": 2.1904337
     },
     {
       "color": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Albedo.png",
       "height": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_Height.png",
       "normal": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_NormalGL.png",
       "orm": "../../assets/textures/Sandstone-Sand/1-Sandstone-Sand_ORM.png",
-      "metres": 16,
-      "relief": 0.23
+      "metres": 69.67561,
+      "relief": 0.562908
     }
   ],
   "camera": {
     "eye": [
-      0.0,
-      54.0,
-      70.0
+      -6.493599,
+      18.629017,
+      703.2403
     ],
     "target": [
-      0.0,
-      20.0,
-      -160.0
+      -6.944708,
+      14.947034,
+      712.5268
     ]
   },
   "course": {
@@ -93,7 +93,24 @@
       ],
       "cloud_cover": 0.38,
       "eruption": false,
-      "reflections": true
+      "reflections": true,
+      "water": {
+        "layers": [
+          null,
+          null
+        ],
+        "edge_depth": 1.0,
+        "level": 0.0,
+        "flood": false,
+        "flow_map": false,
+        "kind": "Model",
+        "glow": 1.0,
+        "metres": 12.0,
+        "speed": 1.0,
+        "ripples": 1.0,
+        "foam": 1.0,
+        "roughness": 0.16
+      }
     },
     "ceiling": 60.0,
     "route": [
