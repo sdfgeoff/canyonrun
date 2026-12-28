@@ -1,5 +1,11 @@
 #ifdef FIELD_PASS
 in vec3 restU, restV;
+uniform sampler2D flowMap;
+uniform vec4 flowRect;
+vec3 currentAt(vec2 pos) {
+  vec3 f=textureLod(flowMap,(pos-flowRect.xy)*flowRect.zw,0.).rgb;
+  return vec3((f.rg*255.-128.)/64.,f.b);
+}
 #endif
 // Decode palette entries before interpolating. A 0/4 boundary never paints 1,2,3.
 uniform sampler2DArray fieldTiles, fieldDetail, fieldOrm;

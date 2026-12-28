@@ -143,6 +143,7 @@ impl Grid {
     }
 }
 
+mod flow;
 mod sun;
 const TILE: usize = 32;
 struct Patch {
@@ -307,6 +308,7 @@ struct Topology {
 }
 pub struct Terrain {
     sun: Option<sun::Sun>,
+    flow: flow::Flow,
     pub grid: Arc<Grid>,
     patches: Vec<Patch>,
     spacing: f32,
@@ -598,6 +600,7 @@ impl Terrain {
             origin,
             vao: g.create_vertex_array()?,
             sun: None,
+            flow: Default::default(),
             topology: Default::default(),
         })
     }
@@ -608,6 +611,7 @@ impl Terrain {
         clip: Mat4,
         env: crate::lighting::Environment,
     ) {
+        self.prepare_flow(g, env.water);
         self.prepare_grid(g, Some((eye, clip)), false);
         if env.reflections {
             self.environment.water.level = env.water.level;
@@ -680,6 +684,7 @@ impl Terrain {
         }
     }
     pub(crate) unsafe fn bind_maps(&self, g: &Context, program: glow::Program) {
+        self.flow.bind(g, program);
         for (i, name) in [
             "fieldTiles",
             "fieldMap",
@@ -827,6 +832,7 @@ impl Camera {
 
 impl Terrain {
     pub unsafe fn dispose(self, g: &Context) {
+        self.flow.dispose(g);
         if let Some(sun) = self.sun {
             sun.dispose(g)
         }
@@ -858,6 +864,9 @@ impl Terrain {
     }
     // Neighbour normals are reconstructed by the vertex shader on every draw.
     pub unsafe fn refresh(&mut self, g: &Context, lo: [usize; 2], hi: [usize; 2], geometry: bool) {
+        if geometry {
+            self.flow.dirty = Some(std::time::Instant::now());
+        }
         for p in &mut self.patches {
             // Adjacent samples also contribute to the displacement normal.
             if p.x > hi[0] + 1 || p.y > hi[1] + 1 || p.x + p.w + 1 < lo[0] || p.y + p.h + 1 < lo[1]

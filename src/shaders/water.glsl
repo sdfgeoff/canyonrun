@@ -3,8 +3,7 @@ uniform float waterPeriod;
 uniform vec4 waterParams; // speed, ripples, foam, roughness
 uniform int liquidKind;
 uniform float liquidGlow;
-vec3 lava(vec2 coord, float shore) {
-  float flowTime = waterParams.x * time;
+vec3 lava(vec2 coord, float shore, float flowTime) {
   vec2 p = coord * vec2(.096, .07) + vec2(0., flowTime * .27);
   p += .54 * vec2(noise(p * 1.8 + flowTime * .05), noise(p * 1.45 + 38.));
   p += .11 * vec2(noise(p * 6.), noise(p * 7.3 + 15.));
@@ -23,7 +22,7 @@ vec3 lava(vec2 coord, float shore) {
 void moltenSurface() {
     float d = length(P - eye);
     float shore = 100.; // Standalone object preview has no terrain.
-    vec3 hot = lava(P.xz * (12. / waterPeriod), shore);
+    vec3 hot = lava(P.xz * (12. / waterPeriod), shore,time*waterParams.x);
     float bank = smoothstep(.0, 3.6, shore + noise(P.xz * .61) * 2. - .6);
     hot = liquidGlow * mix(vec3(.093, .017, .011), hot, bank);
     hot += vec3(.058, .013, .012) * (1. - exp(-d * .007));
@@ -31,13 +30,17 @@ void moltenSurface() {
         vec4(tonemap(mix(hot, fog, 1. - exp(-pow(d * fogDensity, 1.42)))), 1.);
 }
 
-void waterMaterial(float shore) {
+vec2 waveNoise(vec2 flow,float t) {
+    return vec2(noise(flow*.57+41.),noise(flow)+.45*noise(flow*2.4+t)+.23*noise(flow*4.6));
+}
+void waterMaterial(float shore,bool mapped,vec2 first,vec2 second,float blend) {
     float flowTime = time * waterParams.x;
     vec2 uv = (gl_FragCoord.xy - rect.xy) / rect.zw;
     vec2 flow = P.xz * vec2(.75, 2.6) - flowTime * vec2(.12, 1.25);
-    float r =
-        noise(flow) + .45 * noise(flow * 2.4 + flowTime) + .23 * noise(flow * 4.6);
-    vec2 waves = waterParams.y * vec2(noise(flow * .57 + 41.) - .5, r - .85);
+    vec2 wave=mapped ? mix(waveNoise(first*vec2(.75,2.6),0.),waveNoise(second*vec2(.75,2.6),0.),blend)
+                     : waveNoise(flow,flowTime);
+    float r=wave.y;
+    vec2 waves=waterParams.y*(wave-vec2(.5,.85));
     n = normalize(vec3(.18 * waves.x, 1., .17 * waves.y));
     vec2 offset = waves * vec2(.019, .038) * clamp(70. / length(eye - P), .07, 1.);
     vec2 texel = clamp((uv + offset) * waterSize, vec2(.5), waterSize - .5);

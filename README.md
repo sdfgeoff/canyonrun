@@ -385,6 +385,14 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    completely into the surface. Zero disables the edge. A shallow bank
    gets a wider band than a steep one. Zero flow freezes animation.
    Negative flow reverses it. Reflections use the level mirror plane.
+   **Flow → Terrain flow map** is available with **Flood entire level**.
+   Caldera Fault enables it. The current travels towards +Z for positive
+   speeds, dividing around sculpted islands and slowing in shallow margins.
+   The surface moves while the edge material stays attached to the banks.
+   The map is shared across cameras and recalculated after terrain or
+   level-height edits. It uses the submerged mesh. It cannot see placed
+   models or parallax details, and narrow channels can fall below the map
+   resolution. Lava uses the same map to light nearby terrain.
    Foam, roughness and ripples control procedural water. For custom
    materials use the normal map and ORM. Lava glow scales emission.
    The shoreline uses the camera-visible parallax hit on terrain, including

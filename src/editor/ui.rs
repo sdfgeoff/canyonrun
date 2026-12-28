@@ -951,6 +951,12 @@ impl Editor {
                 y += 34.;
                 u.adjust(y, "Lava glow", &mut w.glow, 0.05, 0.0..=8.);
             }
+            if flood {
+                y += 34.;
+                if u.button(16., y, 268., "Terrain flow map", w.flow_map) {
+                    w.flow_map = !w.flow_map;
+                }
+            }
             u.text(16., y + 46., "Edge fades with depth.", DIM);
             if *e != prev.d.course.environment {
                 self.remember(prev);

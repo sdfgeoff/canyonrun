@@ -629,6 +629,7 @@ mod tests {
             glow: 1.3,
             level: 12.,
             flood: true,
+            flow_map: true,
             metres: 8.,
             speed: -0.5,
             ripples: 0.1,

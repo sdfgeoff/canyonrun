@@ -38,6 +38,7 @@ pub struct Water {
     pub edge_depth: f32,
     pub level: f32,
     pub flood: bool,
+    pub flow_map: bool,
     pub kind: Liquid,
     pub glow: f32,
     pub metres: f32,
@@ -58,6 +59,7 @@ impl Water {
         glow: 1.,
         level: 0.,
         flood: false,
+        flow_map: false,
         metres: 12.,
         speed: 1.,
         ripples: 1.,
@@ -449,6 +451,14 @@ impl Lighting {
             g.uniform_1_f32(u("fogDensity").as_ref(), env.density * 0.001);
             g.uniform_1_f32(u("cloudCover").as_ref(), env.cloud_cover);
             g.uniform_1_i32(u("eruptionEnabled").as_ref(), env.eruption as i32);
+            g.uniform_1_f32(
+                u("bankGlow").as_ref(),
+                if env.water.kind == Liquid::Lava {
+                    env.water.glow
+                } else {
+                    0.
+                },
+            );
             g.uniform_1_f32(u("waterY").as_ref(), env.water.level);
             g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
             g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
