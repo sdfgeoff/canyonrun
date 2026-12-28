@@ -493,6 +493,47 @@ mod tests {
     #[test]
     fn caldera_fault_flight_path() {
         let map = Track::load(&builtin(3).with_file_name("Caldera Fault.json")).unwrap();
+        // Follow the alternate channels in metre steps, then check that
+        // projection has caught up at the rejoin despite the lateral detour.
+        for (start, end, offset) in [(1100, 3200, 227.), (12000, 13600, -191.)] {
+            let mut previous = None;
+            let mut progress = 0.;
+            for station in start - 60..=end + 60 {
+                let z = station as f32;
+                let i = map.route.partition_point(|p| -p.z < z);
+                let (a, b) = (map.route[i - 1], map.route[i]);
+                let center = a.lerp(b, (z + a.z) / (a.z - b.z));
+                let u = ((station - start) as f32 / (end - start) as f32).clamp(0., 1.);
+                let point = center + Vec3::X * offset * (u * std::f32::consts::PI).sin().powi(2);
+                if let Some(last) = previous {
+                    assert!(
+                        map.sweep(last, point, 8.).is_none(),
+                        "branch at {station} m"
+                    );
+                } else {
+                    progress = map.distances[i - 1] + a.distance(center);
+                }
+                progress = map.project(point, progress);
+                previous = Some(point);
+            }
+            assert!(map.at(progress).0.distance(previous.unwrap()) < 1.);
+        }
+        check_flight(map);
+    }
+    #[test]
+    fn standard_flight_paths() {
+        for k in 0..crate::sim::COURSES.len() {
+            check_flight(Track::standard(k));
+        }
+    }
+    fn check_flight(map: Arc<Track>) {
+        for item in map.drops() {
+            let p = item.p;
+            assert!(
+                map.sweep(p + Vec3::Z * 5., p - Vec3::Z * 5., 3.).is_none(),
+                "pickup at {p:?}"
+            );
+        }
         for pair in map.route.windows(2) {
             assert!(map.sweep(pair[0], pair[1], 8.).is_none(), "{pair:?}");
         }

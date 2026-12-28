@@ -282,8 +282,13 @@ can pass an intersection test.
 
 The four original course indices run from 0 to 3 (Redrock, Glacier, Canopy,
 Caldera). Additional maps appear by filename in the race menu and editor.
-Caldera Fault follows Caldera’s route between tilted basalt plates sculpted
-into the vector grid. It uses a level-wide lava surface.
+Caldera Fault follows Caldera’s main race line between tilted basalt plates.
+At the first split take the right channel for extra pickups, or stay left
+with the AI. The late detour goes left. Both rejoin the main line. Timing,
+respawns and AI still use the single route. The four original courses and
+Caldera Fault use level-wide liquid surfaces and terrain flow maps.
+Run `cargo test --locked flight_path` to check the central flight corridors,
+pickup clearance, both Caldera Fault detours and AI completion.
 
 The aqueduct, arch, tower, ice and spire have packed textures in their
 Blender masters. Export with e.g. `blender -b art/aqueduct.blend -P art/export.py`.
