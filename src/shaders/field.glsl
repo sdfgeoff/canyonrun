@@ -1,8 +1,37 @@
+#ifdef FIELD_PASS
+in vec3 restU, restV;
+#endif
 // Decode palette entries before interpolating. A 0/4 boundary never paints 1,2,3.
 uniform sampler2DArray fieldTiles, fieldDetail, fieldOrm;
 uniform sampler2D fieldMap, fieldParams;
 vec2 fieldBump, gridUV, gridDx, gridDy, viewSlope;
 float weightSum;
+
+// Trace from the top (+0.5) to the bottom (-0.5) of the relief slab.
+// Use the original gradients throughout, including across occlusion edges.
+vec4 reliefHit(inout vec3 uv, vec2 dx, vec2 dy, vec2 span, float pixels) {
+  int steps = int(clamp(ceil(pixels * .5), 5., 20.));
+  float stride = 1. / float(steps);
+  float above = .5;
+  float gap = 1. - textureGrad(fieldTiles, uv + vec3(span * above,0.), dx,dy).a;
+  float below = above;
+  float depth = 0.;
+  for (int i=1; i<=steps; ++i) {
+    below = .5 - float(i)*stride;
+    depth = textureGrad(fieldTiles,uv + vec3(span * below,0.),dx,dy).a - (.5 + below);
+    if (depth >= 0.) break;
+    above = below;
+    gap = -depth;
+  }
+  for (int i=0; i<3; ++i) {
+    float mid = (above + below) * .5;
+    float d = textureGrad(fieldTiles,uv + vec3(span * mid,0.),dx,dy).a - (.5 + mid);
+    if (d >= 0.) { below = mid; depth = d; }
+    else { above = mid; gap = -d; }
+  }
+  uv.xy += span * mix(above,below,gap / max(gap+depth,1.e-6));
+  return textureGrad(fieldTiles,uv,dx,dy);
+}
 
 void fieldLayer(int id, float weight) {
   if (weight <= 0.) return;
@@ -10,20 +39,19 @@ void fieldLayer(int id, float weight) {
   int flags=int(setting.z);
   vec3 uv = vec3(gridUV/setting.x,id);
   vec2 dx=gridDx/setting.x, dy=gridDy/setting.x;
-  vec4 tile=textureGrad(fieldTiles,uv,dx,dy);
-  if ((flags&2)!=0) {
-    // Soft height competition. Multiplying by coverage keeps unpainted layers absent.
-    weight *= exp2(10.*(tile.a-.5));
-    // Height affects only UVs and layer weights. Bound the entire
-    // excursion in texels, even for very large displacements and grazing rays.
-    float texels=float(textureSize(fieldTiles,0).x);
-    float fade=1.-smoothstep(1.,4.,max(length(dx),length(dy))*texels);
-    if (setting.y>0. && fade>0.) {
-      vec2 offset=viewSlope*((tile.a-.5)*setting.y)/setting.x;
-      uv.xy += fade*offset/(1.+length(offset)*texels);
-      tile=textureGrad(fieldTiles,uv,dx,dy);
-    }
+  vec4 tile;
+  bool height = (flags&2)!=0;
+  vec2 span = viewSlope * (setting.y / setting.x);
+  // Limit excursion where sculpting has collapsed the grid or at grazing angles.
+  span *= min(1., .45/max(length(span),1.e-6));
+  float pixels = length(span) / max(1.e-7,max(length(dx),length(dy)));
+  if (height && pixels > .5) {
+    span *= smoothstep(.5,2.,pixels);
+    tile = reliefHit(uv,dx,dy,span,pixels);
+  } else {
+    tile = textureGrad(fieldTiles,uv,dx,dy);
   }
+  if (height) weight *= exp2(10.*(tile.a-.5));
   weightSum+=weight;
   base+=weight*tile.rgb;
   if ((flags&1)!=0) fieldBump+=weight*(textureGrad(fieldDetail,uv,dx,dy).rg*2.-1.);
@@ -44,12 +72,16 @@ void fieldMaterial() {
   gridUV=Q.xy*(abs(M.x+.29)<.001 ? 1. : texelFetch(fieldParams,ivec2(0,0),0).w);
   gridDx=dFdx(gridUV);
   gridDy=dFdy(gridUV);
+#ifdef FIELD_PASS
+  vec3 gradU=restU, gradV=restV;
+#else
   vec3 fieldDx=dFdx(C), fieldDy=dFdy(C);
   vec3 a=cross(fieldDy,n), b=cross(n,fieldDx);
   float det=dot(fieldDx,a);
   float inv=sign(det)/max(abs(det),1e-10);
   vec3 gradU=(gridDx.x*a+gridDy.x*b)*inv;
   vec3 gradV=(gridDx.y*a+gridDy.y*b)*inv;
+#endif
   viewSlope=vec2(dot(gradU,v),dot(gradV,v))/max(dot(n,v),.25);
   vec2 coord=clamp(Q.xy,vec2(0.),vec2(textureSize(fieldMap,0)-1));
   ivec2 lo=ivec2(coord), hi=min(lo+1,textureSize(fieldMap,0)-1);

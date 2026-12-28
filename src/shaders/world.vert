@@ -16,6 +16,7 @@ uniform vec3 flight;
 uniform mat4 controls[6];
 uniform float time, station, originZ;
 out vec3 P, N, C;
+out vec3 restU, restV;
 out vec2 M;
 uniform sampler2D fieldMap;
 uniform float waterY;
@@ -41,6 +42,12 @@ void main() {
     vec3 dy=neighbour(pixel+ivec2(0,1))-neighbour(pixel-ivec2(0,1));
     vec3 face=cross(dx,dy);
     N=dot(face,face)>1.e-20 ? normalize(face) : vec3(0.,1.,0.);
+    // Dual basis converts a metre of travel on the cliff into rest-grid metres.
+    // Interpolate it across triangles to keep deep parallax continuous.
+    vec2 width=2.-vec2(equal(pixel,ivec2(0)))-vec2(equal(pixel,textureSize(fieldMap,0)-1));
+    float scale=gridRest.w/max(length(face),1.e-8);
+    restU=cross(dy,N)*(width.x*scale);
+    restV=cross(N,dx)*(width.y*scale);
     Q=vec3(pixel,sampleData.a);
     M=vec2(-.28,0.);
     P=C;

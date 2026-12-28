@@ -385,8 +385,10 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    full ambient light and zero emission. To import ordinary ORM textures,
    remap the red byte to `round(red * 128 / 255)` before use. Leave green
    and blue unchanged. This applies only to terrain. Normal maps perturb lighting.
-   Assign a height map to enable Relief for close-up parallax. The shader
-   offsets texture coordinates by less than one texel. Height also affects
+   Assign a height map to enable parallax occlusion mapping. Relief sets
+   the full black-to-white depth range in metres, centred on the mesh.
+   A raised ridge can hide a crack within the texture. The outer silhouette
+   and the depth written to the scene stay fixed. Height also affects
    layer blending. Geometry, shadows and collision use the
    base vector terrain. Height never generates a normal map. Drag a value
    or scroll over it to change the tile size or relief.
@@ -446,8 +448,10 @@ normally covered by water.
    of layer 1 and 25% of layer 2 before height blending. Height maps
    bias painted weights toward raised features. With no height maps
    the weights stay linear. Missing alpha selects layer 0.
-   The shader
-   offsets fine detail by at most one texture texel to limit UV distortion.
+   The shader searches 5–20 intervals along the view direction, then
+   refines the first crossing three times. It fades the effect below two
+   projected pixels and limits the full search to 45% of a tile to avoid
+   runaway offsets on compressed or grazing surfaces.
    The pixel shader mixes decoded corners, so adjacent IDs 0 and 3 do
    not introduce 1 and 2. One scalar cannot paint arbitrary independent
    weights across all layers at a single vertex.

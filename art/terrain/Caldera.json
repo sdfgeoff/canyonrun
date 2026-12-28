@@ -29,8 +29,8 @@
       "height": "../../assets/textures/basalt/Height.png",
       "normal": "../../assets/textures/basalt/NormalGL.png",
       "orm": "../../assets/textures/basalt/Basalt_ORM.png",
-      "metres": 16.0,
-      "relief": 0.48
+      "metres": 70.0,
+      "relief": 8.0
     }
   ],
   "camera": {
