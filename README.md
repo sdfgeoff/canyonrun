@@ -366,11 +366,21 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    those tiles with one horizontal surface at Level Y, including collision.
    In Model mode the flood plane defaults to water. Turning flooding off
    restores the original placements. Check your flight path after raising it.
-   Choose a repeating colour image from the library or browse for one.
-   Shift-click clears it. The optional path is stored in `water_texture`.
-   Tile size is in metres. Zero flow freezes animation and negative flow
-   reverses it. Water adds reflections, ripples, foam and roughness. Lava
-   uses glow and generates its own pattern when no image is assigned.
+   Under **Liquid → Surface** and **Edge**, click the square or sphere
+   to choose a shared material or create one with **+**. Colour, Height,
+   Normal and ORM use the same formats and parallax controls as terrain.
+   Edits affect every use of the selected material. Use **Use default
+   appearance** to restore the procedural look for either slot. Earlier
+   maps with a single liquid texture import it as a Surface material.
+   **Flow → Edge depth m** sets the vertical gap at which the edge fades
+   completely into the surface. Zero disables the edge. A shallow bank
+   gets a wider band than a steep one. Zero flow freezes animation.
+   Negative flow reverses it. Reflections use the level mirror plane.
+   Foam, roughness and ripples control procedural water. For custom
+   materials use the normal map and ORM. Lava glow scales emission.
+   The shoreline uses the camera-visible parallax hit on terrain, including
+   submerged ridges. It assumes horizontal sheets and excludes props.
+   Hidden geometry and mesh silhouettes still limit the effect.
    These values live in `course.environment`. Older maps import the numeric
    biome once on load. Saving writes the explicit settings.
 4. Choose **Terrain → Paint** to preview, edit and paint the selected
@@ -387,8 +397,8 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    and blue unchanged. This applies only to terrain. Normal maps perturb lighting.
    Assign a height map to enable parallax occlusion mapping. Relief sets
    the full black-to-white depth range in metres, centred on the mesh.
-   A raised ridge can hide a crack within the texture. The outer silhouette
-   and the depth written to the scene stay fixed. Height also affects
+   A raised ridge can hide a crack within the texture. The liquid pass
+   uses the apparent height. The outer silhouette stays fixed. Height also affects
    layer blending. Geometry, shadows and collision use the
    base vector terrain. Height never generates a normal map. Drag a value
    or scroll over it to change the tile size or relief.

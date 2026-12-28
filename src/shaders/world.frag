@@ -44,7 +44,7 @@ void main() {
   vis = lightVisibility(P);
   riverLight = foam = fresnel = 0.;
   reflected = vec3(0.);
-  if (water) waterMaterial();
+  if (water) waterMaterial(100.);
   else if (M.x < 0.) terrainMaterial();
   else if (M.x==2.375) {metal=-M.y; rough=max(.08,Q.z); if(propTexture)base*=texture(aircraftBase,Q.xy).rgb;}
   else vehicleMaterial();

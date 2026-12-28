@@ -1,7 +1,7 @@
 #version 330 core
 in vec3 P, N, C, Q;
 in vec2 M;
-out vec4 color;
+layout(location=0) out vec4 color;
 uniform vec3 eye, fog;
 uniform vec4 rect;
 uniform uvec4 bins[120];

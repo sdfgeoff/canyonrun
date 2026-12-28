@@ -77,11 +77,17 @@ impl Gallery {
 }
 impl Editor {
     pub(super) fn preview_tile(&mut self, g: &mut Gfx, h: i32, scale: f32) {
-        if self.tool == 0 {
+        if self.tool == 0 || self.editing_liquid().is_some() {
             // One active sphere and at most eight gallery entries.
             let mut tiles = [[0.; 4]; 9];
             let mut count = 0;
-            for (layer, pos, size) in std::iter::once((self.layer, vec2(16., ui::ACTIVE_TOP), SIDE))
+            let layer = match self.editing_liquid() {
+                Some(slot) => self.doc.d.course.environment.water.layers[slot],
+                None => Some(self.layer),
+            };
+            for (layer, pos, size) in layer
+                .into_iter()
+                .map(|i| (i, vec2(16., ui::ACTIVE_TOP), SIDE))
                 .chain(self.popup.iter().flat_map(ui::Popup::spheres))
             {
                 let side = (size * scale).round();
@@ -92,6 +98,9 @@ impl Editor {
                     layer as f32,
                 ];
                 count += 1;
+            }
+            if count == 0 {
+                return;
             }
             unsafe {
                 g.gallery.draw(

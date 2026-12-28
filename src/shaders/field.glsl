@@ -5,7 +5,7 @@ in vec3 restU, restV;
 uniform sampler2DArray fieldTiles, fieldDetail, fieldOrm;
 uniform sampler2D fieldMap, fieldParams;
 vec2 fieldBump, gridUV, gridDx, gridDy, viewSlope;
-float weightSum;
+float weightSum, hitHeight;
 
 // Trace from the top (+0.5) to the bottom (-0.5) of the relief slab.
 // Use the original gradients throughout, including across occlusion edges.
@@ -43,7 +43,8 @@ void fieldLayer(int id, float weight) {
   bool height = (flags&2)!=0;
   vec2 span = viewSlope * (setting.y / setting.x);
   // Limit excursion where sculpting has collapsed the grid or at grazing angles.
-  span *= min(1., .45/max(length(span),1.e-6));
+  float limit = min(1., .45/max(length(span),1.e-6));
+  span *= limit;
   float pixels = length(span) / max(1.e-7,max(length(dx),length(dy)));
   if (height && pixels > .5) {
     span *= smoothstep(.5,2.,pixels);
@@ -52,6 +53,9 @@ void fieldLayer(int id, float weight) {
     tile = textureGrad(fieldTiles,uv,dx,dy);
   }
   if (height) weight *= exp2(10.*(tile.a-.5));
+  // Keep the same slab bounds as the texture search. Even head-on
+  // views need height for the terrain/liquid depth test.
+  hitHeight+=weight*(tile.a-.5)*setting.y*limit;
   weightSum+=weight;
   base+=weight*tile.rgb;
   if ((flags&1)!=0) fieldBump+=weight*(textureGrad(fieldDetail,uv,dx,dy).rg*2.-1.);
@@ -88,7 +92,7 @@ void fieldMaterial() {
   vec4 ids=vec4(texelFetch(fieldMap,lo,0).a,texelFetch(fieldMap,ivec2(hi.x,lo.y),0).a,
                 texelFetch(fieldMap,ivec2(lo.x,hi.y),0).a,texelFetch(fieldMap,hi,0).a);
   base=fieldEmission=vec3(0.);
-  surfaceAO=rough=metal=weightSum=0.;
+  surfaceAO=rough=metal=weightSum=hitHeight=0.;
   fieldBump=vec2(0.);
   if(abs(M.x+.29)<.001) fieldLayer(int(Q.z+.5),1.);
   else {
@@ -105,6 +109,7 @@ void fieldMaterial() {
     }
   }
   float norm=1./max(weightSum,1e-7);
+  hitHeight*=norm;
   base*=norm; surfaceAO*=norm; rough*=norm; metal*=norm;
   fieldBump*=norm; fieldEmission*=norm;
   if(dot(fieldBump,fieldBump)>0.) {

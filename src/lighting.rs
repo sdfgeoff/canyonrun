@@ -34,6 +34,8 @@ pub enum Liquid {
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Water {
+    pub layers: [Option<usize>; 2],
+    pub edge_depth: f32,
     pub level: f32,
     pub flood: bool,
     pub kind: Liquid,
@@ -50,6 +52,8 @@ impl Water {
         Mat4::from_translation(Vec3::Y * (2. * self.level)) * Mat4::from_scale(vec3(1., -1., 1.))
     }
     const DEFAULT: Self = Self {
+        layers: [None; 2],
+        edge_depth: 1.,
         kind: Liquid::Model,
         glow: 1.,
         level: 0.,
@@ -220,6 +224,7 @@ pub struct Lighting {
     pub(crate) depth_program: Program,
     air: Air,
     pub(crate) terrain_program: Program,
+    pub(crate) liquid_program: Program,
 }
 unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -> Texture {
     let t = g.create_texture().unwrap();
@@ -326,6 +331,20 @@ impl Lighting {
             depth_fb,
             reflection_fb,
             depth_program,
+            liquid_program: program(
+                g,
+                include_str!("shaders/world.vert"),
+                concat!(
+                    include_str!("shaders/common.glsl"),
+                    "#define FIELD_PASS\n",
+                    include_str!("shaders/field.glsl"),
+                    include_str!("shaders/shade.glsl"),
+                    include_str!("shaders/lighting.glsl"),
+                    include_str!("shaders/fog.glsl"),
+                    include_str!("shaders/water.glsl"),
+                    include_str!("shaders/liquid.frag"),
+                ),
+            ),
             terrain_program: program(
                 g,
                 include_str!("shaders/world.vert"),
@@ -390,7 +409,7 @@ impl Lighting {
                 .as_ref(),
             self.station,
         );
-        batch.draw(g, self.depth_program, None, true, shadow);
+        batch.draw(g, self.depth_program, None, true, shadow, None);
         g.disable(POLYGON_OFFSET_FILL);
         if env.density > 0. {
             self.air
@@ -399,7 +418,7 @@ impl Lighting {
         let far = batch.terrain.and_then(crate::field::Terrain::sun_map);
         g.active_texture(TEXTURE4);
         g.bind_texture(TEXTURE_2D, Some(far.map_or(self.depth, |(tex, _)| tex)));
-        for program in [self.terrain_program, world] {
+        for program in [self.terrain_program, self.liquid_program, world] {
             g.use_program(Some(program));
             let u = |s| g.get_uniform_location(program, s);
 
@@ -458,18 +477,29 @@ impl Lighting {
         } else {
             [RW, RH]
         };
-        let w = env.water;
-        g.uniform_1_i32(u("liquidKind").as_ref(), w.kind as i32);
-        g.uniform_1_f32(u("liquidGlow").as_ref(), w.glow);
-        g.uniform_1_f32(u("waterPeriod").as_ref(), w.metres.max(0.01));
-        g.uniform_4_f32(
-            u("waterParams").as_ref(),
-            w.speed,
-            w.ripples,
-            w.foam,
-            w.roughness,
-        );
-        g.uniform_2_f32(u("waterSize").as_ref(), size[0] as f32, size[1] as f32);
+        for program in [self.liquid_program, world] {
+            g.use_program(Some(program));
+            let u = |s| g.get_uniform_location(program, s);
+            let w = env.water;
+            g.uniform_1_i32(u("river").as_ref(), 3);
+            g.uniform_1_i32(u("randomField").as_ref(), 7);
+            g.uniform_1_i32(u("bankHeightMap").as_ref(), 5);
+            g.uniform_1_f32(u("edgeDepth").as_ref(), w.edge_depth);
+
+            let [a, b] = w.layers.map(|v| v.map_or(-1, |i| i as i32));
+            g.uniform_2_i32(u("liquidLayers").as_ref(), a, b);
+            g.uniform_1_i32(u("liquidKind").as_ref(), w.kind as i32);
+            g.uniform_1_f32(u("liquidGlow").as_ref(), w.glow);
+            g.uniform_1_f32(u("waterPeriod").as_ref(), w.metres.max(0.01));
+            g.uniform_4_f32(
+                u("waterParams").as_ref(),
+                w.speed,
+                w.ripples,
+                w.foam,
+                w.roughness,
+            );
+            g.uniform_2_f32(u("waterSize").as_ref(), size[0] as f32, size[1] as f32);
+        }
         if !env.reflections {
             g.bind_framebuffer(FRAMEBUFFER, None);
             g.active_texture(TEXTURE0);
@@ -493,6 +523,7 @@ impl Lighting {
             Some(self),
             true,
             vp * mirror * Mat4::from_translation(Vec3::NEG_Z * eye.z),
+            None,
         );
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
@@ -539,6 +570,7 @@ impl Batch<'_> {
         lighting: Option<&Lighting>,
         auxiliary: bool,
         clip: Mat4,
+        view: Option<&crate::post::Target>,
     ) {
         let shadow = lighting.is_none();
         let fighters = |glass| {
@@ -563,9 +595,7 @@ impl Batch<'_> {
                 self.terrain.is_some_and(|t| t.has_background()) as i32,
             );
         }
-        // Draw opaque water and scenery before the terrain so hidden
-        // riverbed and cliff fragments can fail the early depth test.
-        if !self.scenery.is_empty() {
+        let draw_scenery = |program: Program, liquid: bool| {
             let planes = crate::field::planes(clip).map(|p| p / p.truncate().length().max(1e-8));
             let model = g.get_uniform_location(program, "propModel[0]");
             let flag = g.get_uniform_location(program, "propTexture");
@@ -577,7 +607,9 @@ impl Batch<'_> {
             let mut matrices = [[0f32; 16]; 16];
             for group in self.scenery.chunk_by(|a, b| a.vao == b.vao) {
                 let part = &group[0];
-                if auxiliary && part.water {
+                if (liquid && !part.water)
+                    || (!liquid && part.water && (auxiliary || self.terrain.is_some()))
+                {
                     continue;
                 }
                 let mut n = 0;
@@ -586,12 +618,8 @@ impl Batch<'_> {
                     g.draw_arrays_instanced(TRIANGLES, 0, part.count, data.len() as i32);
                 };
                 g.bind_vertex_array(Some(part.vao));
-                if !shadow {
-                    let texture = if part.water {
-                        self.terrain.and_then(|t| t.water_texture).or(part.texture)
-                    } else {
-                        part.texture
-                    };
+                if !shadow && !liquid {
+                    let texture = part.texture;
                     g.uniform_1_i32(flag.as_ref(), texture.is_some() as i32);
                     if texture.is_some() {
                         g.bind_texture(TEXTURE_2D, texture)
@@ -617,11 +645,15 @@ impl Batch<'_> {
             }
             g.uniform_1_i32(flag.as_ref(), 0);
             g.uniform_1_i32(active.as_ref(), 0);
-        }
+        };
         if let Some(t) = self.terrain {
             if let Some(l) = lighting {
                 let field = l.terrain_program;
                 g.use_program(Some(field));
+                let bank = view.filter(|_| self.scenery.iter().any(|p| p.water));
+                if let Some(target) = bank {
+                    target.record_bank(g);
+                }
                 g.uniform_1_f32(
                     g.get_uniform_location(field, "editCeiling").as_ref(),
                     t.ceiling.unwrap_or(1e8),
@@ -643,12 +675,29 @@ impl Batch<'_> {
                 if auxiliary {
                     g.disable(CLIP_DISTANCE0);
                 }
+                if let Some(target) = bank {
+                    target.sample_bank(g);
+                    // The parallax surface can lie behind the plane even when the mesh
+                    // is in front. The shader tests that surface before writing liquid depth.
+                    g.depth_func(ALWAYS);
+                    let liquid = l.liquid_program;
+                    g.use_program(Some(liquid));
+                    t.bind_maps(g, liquid);
+                    draw_scenery(liquid, true);
+                    g.depth_func(LESS);
+                    g.active_texture(TEXTURE5);
+                    g.bind_texture(TEXTURE_2D, Some(l.missile));
+                    g.active_texture(TEXTURE0);
+                }
                 g.use_program(Some(program));
             } else {
                 t.draw(g, program, crate::field::Pass::Sun, clip);
             }
         }
 
+        if !self.scenery.is_empty() {
+            draw_scenery(program, false);
+        }
         self.hardware.draw(g, program, false);
         g.bind_vertex_array(Some(self.vao));
         let transparent = &self.alpha;

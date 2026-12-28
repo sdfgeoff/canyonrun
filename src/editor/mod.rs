@@ -170,6 +170,7 @@ pub struct Editor {
     panel: Panel,
     environment_group: usize,
     water_tab: bool,
+    liquid_slot: Option<usize>,
     selecting: bool,
     sculpt_brush: usize,
     drag: Option<(usize, usize, Vec2)>,
@@ -266,6 +267,7 @@ impl Editor {
             panel: Panel::Tools,
             environment_group: 0,
             water_tab: false,
+            liquid_slot: None,
             selecting: false,
             sculpt_brush: 0,
             drag: None,
@@ -592,7 +594,9 @@ impl Editor {
         if self.preview.is_none()
             && self.pending.is_none()
             && self.panel == Panel::Tools
-            && (matches!(self.tool, 1 | 2) && !self.selecting || self.tool == 0 && self.brush == 3)
+            && (matches!(self.tool, 1 | 2) && !self.selecting
+                || self.tool == 0 && self.brush == 3
+                || self.editing_liquid().is_some())
         {
             self.preview_tile(g, h, scale);
         }
@@ -619,6 +623,8 @@ mod tests {
         assert!(!old.environment.reflections);
         assert_eq!(old.environment.water, crate::lighting::Water::default());
         c.environment.water = crate::lighting::Water {
+            layers: [Some(2), Some(1)],
+            edge_depth: 1.25,
             kind: crate::lighting::Liquid::Lava,
             glow: 1.3,
             level: 12.,
@@ -716,6 +722,20 @@ mod tests {
         assert_eq!((c.start, c.finish), (0, None));
     }
     #[test]
+    fn upgrade_single_liquid_texture_once() {
+        let mut d = Editor::new().doc.d;
+        d.water_texture = Some("river.png".into());
+        d.course.environment.water.metres = 17.;
+        let count = d.materials.len();
+        d.upgrade_liquid();
+        d.upgrade_liquid();
+        assert_eq!(d.materials.len(), count + 1);
+        assert_eq!(d.course.environment.water.layers, [Some(count), None]);
+        assert_eq!(d.materials[count].color, Path::new("river.png"));
+        assert_eq!(d.materials[count].metres, 17.);
+        assert!(d.water_texture.is_none());
+    }
+    #[test]
     fn map_round_trip() {
         let mut doc = files::load(&preset("highland")).unwrap();
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -741,6 +761,9 @@ mod tests {
         doc.d.course.route.push([4., 5., 6.]);
         doc.d.course.finish = Some(1);
         doc.d.materials[0].metres = 23.;
+        doc.d.materials.push(doc.d.materials[0].clone());
+        doc.d.course.environment.water.layers = [Some(1), Some(0)];
+        doc.d.course.environment.water.edge_depth = 2.75;
         doc.d.background = Some(doc.d.materials[0].color.clone());
         files::save(&doc, &path).unwrap();
         doc.d.course.ceiling = 94.;

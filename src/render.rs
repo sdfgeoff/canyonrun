@@ -260,7 +260,11 @@ impl Gfx {
             let mut relative = v;
             relative.w_axis = (-(Mat3::from_mat4(v) * eye.with_z(0.))).extend(1.);
             let vp = p * relative;
-            for program in [self.light.terrain_program, self.world] {
+            for program in [
+                self.light.terrain_program,
+                self.light.liquid_program,
+                self.world,
+            ] {
                 g.use_program(Some(program));
                 let u = |s| g.get_uniform_location(program, s);
                 g.uniform_1_f32(u("originZ").as_ref(), eye.z);
@@ -305,7 +309,14 @@ impl Gfx {
             };
             self.light.passes(g, self.world, eye, look, vp, &batch);
             let view = self.post.begin(g, w, h);
-            batch.draw(g, self.world, Some(&self.light), false, p * v);
+            batch.draw(
+                g,
+                self.world,
+                Some(&self.light),
+                false,
+                p * v,
+                Some(self.post.target(view)),
+            );
             g.active_texture(glow::TEXTURE0);
             if !self.plume.is_empty() || self.hardware.burning() {
                 g.enable(glow::BLEND);

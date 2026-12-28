@@ -16,7 +16,7 @@ pub struct Description {
     pub map: PathBuf,
     #[serde(default)]
     pub background: Option<PathBuf>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water_texture: Option<PathBuf>,
     pub origin: [f32; 3],
     pub spacing: f32,
@@ -44,6 +44,24 @@ pub struct Material {
     pub relief: f32,
 }
 
+impl Description {
+    pub fn upgrade_liquid(&mut self) {
+        if let Some(color) = self.water_texture.take() {
+            let w = &mut self.course.environment.water;
+            if w.layers[0].is_none() {
+                w.layers[0] = Some(self.materials.len());
+                self.materials.push(Material {
+                    color,
+                    height: None,
+                    normal: None,
+                    orm: None,
+                    metres: w.metres,
+                    relief: 0.,
+                });
+            }
+        }
+    }
+}
 impl Material {
     pub fn broken_rocks() -> Self {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/textures/Broken-Rocks");
@@ -301,7 +319,6 @@ pub struct Terrain {
     pub wire: bool,
     pub ceiling: Option<f32>,
     backdrop: Option<glow::Texture>,
-    pub(crate) water_texture: Option<glow::Texture>,
 }
 impl Terrain {
     pub unsafe fn load(
@@ -321,6 +338,8 @@ impl Terrain {
         desc: Description,
         supplied: Option<Arc<Grid>>,
     ) -> Result<Self, String> {
+        let mut desc = desc;
+        desc.upgrade_liquid();
         let grid = match supplied {
             Some(grid) => grid,
             None => Arc::new(Grid::read(
@@ -330,6 +349,17 @@ impl Terrain {
             )?),
         };
         let count = desc.materials.len();
+        if desc
+            .course
+            .environment
+            .water
+            .layers
+            .iter()
+            .flatten()
+            .any(|&i| i >= count)
+        {
+            return Err("Liquid material outside palette".into());
+        }
         if count == 0 || count > g.get_parameter_i32(glow::MAX_ARRAY_TEXTURE_LAYERS) as usize {
             return Err("Invalid material layer count".into());
         }
@@ -431,20 +461,6 @@ impl Terrain {
             .max()
             .unwrap()
             .min(1024);
-        let water_image = desc
-            .water_texture
-            .map(|path| {
-                image::open(root.join(path))
-                    .map(|im| im.into_rgba8())
-                    .map_err(|e| e.to_string())
-            })
-            .transpose()?;
-        if water_image
-            .as_ref()
-            .is_some_and(|im| im.width().max(im.height()) as usize > limit)
-        {
-            return Err("Water texture exceeds GPU limits".into());
-        }
         let sky = desc
             .background
             .map(|path| {
@@ -568,13 +584,12 @@ impl Terrain {
             Ok(tex)
         };
         let backdrop = sky.map(|im| upload(im, glow::CLAMP_TO_EDGE)).transpose()?;
-        let water_texture = water_image.map(|im| upload(im, glow::REPEAT)).transpose()?;
         Ok(Self {
             environment: desc.course.environment,
             wire: false,
             ceiling: None,
             backdrop,
-            water_texture,
+
             grid,
             patches,
             spacing: desc.spacing,
@@ -816,9 +831,6 @@ impl Terrain {
             sun.dispose(g)
         }
         if let Some(t) = self.backdrop {
-            g.delete_texture(t)
-        }
-        if let Some(t) = self.water_texture {
             g.delete_texture(t)
         }
         for t in self.textures {

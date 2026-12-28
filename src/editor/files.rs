@@ -65,6 +65,7 @@ pub fn load(path: &Path) -> Result<Doc, String> {
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let base = path.parent().unwrap();
     let mut d: Description = serde_json::from_slice(&fs::read(&path).map_err(err)?).map_err(err)?;
+    d.upgrade_liquid();
     paths(&mut d, |p| {
         *p = base.join(&*p).canonicalize().unwrap_or_else(|_| {
             let original = base.join(&*p);
@@ -96,6 +97,7 @@ pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
         .ok_or("Bad file path")?
         .canonicalize()
         .map_err(err)?;
+    d.upgrade_liquid();
     paths(&mut d, |p| {
         // Preserve relative links when moving a map and its asset tree together.
         if p.is_absolute() {

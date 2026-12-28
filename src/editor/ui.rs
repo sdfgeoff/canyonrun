@@ -867,6 +867,13 @@ impl Editor {
             self.objects(u)
         }
     }
+    pub(super) fn editing_liquid(&self) -> Option<usize> {
+        if self.tool == LEVEL_TOOL && self.water_tab {
+            self.liquid_slot
+        } else {
+            None
+        }
+    }
     fn level_settings(&mut self, u: &mut Ui) -> Result<(), String> {
         if u.button(16., 143., 131., "Environment", !self.water_tab) {
             self.water_tab = false;
@@ -875,10 +882,25 @@ impl Editor {
             self.water_tab = true;
         }
         if self.water_tab {
+            for (i, name) in ["Flow", "Surface", "Edge"].into_iter().enumerate() {
+                let slot = i.checked_sub(1);
+                if u.button(
+                    16. + 91. * i as f32,
+                    179.,
+                    86.,
+                    name,
+                    self.liquid_slot == slot,
+                ) {
+                    self.liquid_slot = slot;
+                }
+            }
+            if self.liquid_slot.is_some() {
+                return self.materials(u);
+            }
             let prev = self.doc.clone();
             use crate::lighting::Liquid;
             let flood = prev.d.course.environment.water.flood;
-            if u.button(16., 184., 268., "Flood entire level", flood) {
+            if u.button(16., 217., 268., "Flood entire level", flood) {
                 if !flood {
                     self.import(u.g, &water_model())?;
                 }
@@ -887,7 +909,7 @@ impl Editor {
             let e = &mut self.doc.d.course.environment;
             let w = &mut e.water;
             u.adjust(
-                219.,
+                251.,
                 if w.flood { "Level Y m" } else { "Y offset m" },
                 &mut w.level,
                 1.,
@@ -901,48 +923,35 @@ impl Editor {
             .into_iter()
             .enumerate()
             {
-                if u.button(16. + 91. * i as f32, 255., 86., name, w.kind == k) {
+                if u.button(16. + 91. * i as f32, 285., 86., name, w.kind == k) {
                     w.kind = k;
                 }
             }
-            u.text(16., 303., "COLOUR TEXTURE", GOLD);
-            let current = self.doc.d.water_texture.as_deref();
-            let clicked = u.button(
-                16.,
-                320.,
-                268.,
-                &current.map(label).unwrap_or("Default".into()),
-                current.is_some(),
-            );
-            if let Some(path) =
-                u.image_menu("Liquid texture", 320., clicked, &self.images, current)?
-            {
-                let mut next = self.doc.clone();
-                next.d.water_texture = path;
-                self.replace(u.g, next)?;
-                self.remember(prev);
-                return Ok(());
-            }
-            u.adjust(354., "Tile m", &mut w.metres, 0.5, 0.1..=1024.);
-            u.adjust(388., "Flow speed", &mut w.speed, 0.05, -5.0..=5.);
+            u.adjust(320., "Edge depth m", &mut w.edge_depth, 0.05, 0.0..=50.);
+            let defaults = w.layers.contains(&None);
+            let mut y = 354.;
+            u.adjust(y, "Flow speed", &mut w.speed, 0.05, -5.0..=5.);
             if w.kind != Liquid::Lava {
-                u.adjust(422., "Ripples", &mut w.ripples, 0.05, 0.0..=3.);
-                u.adjust(456., "Foam", &mut w.foam, 0.05, 0.0..=3.);
-                u.adjust(490., "Roughness", &mut w.roughness, 0.01, 0.04..=1.);
-                if u.button(16., 524., 268., "Reflections", e.reflections) {
+                if defaults {
+                    u.adjust(y + 34., "Ripples", &mut w.ripples, 0.05, 0.0..=3.);
+                    u.adjust(y + 68., "Foam", &mut w.foam, 0.05, 0.0..=3.);
+                    u.adjust(y + 102., "Roughness", &mut w.roughness, 0.01, 0.04..=1.);
+                    y += 102.;
+                }
+                y += 34.;
+                if u.button(16., y, 268., "Reflections", e.reflections) {
                     e.reflections = !e.reflections;
                 }
             }
             if w.kind != Liquid::Water {
-                u.adjust(
-                    if w.kind == Liquid::Lava { 422. } else { 558. },
-                    "Lava glow",
-                    &mut w.glow,
-                    0.05,
-                    0.0..=8.,
-                );
+                if defaults {
+                    y += 34.;
+                    u.adjust(y, "Lava tile m", &mut w.metres, 0.5, 0.1..=1024.);
+                }
+                y += 34.;
+                u.adjust(y, "Lava glow", &mut w.glow, 0.05, 0.0..=8.);
             }
-            u.text(16., 610., "Shift-click clears texture.", DIM);
+            u.text(16., y + 46., "Edge fades with depth.", DIM);
             if *e != prev.d.course.environment {
                 self.remember(prev);
             }
@@ -1150,9 +1159,21 @@ impl Editor {
         let mut next = self.doc.clone();
         let mut reload = false;
         let count = next.d.materials.len();
+        let slot = self.editing_liquid();
+        let mut layer = slot.map_or(Some(self.layer), |i| {
+            next.d.course.environment.water.layers[i]
+        });
         let choice = u.choice.filter(|(id, _)| *id == GALLERY).map(|(_, i)| i);
+        let mut assign = |idx: Option<usize>, doc: &mut Doc| {
+            if let Some(i) = slot {
+                doc.d.course.environment.water.layers[i] = idx;
+            } else if let Some(l) = idx {
+                self.layer = l;
+            }
+        };
         if let Some(i) = choice.filter(|&i| i < count) {
-            self.layer = i
+            layer = Some(i);
+            assign(layer, &mut next);
         }
         let hover = contains(u.p.pos, 16., ACTIVE_TOP, 124., 124.);
         let open = u.popup.as_ref().is_some_and(|p| p.id == GALLERY);
@@ -1165,14 +1186,23 @@ impl Editor {
         );
 
         u.g.panel(16., ACTIVE_TOP, 124., 124., TILE);
-        line(u.g, vec2(178., 192.), vec2(184., 198.), 2., ICE);
-        line(u.g, vec2(184., 198.), vec2(190., 192.), 2., ICE);
-        if hover && u.p.click {
-            u.popup = Some(Popup::gallery(vec![String::new(); count], self.layer));
+        if slot.is_none() {
+            line(u.g, vec2(178., 192.), vec2(184., 198.), 2., ICE);
+            line(u.g, vec2(184., 198.), vec2(190., 192.), 2., ICE);
         }
-        u.text(151., 221., "TEXTURE MAPS", DIM);
+        if hover && u.p.click {
+            u.popup = Some(Popup::gallery(
+                vec![String::new(); count],
+                layer.unwrap_or(0),
+            ));
+        }
+
         if choice == Some(count) {
             if let Some(color) = files::dialog("Base colour", filter, false)? {
+                layer = Some(count);
+                if slot.is_some() {
+                    assign(layer, &mut next);
+                }
                 next.d.materials.push(Material {
                     color,
                     normal: None,
@@ -1184,7 +1214,16 @@ impl Editor {
                 reload = true;
             }
         }
-        let m = &mut next.d.materials[self.layer];
+        let Some(layer) = layer else {
+            u.text(32., 268., "+ Choose", ICE);
+            u.text(151., 232., "Default", GOLD);
+            u.text(151., 256., "appearance", DIM);
+            u.text(16., 365., "Click to pick a material", DIM);
+            u.text(16., 388., "or create one with +.", DIM);
+            return Ok(());
+        };
+        u.text(151., 221., "TEXTURE MAPS", DIM);
+        let m = &mut next.d.materials[layer];
         for (i, (name, set)) in [
             ("Colour", true),
             ("Height", m.height.is_some()),
@@ -1216,7 +1255,16 @@ impl Editor {
                 reload = true;
             }
         }
-        u.text(16., 367., "SURFACE", GOLD);
+        u.text(
+            16.,
+            367.,
+            if slot.is_some() {
+                "SHARED MATERIAL"
+            } else {
+                "SURFACE"
+            },
+            GOLD,
+        );
         let mut changed = u.adjust(396., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
         if m.height.is_some() {
             changed |= u.adjust(430., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
@@ -1224,19 +1272,30 @@ impl Editor {
             u.text(16., 438., "Relief", DIM);
             u.text(125., 438., "No height map", DIM);
         }
-        u.text(16., 478., "PAINT BRUSH", GOLD);
-        u.adjust(506., "Radius m", &mut self.radius, 1., 0.5..=500.);
-        let mask = self
-            .mask
-            .as_ref()
-            .map_or("Soft round".into(), |(p, ..)| label(p));
-        let clicked = u.button(16., 541., 268., &format!("Mask   /   {mask}"), false);
-        self.mask_menu(u, clicked)?;
-        if changed || reload {
+        if let Some(i) = slot {
+            if u.button(16., 487., 268., "Use default appearance", false) {
+                next.d.course.environment.water.layers[i] = None;
+            }
+            u.text(16., 535., "Shared palette. Edits affect", DIM);
+            u.text(16., 558., "all uses of this material.", DIM);
+        } else {
+            u.text(16., 478., "PAINT BRUSH", GOLD);
+            u.adjust(506., "Radius m", &mut self.radius, 1., 0.5..=500.);
+            let mask = self
+                .mask
+                .as_ref()
+                .map_or("Soft round".into(), |(p, ..)| label(p));
+            let clicked = u.button(16., 541., 268., &format!("Mask   /   {mask}"), false);
+            self.mask_menu(u, clicked)?;
+        }
+        if changed
+            || reload
+            || next.d.course.environment.water.layers != self.doc.d.course.environment.water.layers
+        {
             let prev = self.doc.clone();
             if reload {
                 self.replace(u.g, next)?;
-                if self.doc.d.materials.len() > prev.d.materials.len() {
+                if slot.is_none() && self.doc.d.materials.len() > prev.d.materials.len() {
                     self.layer = self.doc.d.materials.len() - 1;
                     self.brush = 3;
                 }
@@ -1245,7 +1304,7 @@ impl Editor {
                     self.terrain
                         .as_mut()
                         .unwrap()
-                        .update_layer(&u.g.gl, self.layer, m)
+                        .update_layer(&u.g.gl, layer, m)
                 }
                 self.doc = next;
             }

@@ -2,7 +2,8 @@
 // so samples cannot cross into another player's portion of the screen.
 use crate::render::{program, Rect};
 use glow::*;
-struct Target {
+pub(crate) struct Target {
+    bank: Texture,
     size: [i32; 2],
     depth: Texture,
     color: Texture,
@@ -12,7 +13,29 @@ pub struct Post {
     shader: Program,
     targets: Vec<Target>,
 }
+impl Target {
+    pub(crate) unsafe fn record_bank(&self, g: &Context) {
+        g.framebuffer_texture_2d(
+            FRAMEBUFFER,
+            COLOR_ATTACHMENT1,
+            TEXTURE_2D,
+            Some(self.bank),
+            0,
+        );
+        g.draw_buffers(&[COLOR_ATTACHMENT0, COLOR_ATTACHMENT1]);
+        g.clear_buffer_f32_slice(COLOR, 1, &[65504., 0., 0., 0.]);
+    }
+    pub(crate) unsafe fn sample_bank(&self, g: &Context) {
+        g.draw_buffer(COLOR_ATTACHMENT0);
+        g.framebuffer_texture_2d(FRAMEBUFFER, COLOR_ATTACHMENT1, TEXTURE_2D, None, 0);
+        g.active_texture(TEXTURE5);
+        g.bind_texture(TEXTURE_2D, Some(self.bank));
+    }
+}
 impl Post {
+    pub(crate) fn target(&self, index: usize) -> &Target {
+        &self.targets[index]
+    }
     pub unsafe fn new(g: &Context) -> Self {
         Self {
             shader: program(
@@ -32,6 +55,7 @@ impl Post {
                 let old = self.targets.remove(0);
                 g.delete_framebuffer(old.fb);
                 g.delete_texture(old.depth);
+                g.delete_texture(old.bank);
                 g.delete_texture(old.color);
             }
             let fb = g.create_framebuffer().unwrap();
@@ -60,6 +84,8 @@ impl Post {
                 t
             };
             let color = texture(COLOR_ATTACHMENT0, RGBA8, RGBA, UNSIGNED_BYTE, LINEAR);
+            let bank = texture(COLOR_ATTACHMENT1, R16F, RED, HALF_FLOAT, NEAREST);
+            g.framebuffer_texture_2d(FRAMEBUFFER, COLOR_ATTACHMENT1, TEXTURE_2D, None, 0);
             let depth = texture(
                 DEPTH_ATTACHMENT,
                 DEPTH_COMPONENT24,
@@ -73,6 +99,7 @@ impl Post {
             );
             self.targets.push(Target {
                 fb,
+                bank,
                 color,
                 depth,
                 size: [w, h],

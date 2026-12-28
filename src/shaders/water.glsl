@@ -4,9 +4,6 @@ uniform float waterPeriod;
 uniform vec4 waterParams; // speed, ripples, foam, roughness
 uniform int liquidKind;
 uniform float liquidGlow;
-vec3 liquidTexture(float t) {
-    return texture(aircraftBase, (P.xz - vec2(0., t * .48)) / waterPeriod).rgb;
-}
 vec3 lava(vec2 coord, float shore) {
   float flowTime = waterParams.x * time;
   vec2 p = coord * vec2(.096, .07) + vec2(0., flowTime * .27);
@@ -26,8 +23,8 @@ vec3 lava(vec2 coord, float shore) {
 }
 void moltenSurface() {
     float d = length(P - eye);
-    float shore = min(Q.x, Q.y);
-    vec3 hot = propTexture ? liquidTexture(time * waterParams.x) : lava(P.xz * (12. / waterPeriod), shore);
+    float shore = 100.; // Standalone object preview has no terrain.
+    vec3 hot = lava(P.xz * (12. / waterPeriod), shore);
     float bank = smoothstep(.0, 3.6, shore + noise(P.xz * .61) * 2. - .6);
     hot = liquidGlow * mix(vec3(.093, .017, .011), hot, bank);
     hot += vec3(.058, .013, .012) * (1. - exp(-d * .007));
@@ -35,10 +32,9 @@ void moltenSurface() {
         vec4(tonemap(mix(hot, fog, 1. - exp(-pow(d * fogDensity, 1.42)))), 1.);
 }
 
-void waterMaterial() {
+void waterMaterial(float shore) {
     float flowTime = time * waterParams.x;
     vec2 uv = (gl_FragCoord.xy - rect.xy) / rect.zw;
-    float shore = min(Q.x, Q.y);
     vec2 flow = P.xz * vec2(.75, 2.6) - flowTime * vec2(.12, 1.25);
     float r =
         noise(flow) + .45 * noise(flow * 2.4 + flowTime) + .23 * noise(flow * 4.6);
@@ -49,7 +45,7 @@ void waterMaterial() {
     reflected = reflectWater ? texture(river, texel / vec2(textureSize(river, 0))).rgb : dome;
     fresnel = .06 + .49 * pow(1. - abs(v.y), 3.);
     float depthFactor = 1. - smoothstep(1., 15., shore + noise(P.xz * .3) * 5.);
-    vec3 pigment = propTexture ? liquidTexture(flowTime) : C;
+    vec3 pigment = C;
     base = pigment * (.29 + r * .35) * (1. + .73 * depthFactor);
     base *= mix(vec3(.59, .63, .82), vec3(1.3, 1., .92), depthFactor);
     riverLight = (.27 + .73 * depthFactor) * (.54 + .46 * vis);
