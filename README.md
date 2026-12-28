@@ -280,8 +280,17 @@ can pass an intersection test.
 
 ## Landscape checks
 
-Course indices run from 0 to 3 in menu order (Redrock, Glacier, Canopy,
-Caldera). Run these checks from the checkout on a graphical display.
+The four original course indices run from 0 to 3 (Redrock, Glacier, Canopy,
+Caldera). Additional maps appear by filename in the race menu and editor.
+Caldera Fault follows Caldera’s route between tilted basalt plates sculpted
+into the vector grid. It uses a level-wide lava surface.
+
+The aqueduct, arch, tower, ice and spire have packed textures in their
+Blender masters. Export with e.g. `blender -b art/aqueduct.blend -P art/export.py`.
+Materials marked `scenery_pbr` use image nodes named `base`, `normal` and
+`orm` (occlusion, roughness, metalness), one UV set and the point colour
+attribute `Albedo`. Keep normal and ORM images in Non-Color space.
+Run these checks from the checkout on a graphical display.
 
 1. `CANYON_VIEWS=1 cargo run --locked -- --capture` writes five repeatable
    chase views per course to `captures/view*.png`. The samples cover an

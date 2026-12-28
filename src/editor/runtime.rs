@@ -491,6 +491,21 @@ mod tests {
         doc
     }
     #[test]
+    fn caldera_fault_flight_path() {
+        let map = Track::load(&builtin(3).with_file_name("Caldera Fault.json")).unwrap();
+        for pair in map.route.windows(2) {
+            assert!(map.sweep(pair[0], pair[1], 8.).is_none(), "{pair:?}");
+        }
+        let mut preview = crate::game::Game::playtest(map);
+        for _ in 0..(180. / crate::sim::DT) as usize {
+            preview.update(crate::sim::DT, [Input::default(); 4]);
+            if preview.race.done() {
+                return;
+            }
+        }
+        panic!("AI race failed to finish");
+    }
+    #[test]
     fn eastbound_preview_and_race_use_same_markers() {
         let mut doc = level(&[
             vec3(-160., 78., 0.),
