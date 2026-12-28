@@ -283,7 +283,7 @@ impl Gfx {
                     self.light.depth_program,
                     self.light.environment.direction(),
                 );
-                t.prepare(g, eye, p * v, self.light.environment.reflections);
+                t.prepare(g, eye, p * v, self.light.environment);
                 &*t
             });
             // One VAO belongs to exactly one GLB primitive and material.

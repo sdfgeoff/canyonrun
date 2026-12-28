@@ -16,6 +16,8 @@ pub struct Description {
     pub map: PathBuf,
     #[serde(default)]
     pub background: Option<PathBuf>,
+    #[serde(default)]
+    pub water_texture: Option<PathBuf>,
     pub origin: [f32; 3],
     pub spacing: f32,
     pub materials: Vec<Material>,
@@ -169,7 +171,7 @@ impl Patch {
             n.dot(corner) + p.w >= -0.01
         })
     }
-    fn bounds(grid: &Grid, pad: f32) -> Vec<Self> {
+    fn bounds(grid: &Grid) -> Vec<Self> {
         let mut out = Vec::new();
         for y in (0..grid.height - 1).step_by(TILE) {
             for x in (0..grid.width - 1).step_by(TILE) {
@@ -189,8 +191,8 @@ impl Patch {
                     y,
                     w,
                     h,
-                    min: min - pad,
-                    max: max + pad,
+                    min,
+                    max,
                 });
             }
         }
@@ -288,7 +290,6 @@ struct Topology {
 pub struct Terrain {
     sun: Option<sun::Sun>,
     pub grid: Arc<Grid>,
-    pad: f32,
     patches: Vec<Patch>,
     spacing: f32,
     textures: [glow::Texture; 5],
@@ -300,6 +301,7 @@ pub struct Terrain {
     pub wire: bool,
     pub ceiling: Option<f32>,
     backdrop: Option<glow::Texture>,
+    pub(crate) water_texture: Option<glow::Texture>,
 }
 impl Terrain {
     pub unsafe fn load(
@@ -353,7 +355,6 @@ impl Terrain {
         let mut details = vec![];
         let mut orm_maps = vec![];
         let mut params = Vec::new();
-        let mut pad = 0f32;
         for mat in desc.materials {
             if mat.metres <= 0.
                 || !mat.metres.is_finite()
@@ -423,7 +424,6 @@ impl Terrain {
             layers.push(tex);
             let data = mat.parameters(desc.spacing);
             params.extend(data);
-            pad = pad.max(data[1].abs());
         }
         let res = layers
             .iter()
@@ -431,6 +431,20 @@ impl Terrain {
             .max()
             .unwrap()
             .min(1024);
+        let water_image = desc
+            .water_texture
+            .map(|path| {
+                image::open(root.join(path))
+                    .map(|im| im.into_rgba8())
+                    .map_err(|e| e.to_string())
+            })
+            .transpose()?;
+        if water_image
+            .as_ref()
+            .is_some_and(|im| im.width().max(im.height()) as usize > limit)
+        {
+            return Err("Water texture exceeds GPU limits".into());
+        }
         let sky = desc
             .background
             .map(|path| {
@@ -526,7 +540,7 @@ impl Terrain {
             detail,
             make_array(orm_maps, glow::RGBA8)?,
         ];
-        let patches = Patch::bounds(&grid, pad);
+        let patches = Patch::bounds(&grid);
         let p = grid.at(grid.width / 2, grid.height / 2);
         let camera = desc.camera.unwrap_or(Camera {
             eye: (p + vec3(0., 60., 90.)).to_array(),
@@ -535,7 +549,7 @@ impl Terrain {
         if camera.eye == camera.target {
             return Err("Eye and target must differ".into());
         }
-        let backdrop = if let Some(im) = sky {
+        let upload = |im: image::RgbaImage, wrap| -> Result<_, String> {
             let tex = g.create_texture()?;
             g.bind_texture(glow::TEXTURE_2D, Some(tex));
             g.tex_image_2d(
@@ -549,23 +563,19 @@ impl Terrain {
                 glow::UNSIGNED_BYTE,
                 glow::PixelUnpackData::Slice(Some(im.as_raw())),
             );
-            g.tex_parameter_i32(
-                glow::TEXTURE_2D,
-                glow::TEXTURE_WRAP_T,
-                glow::CLAMP_TO_EDGE as i32,
-            );
+            g.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, wrap as i32);
             g.generate_mipmap(glow::TEXTURE_2D);
-            Some(tex)
-        } else {
-            None
+            Ok(tex)
         };
+        let backdrop = sky.map(|im| upload(im, glow::CLAMP_TO_EDGE)).transpose()?;
+        let water_texture = water_image.map(|im| upload(im, glow::REPEAT)).transpose()?;
         Ok(Self {
             environment: desc.course.environment,
             wire: false,
             ceiling: None,
             backdrop,
+            water_texture,
             grid,
-            pad,
             patches,
             spacing: desc.spacing,
             textures,
@@ -576,10 +586,17 @@ impl Terrain {
             topology: Default::default(),
         })
     }
-    pub unsafe fn prepare(&mut self, g: &Context, eye: Vec3, clip: Mat4, mirror: bool) {
+    pub unsafe fn prepare(
+        &mut self,
+        g: &Context,
+        eye: Vec3,
+        clip: Mat4,
+        env: crate::lighting::Environment,
+    ) {
         self.prepare_grid(g, Some((eye, clip)), false);
-        if mirror {
-            let reflected = Mat4::from_scale(vec3(1., -1., 1.));
+        if env.reflections {
+            self.environment.water.level = env.water.level;
+            let reflected = env.water.mirror();
             self.prepare_grid(g, Some((eye, clip * reflected)), true);
         }
     }
@@ -615,7 +632,7 @@ impl Terrain {
             if camera.is_some()
                 && (distance > VIEW_DISTANCE
                     || ((mirror || distance > 550.) && !t.visible(&view))
-                    || (mirror && t.max.y < 0.05))
+                    || (mirror && t.max.y < self.environment.water.level + 0.05))
             {
                 continue;
             }
@@ -801,6 +818,9 @@ impl Terrain {
         if let Some(t) = self.backdrop {
             g.delete_texture(t)
         }
+        if let Some(t) = self.water_texture {
+            g.delete_texture(t)
+        }
         for t in self.textures {
             g.delete_texture(t)
         }
@@ -810,9 +830,6 @@ impl Terrain {
         g.delete_vertex_array(self.vao);
     }
     pub unsafe fn update_layer(&mut self, g: &Context, i: usize, m: &Material) {
-        if let Some(sun) = self.sun.take() {
-            sun.dispose(g)
-        }
         let data = m.parameters(self.spacing);
         g.bind_texture(glow::TEXTURE_2D, Some(self.textures[2]));
         g.tex_sub_image_2d(
@@ -826,10 +843,6 @@ impl Terrain {
             glow::FLOAT,
             glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
         );
-        if data[1].abs() > self.pad {
-            self.pad = data[1].abs();
-            self.patches = Patch::bounds(&self.grid, self.pad);
-        }
     }
     // Neighbour normals are reconstructed by the vertex shader on every draw.
     pub unsafe fn refresh(&mut self, g: &Context, lo: [usize; 2], hi: [usize; 2], geometry: bool) {
@@ -839,10 +852,10 @@ impl Terrain {
             {
                 continue;
             }
-            if let Some(s) = &mut self.sun {
-                s.changed(p)
-            }
             if geometry {
+                if let Some(s) = &mut self.sun {
+                    s.changed(p)
+                }
                 p.min = Vec3::splat(f32::INFINITY);
                 p.max = -p.min;
                 for y in p.y..=p.y + p.h {
@@ -852,8 +865,6 @@ impl Terrain {
                         p.max = p.max.max(q);
                     }
                 }
-                p.min -= self.pad;
-                p.max += self.pad;
                 if let Some(s) = &mut self.sun {
                     s.changed(p)
                 }
@@ -1063,8 +1074,8 @@ mod tests {
             points: vec![Vec4::ZERO; 4],
         };
         grid.points[3] = vec4(1200., 80., -400., 0.);
-        let tile = &Patch::bounds(&grid, 1.)[0];
+        let tile = &Patch::bounds(&grid)[0];
         assert_eq!(tile.distance(vec3(1200., 80., -400.)), 0.);
-        assert_eq!(tile.distance(vec3(1200., 91., -400.)), 10.);
+        assert_eq!(tile.distance(vec3(1200., 91., -400.)), 11.);
     }
 }

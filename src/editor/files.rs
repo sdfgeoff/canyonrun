@@ -43,6 +43,9 @@ fn paths(d: &mut Description, mut f: impl FnMut(&mut PathBuf)) {
     if let Some(path) = &mut d.background {
         f(path)
     }
+    if let Some(path) = &mut d.water_texture {
+        f(path)
+    }
     for m in &mut d.materials {
         f(&mut m.color);
         for p in [&mut m.height, &mut m.normal, &mut m.orm]

@@ -21,7 +21,52 @@ pub struct Environment {
     pub cloud_cover: f32,
     pub eruption: bool,
     pub reflections: bool,
+    pub water: Water,
 }
+#[derive(Clone, Copy, Default, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Liquid {
+    #[default]
+    Model,
+    Water,
+    Lava,
+}
+/// Surface controls shared by liquid placements.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Water {
+    pub level: f32,
+    pub flood: bool,
+    pub kind: Liquid,
+    pub glow: f32,
+    pub metres: f32,
+    pub speed: f32,
+    pub ripples: f32,
+    pub foam: f32,
+    pub roughness: f32,
+}
+
+impl Water {
+    pub fn mirror(self) -> Mat4 {
+        Mat4::from_translation(Vec3::Y * (2. * self.level)) * Mat4::from_scale(vec3(1., -1., 1.))
+    }
+    const DEFAULT: Self = Self {
+        kind: Liquid::Model,
+        glow: 1.,
+        level: 0.,
+        flood: false,
+        metres: 12.,
+        speed: 1.,
+        ripples: 1.,
+        foam: 1.,
+        roughness: 0.16,
+    };
+}
+impl Default for Water {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 impl Default for Environment {
     fn default() -> Self {
         Self::legacy(0)
@@ -42,6 +87,7 @@ impl Environment {
                 cloud: [2.4, 2.1, 1.86],
                 cloud_cover: 0.38,
                 eruption: false,
+                water: Water::DEFAULT,
                 reflections: true,
             },
             Environment {
@@ -55,6 +101,7 @@ impl Environment {
                 cloud: [2.4, 2.1, 1.86],
                 cloud_cover: 0.38,
                 eruption: false,
+                water: Water::DEFAULT,
                 reflections: true,
             },
             Environment {
@@ -68,6 +115,7 @@ impl Environment {
                 cloud: [2.4, 2.1, 1.86],
                 cloud_cover: 0.38,
                 eruption: false,
+                water: Water::DEFAULT,
                 reflections: true,
             },
             Environment {
@@ -81,6 +129,7 @@ impl Environment {
                 cloud: [0.42, 0.21, 0.37],
                 cloud_cover: 0.82,
                 eruption: true,
+                water: Water::DEFAULT,
                 reflections: false,
             },
         ];
@@ -381,6 +430,7 @@ impl Lighting {
             g.uniform_1_f32(u("fogDensity").as_ref(), env.density * 0.001);
             g.uniform_1_f32(u("cloudCover").as_ref(), env.cloud_cover);
             g.uniform_1_i32(u("eruptionEnabled").as_ref(), env.eruption as i32);
+            g.uniform_1_f32(u("waterY").as_ref(), env.water.level);
             g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
             g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
         }
@@ -408,6 +458,17 @@ impl Lighting {
         } else {
             [RW, RH]
         };
+        let w = env.water;
+        g.uniform_1_i32(u("liquidKind").as_ref(), w.kind as i32);
+        g.uniform_1_f32(u("liquidGlow").as_ref(), w.glow);
+        g.uniform_1_f32(u("waterPeriod").as_ref(), w.metres.max(0.01));
+        g.uniform_4_f32(
+            u("waterParams").as_ref(),
+            w.speed,
+            w.ripples,
+            w.foam,
+            w.roughness,
+        );
         g.uniform_2_f32(u("waterSize").as_ref(), size[0] as f32, size[1] as f32);
         if !env.reflections {
             g.bind_framebuffer(FRAMEBUFFER, None);
@@ -418,24 +479,20 @@ impl Lighting {
         g.bind_framebuffer(FRAMEBUFFER, Some(self.reflection_fb));
         g.viewport(0, 0, size[0], size[1]);
         g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
-        let mirror = vec3(1., -1., 1.);
+        let mirror = env.water.mirror();
         for program in [self.terrain_program, world] {
             g.use_program(Some(program));
             let u = |s| g.get_uniform_location(program, s);
             g.uniform_1_i32(u("reflection").as_ref(), 1);
-            g.uniform_matrix_4_f32_slice(
-                u("vp").as_ref(),
-                false,
-                &(vp * Mat4::from_scale(mirror)).to_cols_array(),
-            );
-            g.uniform_3_f32_slice(u("eye").as_ref(), &(eye * mirror).to_array());
+            g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &(vp * mirror).to_cols_array());
+            g.uniform_3_f32_slice(u("eye").as_ref(), &mirror.transform_point3(eye).to_array());
         }
         batch.draw(
             g,
             world,
             Some(self),
             true,
-            vp * Mat4::from_scale(mirror) * Mat4::from_translation(Vec3::NEG_Z * eye.z),
+            vp * mirror * Mat4::from_translation(Vec3::NEG_Z * eye.z),
         );
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.bind_texture(TEXTURE_2D, Some(self.water));
@@ -530,9 +587,14 @@ impl Batch<'_> {
                 };
                 g.bind_vertex_array(Some(part.vao));
                 if !shadow {
-                    g.uniform_1_i32(flag.as_ref(), part.texture.is_some() as i32);
-                    if part.texture.is_some() {
-                        g.bind_texture(TEXTURE_2D, part.texture)
+                    let texture = if part.water {
+                        self.terrain.and_then(|t| t.water_texture).or(part.texture)
+                    } else {
+                        part.texture
+                    };
+                    g.uniform_1_i32(flag.as_ref(), texture.is_some() as i32);
+                    if texture.is_some() {
+                        g.bind_texture(TEXTURE_2D, texture)
                     }
                 }
                 for instance in group {

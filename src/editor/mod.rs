@@ -20,6 +20,9 @@ use std::{
     sync::Arc,
 };
 type Point = [f32; 3];
+fn water_model() -> PathBuf {
+    files::library(true).join("water.glb")
+}
 #[derive(Clone, Serialize, Deserialize)]
 struct Prop {
     path: PathBuf,
@@ -144,8 +147,6 @@ enum Panel {
     Tools,
     Hidden,
     New,
-
-    Settings,
 }
 enum Request {
     Close,
@@ -168,6 +169,7 @@ pub struct Editor {
     turn: f32,
     panel: Panel,
     environment_group: usize,
+    water_tab: bool,
     selecting: bool,
     sculpt_brush: usize,
     drag: Option<(usize, usize, Vec2)>,
@@ -239,6 +241,7 @@ impl Editor {
                 spacing: 2.,
                 camera: None,
                 background: None,
+                water_texture: None,
                 course: Course::default(),
                 materials: vec![Material::broken_rocks()],
             },
@@ -262,6 +265,7 @@ impl Editor {
             turn: 0.,
             panel: Panel::Tools,
             environment_group: 0,
+            water_tab: false,
             selecting: false,
             sculpt_brush: 0,
             drag: None,
@@ -307,6 +311,9 @@ impl Editor {
         Ok(())
     }
     fn models_for(&mut self, g: &Gfx, c: &Course) -> Result<(), String> {
+        if c.environment.water.flood {
+            self.import(g, &water_model())?;
+        }
         for p in &c.props {
             self.import(g, &p.path)?
         }
@@ -608,6 +615,20 @@ mod tests {
     fn environment_import_and_round_trip() {
         let mut c: Course = serde_json::from_str(r#"{"biome":3}"#).unwrap();
         assert!(c.environment.eruption);
+        let old: Course = serde_json::from_str(r#"{"environment":{"reflections":false}}"#).unwrap();
+        assert!(!old.environment.reflections);
+        assert_eq!(old.environment.water, crate::lighting::Water::default());
+        c.environment.water = crate::lighting::Water {
+            kind: crate::lighting::Liquid::Lava,
+            glow: 1.3,
+            level: 12.,
+            flood: true,
+            metres: 8.,
+            speed: -0.5,
+            ripples: 0.1,
+            foam: 0.0,
+            roughness: 0.35,
+        };
         c.environment.reflections = true;
         c.environment.fog = [0.2, 0.4, 0.65];
         c.environment.azimuth = 65.;

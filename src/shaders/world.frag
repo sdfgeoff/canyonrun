@@ -1,4 +1,5 @@
-uniform bool propTexture, hasBackdrop;
+uniform bool hasBackdrop;
+uniform float waterY;
 uniform sampler2D backdrop;
 // Material routing for the shared, batched world draw.
 void main() {
@@ -27,10 +28,10 @@ void main() {
     color = vec4(reflection ? sky : tonemap(sky), 1.);
     return;
   }
-  if (reflection && (P.y < .05 || M.x < -.5))
+  if (reflection && (P.y < waterY + .05 || M.x < -.5))
     discard;
   bool water = M.x < -.5;
-  if (water && M.y > 0.) {
+  if (water && (liquidKind == 2 || (liquidKind == 0 && M.y > 0.))) {
     moltenSurface();
     return;
   }

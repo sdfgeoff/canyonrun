@@ -325,7 +325,7 @@ Choosing an external file links it in place. The Blender export script
 writes GLBs into the shared model folder.
 
 The picker offers **New level**, **Open level** and **Open a copy**.
-While editing, use **Level** for these commands and saving. **Close level**
+While editing, use **File** for these commands and saving. **Close level**
 returns to the picker. **Exit editor** returns to the main menu. Closing or
 replacing a modified level offers Save, Discard and Cancel. **Edit** holds
 Undo and Redo. Escape dismisses a menu or panel and toggles the tools
@@ -353,12 +353,24 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    a world axis. **Texture** uses image brightness times alpha as a brush
    mask. White gives full strength. **View** toggles wireframe and the ceiling overlay in all modes, and resets the camera.
    The ceiling overlay draws a 20 m grid and colours terrain above it orange.
-   **Level → Level settings** sets the flight ceiling and sky. The sky accepts a panoramic image (ideally a 2:1 equirectangular map).
+   **Mode → Level → Environment** sets the flight ceiling and sky. The sky accepts a panoramic image (ideally a 2:1 equirectangular map).
    Shift-click Sky to restore the procedural background. The Light dropdown
    selects controls for fog colour and density per km, sun colour and angles,
    ambient light, sky colour and cloud colour and coverage. Colours use linear
-   RGB. Azimuth is measured from −Z towards +X. Options toggles water
-   reflections and the eruption in the procedural sky independently.
+   RGB. Azimuth is measured from −Z towards +X. Eruption toggles the plume in the procedural sky.
+   **Mode → Level → Liquid** controls water and lava together. **Model**
+   follows each placed GLB. **Water** and **Lava** override all liquid tiles.
+   With **Flood entire level** off, Y offset moves the placed sheets and
+   their collisions vertically. Keep reflective tiles flat at local Y = 0
+   before the offset since they share one mirror plane. Flooding replaces
+   those tiles with one horizontal surface at Level Y, including collision.
+   In Model mode the flood plane defaults to water. Turning flooding off
+   restores the original placements. Check your flight path after raising it.
+   Choose a repeating colour image from the library or browse for one.
+   Shift-click clears it. The optional path is stored in `water_texture`.
+   Tile size is in metres. Zero flow freezes animation and negative flow
+   reverses it. Water adds reflections, ripples, foam and roughness. Lava
+   uses glow and generates its own pattern when no image is assigned.
    These values live in `course.environment`. Older maps import the numeric
    biome once on load. Saving writes the explicit settings.
 4. Choose **Terrain → Paint** to preview, edit and paint the selected
@@ -373,8 +385,10 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    full ambient light and zero emission. To import ordinary ORM textures,
    remap the red byte to `round(red * 128 / 255)` before use. Leave green
    and blue unchanged. This applies only to terrain. Normal maps perturb lighting.
-   Assign a height map to enable Relief for mesh displacement and
-   close-up parallax. Height never generates a normal map. Drag a value
+   Assign a height map to enable Relief for close-up parallax. The shader
+   offsets texture coordinates by less than one texel. Height also affects
+   layer blending. Geometry, shadows and collision use the
+   base vector terrain. Height never generates a normal map. Drag a value
    or scroll over it to change the tile size or relief.
 5. **Objects → Place** previews assets and pickups. Click terrain to place an item
    at the selected offset. This switches to **Select**.
@@ -421,8 +435,8 @@ normally covered by water.
    Camera travel is unrestricted. Terrain drawing and picking reach 6,000 m.
 3. Add one or more entries to `materials`, up to GL_MAX_ARRAY_TEXTURE_LAYERS.
    A material uses a PNG or JPEG `color`, optional greyscale `height`
-   map, tile period `metres`, peak-to-peak
-   displacement `relief` in metres and optional `normal` and `orm` maps.
+   map, tile period `metres`, parallax
+   depth `relief` in metres and optional `normal` and `orm` maps.
    Old tint and roughness multipliers are ignored and dropped on save.
    Textures are resampled to a common square resolution
    up to 1024. Colour, height, normal and ORM use the same UVs, computed
@@ -432,7 +446,7 @@ normally covered by water.
    of layer 1 and 25% of layer 2 before height blending. Height maps
    bias painted weights toward raised features. With no height maps
    the weights stay linear. Missing alpha selects layer 0.
-   Vertex displacement filters heights at the grid spacing. The shader
+   The shader
    offsets fine detail by at most one texture texel to limit UV distortion.
    The pixel shader mixes decoded corners, so adjacent IDs 0 and 3 do
    not introduce 1 and 2. One scalar cannot paint arbitrary independent

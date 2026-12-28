@@ -138,17 +138,26 @@ impl Model {
         }
         Ok(Self(parts))
     }
-    pub(super) fn collision(&self, item: &Prop, faces: &mut Vec<[Vec3; 3]>) {
+    pub(super) fn liquid_only(&self) -> bool {
+        !self.0.is_empty() && self.0.iter().all(Part::is_water)
+    }
+    pub(super) fn collision(
+        &self,
+        item: &Prop,
+        water: crate::lighting::Water,
+        faces: &mut Vec<[Vec3; 3]>,
+    ) {
         let [x, y, z] = item.rotation.map(f32::to_radians);
         let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
         for part in &self.0 {
             if part.surface == Some(-0.42) {
                 continue;
             }
+            let Some(pos) = part.placement(item, water) else {
+                continue;
+            };
             for tri in part.vertices.chunks_exact(3) {
-                faces.push(std::array::from_fn(|i| {
-                    Vec3::from(item.pos) + q * tri[i].0 * item.scale
-                }))
+                faces.push(std::array::from_fn(|i| pos + q * tri[i].0 * item.scale))
             }
         }
     }
@@ -166,9 +175,15 @@ impl Model {
         }
     }
     pub(super) fn draw(&self, g: &mut Gfx, item: &Prop) {
+        self.draw_with_water(g, item, Default::default());
+    }
+    pub(super) fn draw_with_water(&self, g: &mut Gfx, item: &Prop, water: crate::lighting::Water) {
         let [x, y, z] = item.rotation.map(f32::to_radians);
         let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
         for p in &self.0 {
+            let Some(pos) = p.placement(item, water) else {
+                continue;
+            };
             if let Some((vao, _, radius)) = p.gpu {
                 g.scenery.push(crate::lighting::Scenery {
                     water: p.is_water(),
@@ -177,7 +192,7 @@ impl Model {
                     transform: Mat4::from_scale_rotation_translation(
                         Vec3::splat(item.scale),
                         q,
-                        item.pos.into(),
+                        pos,
                     ),
                     radius: radius * item.scale.abs(),
                     texture: p.texture,
@@ -185,7 +200,7 @@ impl Model {
                 continue;
             }
             let start = (g.mesh.len() / 14) as i32;
-            p.append(&mut g.mesh, item.pos.into(), q, item.scale);
+            p.append(&mut g.mesh, pos, q, item.scale);
             if let Some(t) = p.texture {
                 g.prop_draws.push((start, p.vertices.len() as i32, t))
             }
@@ -217,6 +232,16 @@ impl Model {
 }
 
 impl Part {
+    fn placement(&self, item: &Prop, water: crate::lighting::Water) -> Option<Vec3> {
+        let mut pos = Vec3::from(item.pos);
+        if self.is_water() {
+            if water.flood {
+                return None;
+            }
+            pos.y += water.level;
+        }
+        Some(pos)
+    }
     // The same material interval selects water and lava in world.frag.
     fn is_water(&self) -> bool {
         self.surface.is_some_and(|m| (-1.5..-0.5).contains(&m))

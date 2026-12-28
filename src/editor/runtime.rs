@@ -118,7 +118,7 @@ impl Track {
         };
         t.grid_node(0, 0, doc.grid.width - 1, doc.grid.height - 1);
         for item in &c.props {
-            models[&item.path].collision(item, &mut t.objects);
+            models[&item.path].collision(item, c.environment.water, &mut t.objects);
         }
         if !t.objects.is_empty() {
             t.object_node(0, t.objects.len())
@@ -297,6 +297,19 @@ impl Track {
             }
             i += 1;
         }
+        let water = self.environment.water;
+        if water.flood {
+            let y = water.level + r;
+            if p.y <= y {
+                return Some((0., Vec3::Y));
+            }
+            if end.y <= y {
+                let t = (p.y - y) / (p.y - end.y);
+                if t < best {
+                    return Some((t, Vec3::Y));
+                }
+            }
+        }
         (best <= 1.).then_some((best, normal))
     }
 }
@@ -335,10 +348,19 @@ impl Track {
             }
         }
         let mut models = std::mem::take(&mut g.scene_models);
-        for item in &self.doc.d.course.props {
-            if !models.contains_key(&item.path) {
-                if let Ok(m) = props::Model::load(Some(&g.gl), &item.path) {
-                    models.insert(item.path.clone(), Rc::new(m));
+        let plane = self.environment.water.flood.then(water_model);
+        for path in self
+            .doc
+            .d
+            .course
+            .props
+            .iter()
+            .map(|p| &p.path)
+            .chain(plane.iter())
+        {
+            if !models.contains_key(path) {
+                if let Ok(m) = props::Model::load(Some(&g.gl), path) {
+                    models.insert(path.clone(), Rc::new(m));
                 }
             }
         }
@@ -370,13 +392,30 @@ impl Course {
         let eye = Vec3::from(camera.eye);
         camera.sky(g);
         g.light.environment = self.environment;
+        if self.environment.water.kind == crate::lighting::Liquid::Lava {
+            g.light.environment.reflections = false;
+        }
         g.light.station = -eye.z;
         for item in &self.props {
             if eye.distance_squared(item.pos.into()) > crate::render::VIEW_DISTANCE.powi(2) {
                 continue;
             }
             if let Some(m) = models.get(&item.path) {
-                m.draw(g, item)
+                m.draw_with_water(g, item, self.environment.water)
+            }
+        }
+        if self.environment.water.flood {
+            let path = water_model();
+            if let Some(m) = models.get(&path) {
+                m.draw(
+                    g,
+                    &Prop {
+                        path,
+                        pos: [eye.x, self.environment.water.level, eye.z],
+                        rotation: [0.; 3],
+                        scale: crate::render::VIEW_DISTANCE / 64.,
+                    },
+                );
             }
         }
         if pickups {
@@ -486,6 +525,23 @@ mod tests {
             let (t, n) = map.sweep(dir * 12., -dir * 12., 0.).unwrap();
             assert_eq!(t, 0.5);
             assert_eq!(n, dir);
+        }
+    }
+    #[test]
+    fn flood_surface_matches_mirror_and_collision() {
+        let mut doc = level(&[Vec3::Y, Vec3::ONE]);
+        let w = &mut doc.d.course.environment.water;
+        w.level = 5.;
+        w.flood = true;
+        assert_eq!(w.mirror().transform_point3(Vec3::Y * 6.), Vec3::Y * 4.);
+        let track = Track::build(&doc, &HashMap::new()).unwrap();
+        for x in [0., 9000.] {
+            let start = vec3(x, 12., 0.);
+            assert_eq!(
+                track.sweep(start, start - Vec3::Y * 12., 1.),
+                Some((0.5, Vec3::Y))
+            );
+            assert!(track.sweep(start, start - Vec3::Y * 5., 1.).is_none());
         }
     }
     #[test]

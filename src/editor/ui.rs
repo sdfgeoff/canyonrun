@@ -12,6 +12,7 @@ const AXES: [Vec4; 3] = [
     vec4(0.19, 0.61, 1., 1.),
 ];
 const COLORS: [Vec4; 6] = [WHITE, WHITE, AXES[1], GOLD, ICE, AXES[0]];
+const LEVEL_TOOL: usize = 3;
 const WIDTH: f32 = 300.;
 const TOP: f32 = 52.;
 const FOOT: f32 = 32.;
@@ -590,7 +591,7 @@ impl Editor {
             WHITE,
         );
         if let Some(i) = u.commands(
-            "Level",
+            "File",
             308.,
             &[
                 "New level",
@@ -598,7 +599,6 @@ impl Editor {
                 "Open a copy",
                 "Save",
                 "Save as...",
-                "Level settings",
                 "Close level",
             ],
         ) {
@@ -608,10 +608,6 @@ impl Editor {
                 1 => self.open_dialog(u.g)?,
                 2 => self.open_copy(u.g)?,
                 3 | 4 => self.save(i == 4)?,
-                5 => {
-                    self.images = files::images();
-                    self.panel = Panel::Settings
-                }
                 _ => self.request(u.g, Request::Close)?,
             }
             return Ok(());
@@ -677,6 +673,19 @@ impl Editor {
             self.close()
         }
         Ok(())
+    }
+    fn handle_position(&self, tool: usize, i: usize) -> Vec3 {
+        let c = &self.doc.d.course;
+        let mut point = Vec3::from(c.position(tool, i));
+        if tool == 1
+            && self
+                .models
+                .get(&c.props[i].path)
+                .is_some_and(|m| m.liquid_only())
+        {
+            point.y += c.environment.water.level;
+        }
+        point
     }
     fn draw_ui(&mut self, u: &mut Ui, vp: Mat4, dt: f32) -> Result<(), String> {
         let size = u.g.size;
@@ -772,136 +781,27 @@ impl Editor {
             }
             return Ok(());
         }
-        if self.panel == Panel::Settings {
-            u.text(16., 72., "LEVEL SETTINGS", ICE);
-            u.text(
-                16.,
-                102.,
-                &format!(
-                    "{} x {}    /    {} m grid",
-                    self.doc.grid.width, self.doc.grid.height, self.doc.d.spacing
-                ),
-                DIM,
-            );
-            let prev = self.doc.clone();
-            if u.adjust(
-                148.,
-                "Ceiling Y m",
-                &mut self.doc.d.course.ceiling,
-                1.,
-                -32000.0..=32000.,
-            ) {
-                self.remember(prev)
-            }
-            u.text(16., 210., "BACKGROUND", GOLD);
-            let sky = u.button(
-                16.,
-                243.,
-                268.,
-                &self
-                    .doc
-                    .d
-                    .background
-                    .as_deref()
-                    .map(label)
-                    .unwrap_or("Sky / Procedural".into()),
-                self.doc.d.background.is_some(),
-            );
-            if let Some(path) = u.image_menu(
-                "Sky",
-                243.,
-                sky,
-                &self.images,
-                self.doc.d.background.as_deref(),
-            )? {
-                let mut next = self.doc.clone();
-                next.d.background = path;
-                let prev = self.doc.clone();
-                self.replace(u.g, next)?;
-                self.remember(prev)
-            }
-
-            u.text(16., 289., "Shift-click to reset sky.", DIM);
-            let prev = self.doc.clone();
-            let c = &mut self.doc.d.course;
-            if let Some(i) = u.menu(
-                "Light",
-                316.,
-                self.environment_group,
-                ["Fog", "Sun", "Ambient", "Sky", "Clouds", "Options"]
-                    .map(String::from)
-                    .to_vec(),
-            ) {
-                self.environment_group = i;
-            }
-            let e = &mut c.environment;
-            let mut rgb = match self.environment_group {
-                0 => Some(&mut e.fog),
-                1 => Some(&mut e.sunlight),
-                2 => Some(&mut e.ambient),
-                3 => Some(&mut e.zenith),
-                4 => Some(&mut e.cloud),
-                _ => None,
-            };
-            if let Some(color) = rgb.as_mut() {
-                for (j, label) in ["Red", "Green", "Blue"].iter().enumerate() {
-                    u.adjust(
-                        355. + j as f32 * 32.,
-                        label,
-                        &mut color[j],
-                        if self.environment_group == 1 {
-                            0.1
-                        } else {
-                            0.01
-                        },
-                        0.0..=20.,
-                    );
-                }
-            }
-            match self.environment_group {
-                0 => {
-                    u.adjust(451., "Density / km", &mut e.density, 0.02, 0.0..=50.);
-                }
-                1 => {
-                    u.adjust(451., "Azimuth", &mut e.azimuth, 1., -180.0..=180.);
-                    u.adjust(483., "Elevation", &mut e.elevation, 1., 0.0..=89.9);
-                }
-                4 => {
-                    u.adjust(451., "Coverage", &mut e.cloud_cover, 0.01, 0.0..=1.);
-                }
-                5 => {
-                    if u.button(16., 355., 268., "Water reflections", e.reflections) {
-                        e.reflections = !e.reflections;
-                    }
-                    if u.button(16., 389., 268., "Eruption in sky", e.eruption) {
-                        e.eruption = !e.eruption;
-                    }
-                }
-                _ => {}
-            }
-            if *e != prev.d.course.environment {
-                self.remember(prev)
-            }
-            if u.button(16., 524., 268., "Back to tools", true) {
-                self.panel = Panel::Tools
-            }
-            return Ok(());
-        }
         u.text(16., 72., "EDIT MODE", ICE);
         let group = match self.tool {
             0 => 0,
             1 | 2 => 1,
+            LEVEL_TOOL => 3,
             _ => 2,
         };
         if let Some(i) = u.menu(
             "MODE",
             98.,
             group,
-            ["Terrain", "Objects", "Route"].map(String::from).to_vec(),
+            ["Terrain", "Objects", "Route", "Level"]
+                .map(String::from)
+                .to_vec(),
         ) {
-            self.select_tool([0, 1, 4][i]);
+            self.select_tool([0, 1, 4, LEVEL_TOOL][i]);
             self.selecting = false;
             self.images = files::images();
+        }
+        if self.tool == LEVEL_TOOL {
+            return self.level_settings(u);
         }
         if self.tool == 0 {
             if u.button(16., 143., 131., "Sculpt", self.brush != 3) {
@@ -966,6 +866,194 @@ impl Editor {
             u.g.panel(16., 231., 268., 1., TILE);
             self.objects(u)
         }
+    }
+    fn level_settings(&mut self, u: &mut Ui) -> Result<(), String> {
+        if u.button(16., 143., 131., "Environment", !self.water_tab) {
+            self.water_tab = false;
+        }
+        if u.button(153., 143., 131., "Liquid", self.water_tab) {
+            self.water_tab = true;
+        }
+        if self.water_tab {
+            let prev = self.doc.clone();
+            use crate::lighting::Liquid;
+            let flood = prev.d.course.environment.water.flood;
+            if u.button(16., 184., 268., "Flood entire level", flood) {
+                if !flood {
+                    self.import(u.g, &water_model())?;
+                }
+                self.doc.d.course.environment.water.flood = !flood;
+            }
+            let e = &mut self.doc.d.course.environment;
+            let w = &mut e.water;
+            u.adjust(
+                219.,
+                if w.flood { "Level Y m" } else { "Y offset m" },
+                &mut w.level,
+                1.,
+                -32000.0..=32000.,
+            );
+            for (i, (name, k)) in [
+                ("Model", Liquid::Model),
+                ("Water", Liquid::Water),
+                ("Lava", Liquid::Lava),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if u.button(16. + 91. * i as f32, 255., 86., name, w.kind == k) {
+                    w.kind = k;
+                }
+            }
+            u.text(16., 303., "COLOUR TEXTURE", GOLD);
+            let current = self.doc.d.water_texture.as_deref();
+            let clicked = u.button(
+                16.,
+                320.,
+                268.,
+                &current.map(label).unwrap_or("Default".into()),
+                current.is_some(),
+            );
+            if let Some(path) =
+                u.image_menu("Liquid texture", 320., clicked, &self.images, current)?
+            {
+                let mut next = self.doc.clone();
+                next.d.water_texture = path;
+                self.replace(u.g, next)?;
+                self.remember(prev);
+                return Ok(());
+            }
+            u.adjust(354., "Tile m", &mut w.metres, 0.5, 0.1..=1024.);
+            u.adjust(388., "Flow speed", &mut w.speed, 0.05, -5.0..=5.);
+            if w.kind != Liquid::Lava {
+                u.adjust(422., "Ripples", &mut w.ripples, 0.05, 0.0..=3.);
+                u.adjust(456., "Foam", &mut w.foam, 0.05, 0.0..=3.);
+                u.adjust(490., "Roughness", &mut w.roughness, 0.01, 0.04..=1.);
+                if u.button(16., 524., 268., "Reflections", e.reflections) {
+                    e.reflections = !e.reflections;
+                }
+            }
+            if w.kind != Liquid::Water {
+                u.adjust(
+                    if w.kind == Liquid::Lava { 422. } else { 558. },
+                    "Lava glow",
+                    &mut w.glow,
+                    0.05,
+                    0.0..=8.,
+                );
+            }
+            u.text(16., 610., "Shift-click clears texture.", DIM);
+            if *e != prev.d.course.environment {
+                self.remember(prev);
+            }
+            return Ok(());
+        }
+        u.text(
+            16.,
+            188.,
+            &format!(
+                "{} x {}    /    {} m grid",
+                self.doc.grid.width, self.doc.grid.height, self.doc.d.spacing
+            ),
+            DIM,
+        );
+        let prev = self.doc.clone();
+        if u.adjust(
+            220.,
+            "Ceiling Y m",
+            &mut self.doc.d.course.ceiling,
+            1.,
+            -32000.0..=32000.,
+        ) {
+            self.remember(prev)
+        }
+        u.text(16., 268., "BACKGROUND", GOLD);
+        let sky = u.button(
+            16.,
+            298.,
+            268.,
+            &self
+                .doc
+                .d
+                .background
+                .as_deref()
+                .map(label)
+                .unwrap_or("Sky / Procedural".into()),
+            self.doc.d.background.is_some(),
+        );
+        if let Some(path) = u.image_menu(
+            "Sky",
+            298.,
+            sky,
+            &self.images,
+            self.doc.d.background.as_deref(),
+        )? {
+            let mut next = self.doc.clone();
+            next.d.background = path;
+            let prev = self.doc.clone();
+            self.replace(u.g, next)?;
+            self.remember(prev)
+        }
+
+        u.text(16., 337., "Shift-click to reset sky.", DIM);
+        let prev = self.doc.clone();
+        let c = &mut self.doc.d.course;
+        if let Some(i) = u.menu(
+            "Light",
+            370.,
+            self.environment_group,
+            ["Fog", "Sun", "Ambient", "Sky", "Clouds", "Eruption"]
+                .map(String::from)
+                .to_vec(),
+        ) {
+            self.environment_group = i;
+        }
+        let e = &mut c.environment;
+        let mut rgb = match self.environment_group {
+            0 => Some(&mut e.fog),
+            1 => Some(&mut e.sunlight),
+            2 => Some(&mut e.ambient),
+            3 => Some(&mut e.zenith),
+            4 => Some(&mut e.cloud),
+            _ => None,
+        };
+        if let Some(color) = rgb.as_mut() {
+            for (j, label) in ["Red", "Green", "Blue"].iter().enumerate() {
+                u.adjust(
+                    409. + j as f32 * 32.,
+                    label,
+                    &mut color[j],
+                    if self.environment_group == 1 {
+                        0.1
+                    } else {
+                        0.01
+                    },
+                    0.0..=20.,
+                );
+            }
+        }
+        match self.environment_group {
+            0 => {
+                u.adjust(505., "Density / km", &mut e.density, 0.02, 0.0..=50.);
+            }
+            1 => {
+                u.adjust(505., "Azimuth", &mut e.azimuth, 1., -180.0..=180.);
+                u.adjust(537., "Elevation", &mut e.elevation, 1., 0.0..=89.9);
+            }
+            4 => {
+                u.adjust(505., "Coverage", &mut e.cloud_cover, 0.01, 0.0..=1.);
+            }
+            5 => {
+                if u.button(16., 409., 268., "Eruption in sky", e.eruption) {
+                    e.eruption = !e.eruption;
+                }
+            }
+            _ => {}
+        }
+        if *e != prev.d.course.environment {
+            self.remember(prev)
+        }
+        Ok(())
     }
     fn select_tool(&mut self, i: usize) {
         self.tool = i;
@@ -1314,8 +1402,8 @@ impl Editor {
         }
         if let Some(i) = self.selected.filter(|&i| i < n) {
             let prev = self.doc.clone();
+            let pos = self.handle_position(t, i);
             let c = &mut self.doc.d.course;
-            let pos = Vec3::from(c.position(t, i));
             let mut changed = false;
             if t == 1 {
                 u.text(16., 436., "Axes move  Rings rotate  + size", DIM);
@@ -1451,6 +1539,9 @@ impl Editor {
             self.cam.eye = (eye + movement).into();
             self.cam.target = (Vec3::from(self.cam.target) + movement).into();
         }
+        if self.tool == LEVEL_TOOL {
+            return;
+        }
         let project = |q: Vec3| {
             let a = vp * q.extend(1.);
             (a.w > 0.21 && a.w < crate::render::VIEW_DISTANCE)
@@ -1466,7 +1557,7 @@ impl Editor {
                 continue;
             }
             for i in 0..c.len(t) {
-                let point = project(c.position(t, i).into());
+                let point = project(self.handle_position(t, i));
                 if let Some(q) = point {
                     let col = COLORS[if t == 4 && i < c.start {
                         3
@@ -1517,7 +1608,7 @@ impl Editor {
             self.drag = None
         }
         if let Some(i) = self.selected {
-            let point = Vec3::from(c.position(self.tool, i));
+            let point = self.handle_position(self.tool, i);
             if let Some(q) = project(point) {
                 ring(u.g, q, 10., WHITE);
                 let radius =

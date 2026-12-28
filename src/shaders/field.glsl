@@ -2,7 +2,7 @@
 uniform sampler2DArray fieldTiles, fieldDetail, fieldOrm;
 uniform sampler2D fieldMap, fieldParams;
 vec2 fieldBump, gridUV, gridDx, gridDy, viewSlope;
-float meshHeight, weightSum;
+float weightSum;
 
 void fieldLayer(int id, float weight) {
   if (weight <= 0.) return;
@@ -14,12 +14,12 @@ void fieldLayer(int id, float weight) {
   if ((flags&2)!=0) {
     // Soft height competition. Multiplying by coverage keeps unpainted layers absent.
     weight *= exp2(10.*(tile.a-.5));
-    // Only residual microrelief belongs in the UVs. Bound the entire
+    // Height affects only UVs and layer weights. Bound the entire
     // excursion in texels, even for very large displacements and grazing rays.
     float texels=float(textureSize(fieldTiles,0).x);
     float fade=1.-smoothstep(1.,4.,max(length(dx),length(dy))*texels);
     if (setting.y>0. && fade>0.) {
-      vec2 offset=viewSlope*((tile.a-.5)*setting.y-meshHeight)/setting.x;
+      vec2 offset=viewSlope*((tile.a-.5)*setting.y)/setting.x;
       uv.xy += fade*offset/(1.+length(offset)*texels);
       tile=textureGrad(fieldTiles,uv,dx,dy);
     }
@@ -51,7 +51,6 @@ void fieldMaterial() {
   vec3 gradU=(gridDx.x*a+gridDy.x*b)*inv;
   vec3 gradV=(gridDx.y*a+gridDy.y*b)*inv;
   viewSlope=vec2(dot(gradU,v),dot(gradV,v))/max(dot(n,v),.25);
-  meshHeight=dot(P-C,n);
   vec2 coord=clamp(Q.xy,vec2(0.),vec2(textureSize(fieldMap,0)-1));
   ivec2 lo=ivec2(coord), hi=min(lo+1,textureSize(fieldMap,0)-1);
   vec4 ids=vec4(texelFetch(fieldMap,lo,0).a,texelFetch(fieldMap,ivec2(hi.x,lo.y),0).a,
