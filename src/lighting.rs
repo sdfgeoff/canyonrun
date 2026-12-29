@@ -19,7 +19,6 @@ pub struct Environment {
     pub zenith: [f32; 3],
     pub cloud: [f32; 3],
     pub cloud_cover: f32,
-    pub eruption: bool,
     pub reflections: bool,
     pub water: Water,
 }
@@ -44,6 +43,7 @@ pub struct Water {
     pub kind: Liquid,
     #[serde(skip_serializing)]
     pub metres: f32,
+    pub heading: f32,
     pub speed: f32,
     pub ripples: f32,
     pub foam: f32,
@@ -51,6 +51,10 @@ pub struct Water {
 }
 
 impl Water {
+    pub fn direction(self) -> Vec2 {
+        let (x, z) = self.heading.to_radians().sin_cos();
+        vec2(x, z)
+    }
     pub fn mirror(self) -> Mat4 {
         Mat4::from_translation(Vec3::Y * (2. * self.level)) * Mat4::from_scale(vec3(1., -1., 1.))
     }
@@ -62,6 +66,7 @@ impl Water {
         flood: false,
         flow_map: false,
         metres: 12.,
+        heading: 0.,
         speed: 1.,
         ripples: 1.,
         foam: 1.,
@@ -93,7 +98,6 @@ impl Environment {
                 zenith: [0.025, 0.32, 0.59],
                 cloud: [2.4, 2.1, 1.86],
                 cloud_cover: 0.38,
-                eruption: false,
                 water: Water::DEFAULT,
                 reflections: true,
             },
@@ -107,7 +111,6 @@ impl Environment {
                 zenith: [0.12, 0.32, 0.66],
                 cloud: [2.4, 2.1, 1.86],
                 cloud_cover: 0.38,
-                eruption: false,
                 water: Water::DEFAULT,
                 reflections: true,
             },
@@ -121,7 +124,6 @@ impl Environment {
                 zenith: [0.083, 0.36, 0.86],
                 cloud: [2.4, 2.1, 1.86],
                 cloud_cover: 0.38,
-                eruption: false,
                 water: Water::DEFAULT,
                 reflections: true,
             },
@@ -135,7 +137,6 @@ impl Environment {
                 zenith: [0.042, 0.026, 0.11],
                 cloud: [0.42, 0.21, 0.37],
                 cloud_cover: 0.82,
-                eruption: true,
                 water: Water::DEFAULT,
                 reflections: false,
             },
@@ -214,11 +215,9 @@ impl Air {
 
 pub struct Lighting {
     pub environment: Environment,
-    pub station: f32,
     foliage: Texture,
     noise: Texture,
-    detail: Texture,
-    aircraft: [[Texture; 3]; 4],
+    aircraft: [[Texture; 3]; crate::sim::FIGHTERS],
     missile: Texture,
     depth: Texture,
     water: Texture,
@@ -274,7 +273,7 @@ pub unsafe fn decode_map(g: &Context, data: &[u8], format: u32) -> Texture {
     rock
 }
 impl Lighting {
-    pub unsafe fn new(g: &Context, aircraft: [[Texture; 3]; 4], detail: Texture) -> Self {
+    pub unsafe fn new(g: &Context, aircraft: [[Texture; 3]; crate::sim::FIGHTERS]) -> Self {
         let load = |bytes: &[u8]| decode_map(g, bytes, SRGB8_ALPHA8);
         let missile = load(crate::asset::MISSILE.png("base"));
         // Tileable RG random field. Bilinear filtering evaluates value noise
@@ -323,10 +322,8 @@ impl Lighting {
         Self {
             air: Air::new(g),
             environment: Environment::default(),
-            station: 0.,
             foliage,
             noise,
-            detail,
             aircraft,
             missile,
             depth,
@@ -339,7 +336,7 @@ impl Lighting {
                 include_str!("shaders/world.vert"),
                 concat!(
                     include_str!("shaders/common.glsl"),
-                    "#define FIELD_PASS\n",
+                    "#define LIQUID_PASS\n#define FIELD_PASS\n",
                     include_str!("shaders/field.glsl"),
                     include_str!("shaders/shade.glsl"),
                     include_str!("shaders/lighting.glsl"),
@@ -407,11 +404,7 @@ impl Lighting {
             g.get_uniform_location(self.depth_program, "time").as_ref(),
             batch.time,
         );
-        g.uniform_1_f32(
-            g.get_uniform_location(self.depth_program, "station")
-                .as_ref(),
-            self.station,
-        );
+
         batch.draw(g, self.depth_program, None, true, shadow, None);
         g.disable(POLYGON_OFFSET_FILL);
         if env.density > 0. {
@@ -440,7 +433,6 @@ impl Lighting {
             g.uniform_matrix_4_f32_slice(u("shadowVP").as_ref(), false, &shadow.to_cols_array());
             g.uniform_1_i32(u("leaves").as_ref(), 6);
             g.uniform_1_f32(u("shadowScale").as_ref(), res as f32 / RES as f32);
-            g.uniform_1_f32(u("station").as_ref(), self.station);
             for (name, value) in [
                 ("sunlight", env.sunlight),
                 ("dome", env.ambient),
@@ -451,7 +443,6 @@ impl Lighting {
             }
             g.uniform_1_f32(u("fogDensity").as_ref(), env.density * 0.001);
             g.uniform_1_f32(u("cloudCover").as_ref(), env.cloud_cover);
-            g.uniform_1_i32(u("eruptionEnabled").as_ref(), env.eruption as i32);
             g.uniform_1_f32(u("waterY").as_ref(), env.water.level);
             g.uniform_1_i32(u("reflectWater").as_ref(), env.reflections as i32);
             g.uniform_3_f32_slice(u("sun").as_ref(), &dir.to_array());
@@ -460,7 +451,6 @@ impl Lighting {
         g.bind_texture(TEXTURE_2D, Some(self.air.map));
         let u = |s| g.get_uniform_location(world, s);
         for (i, name, t) in [
-            (11, "detailAtlas", Some(self.detail)),
             (8, "aircraftBase", None),
             (9, "aircraftOrm", None),
             (10, "aircraftNormal", None),
@@ -498,6 +488,7 @@ impl Lighting {
                 w.foam,
                 w.roughness,
             );
+            g.uniform_2_f32_slice(u("flowDirection").as_ref(), &w.direction().to_array());
             g.uniform_2_f32(u("waterSize").as_ref(), size[0] as f32, size[1] as f32);
         }
         if !env.reflections {
@@ -553,7 +544,7 @@ pub struct Batch<'a> {
     pub hardware: &'a crate::hardware::Hardware,
     pub scenery: &'a [Scenery],
     pub terrain: Option<&'a crate::field::Terrain>,
-    pub frames: &'a [crate::render::Airframe; 4],
+    pub frames: &'a [crate::render::Airframe; crate::sim::FIGHTERS],
     pub vao: VertexArray,
 
     pub alpha: std::ops::Range<i32>,

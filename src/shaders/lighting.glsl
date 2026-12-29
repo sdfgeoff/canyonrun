@@ -18,12 +18,31 @@ float lightVisibility(vec3 p) {
       lit += texture(depthMap, uv + vec3(vec2(x, y) / 1536., -.00012));
   return mix(lit / 9., fade > 0. ? farVisibility(p) : 1., fade);
 }
+#ifdef LIQUID_PASS
+uniform vec2 waterSize;
+uniform mat4 vp;
+#endif
+vec3 environmentLight() {
+  vec3 ray = reflect(-v,n);
+  float sky = smoothstep(-.08-rough*.52,.12+rough*.52,ray.y);
+  vec3 radiance = mix(dome*.38,mix(fog,zenith,clamp(ray.y,0.,1.)),sky);
+#ifdef LIQUID_PASS
+  if (reflectWater) {
+    vec2 uv = (gl_FragCoord.xy-rect.xy)/rect.zw;
+    // Project the perturbation in camera axes, including banked views.
+    vec2 offset = (vp*vec4(n.x,0.,n.z,0.)).xy*.035;
+    vec2 px = clamp((uv+offset)*waterSize,vec2(.5),waterSize-.5);
+    radiance = texture(river,px/vec2(textureSize(river,0))).rgb;
+  }
+#endif
+  vec3 f0 = mix(vec3(.04),base,metal);
+  vec3 F = mix(f0,vec3(1.),pow(1.-clamp(dot(n,v),0.,1.),5.));
+  return radiance*F*(1.-rough)*surfaceAO;
+}
 vec3 illuminate() {
   vec3 rgb = base * dome * surfaceAO * (1. - metal) + fieldEmission +
              shade(n, v, sun, base, metal, rough) * sunlight * vis;
-#ifndef FIELD_PASS
-  if (M.x >= 0.) environmentLight(rgb);
-#endif
+  rgb += environmentLight();
   if (!reflection) {
     ivec2 tile =
         clamp(ivec2((gl_FragCoord.xy - rect.xy) / rect.zw * vec2(8, 5)),

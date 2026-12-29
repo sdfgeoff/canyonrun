@@ -9,7 +9,7 @@ use std::time::Instant;
 pub(super) struct Flow {
     texture: Option<Texture>,
     bounds: Vec4,
-    level: Option<f32>,
+    level: Option<(f32, f32)>,
     pub(super) dirty: Option<Instant>,
     pending: Option<std::thread::JoinHandle<Map>>,
 }
@@ -20,12 +20,12 @@ struct Map {
     pixels: Vec<u8>,
 }
 impl Map {
-    fn build(grid: &Grid, level: f32, limit: u32) -> Self {
+    fn build(grid: &Grid, level: f32, dir: Vec2, limit: u32) -> Self {
         let (bounds, width, wet) = footprint(grid, level, limit);
         Self {
             bounds,
             width,
-            pixels: currents(width, &wet),
+            pixels: currents(width, &wet, dir),
         }
     }
 }
@@ -106,10 +106,10 @@ fn footprint(grid: &Grid, level: f32, limit: u32) -> (Vec4, usize, Vec<f32>) {
     (vec4(lo.x, lo.y, scale.x, scale.y), w, wet)
 }
 
-// Source terms are the divergence of a uniform +Z flow at land boundaries.
+// Source terms are the divergence of a uniform flow at land boundaries.
 // Jacobi iterations with no flux through dry neighbours give a local pressure
 // correction. This is a steady visual approximation, not a fluid simulation.
-fn currents(w: usize, wet: &[f32]) -> Vec<u8> {
+fn currents(w: usize, wet: &[f32], dir: Vec2) -> Vec<u8> {
     let mut data = vec![0; wet.len() * 4];
     let mut p = vec![0.; wet.len()];
     let mut next = p.clone();
@@ -125,7 +125,9 @@ fn currents(w: usize, wet: &[f32]) -> Vec<u8> {
                 sum += p[i] + wet[j] * (p[j] - p[i]);
                 blur += cover[j];
             }
-            next[i] = wet[i] * (sum + wet[i - w] - wet[i + w]) * 0.25;
+            next[i] = wet[i]
+                * (sum + dir.x * (wet[i - 1] - wet[i + 1]) + dir.y * (wet[i - w] - wet[i + w]))
+                * 0.25;
             blurred[i] = if i % w == 0 || i % w == w - 1 {
                 0.
             } else {
@@ -141,8 +143,8 @@ fn currents(w: usize, wet: &[f32]) -> Vec<u8> {
             let flux = |j: usize, d: f32| wet[j] * (d + p[i] - p[j]);
             v = 0.5
                 * vec2(
-                    flux(i + 1, 0.) - flux(i - 1, 0.),
-                    flux(i + w, 1.) - flux(i - w, -1.),
+                    flux(i + 1, dir.x) - flux(i - 1, -dir.x),
+                    flux(i + w, dir.y) - flux(i - w, -dir.y),
                 );
             v *= cover[i].clamp(0., 1.);
         }
@@ -170,11 +172,11 @@ impl Terrain {
         }
         // Build the initial map before the first race view. Editor changes
         // reuse the previous texture while one worker solves the new grid.
-        if f.level != Some(w.level) {
+        if f.level != Some((w.level, w.heading)) {
             if f.texture.is_some() {
                 f.dirty = Some(Instant::now());
             }
-            f.level = Some(w.level);
+            f.level = Some((w.level, w.heading));
         }
         let map = if let Some(job) = &f.pending {
             if !job.is_finished() {
@@ -190,6 +192,7 @@ impl Terrain {
             Map::build(
                 &self.grid,
                 w.level,
+                w.direction(),
                 g.get_parameter_i32(MAX_TEXTURE_SIZE) as u32,
             )
         } else {
@@ -198,7 +201,7 @@ impl Terrain {
                 let grid = self.grid.clone();
                 let limit = g.get_parameter_i32(MAX_TEXTURE_SIZE) as u32;
                 f.pending = Some(std::thread::spawn(move || {
-                    Map::build(&grid, w.level, limit)
+                    Map::build(&grid, w.level, w.direction(), limit)
                 }));
             }
             return;
@@ -272,7 +275,9 @@ mod tests {
                 }
             }
         }
-        let map = currents(w, &wet);
+        let map = currents(w, &wet, Vec2::Y);
+        let rotated = currents(w, &wet, Vec2::X);
+        assert_eq!(map[4 * (20 + 17 * w) + 1], rotated[4 * (17 + 20 * w)]);
         let at = |x: usize, z: usize| {
             let i = 4 * (x + z * w);
             vec2(map[i] as f32 - 128., map[i + 1] as f32 - 128.)

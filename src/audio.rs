@@ -105,7 +105,8 @@ impl Audio {
             }
             throttle += gain
                 * (0.36
-                    + 0.64 * (pilot.speed / crate::sim::FLIGHT[pilot.ship].burner).clamp(0., 1.));
+                    + 0.64
+                        * (pilot.speed / crate::sim::FLEET[pilot.ship].stats.burner).clamp(0., 1.));
             if pilot.burn {
                 boost += gain;
             }

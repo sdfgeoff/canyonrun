@@ -13,12 +13,12 @@ uniform sampler2D aircraftBase, aircraftOrm, aircraftNormal;
 uniform sampler2DShadow depthMap;
 uniform mat4 shadowVP;
 uniform float shadowScale;
-uniform bool reflection, arrowDetail;
-uniform sampler2D detailAtlas;
+uniform bool reflection;
+
 uniform vec3 sun;
 uniform vec3 sunlight, dome, zenith, cloudColor;
 uniform float fogDensity, cloudCover;
-uniform bool eruptionEnabled, reflectWater;
+uniform bool reflectWater;
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545);
 }
@@ -33,7 +33,7 @@ vec3 tonemap(vec3 c) {
       vec3(.4545));
 }
 // Per-fragment state shared by material evaluation and illumination.
-vec3 v, n, base, reflected;
+vec3 v, n, base;
 vec3 fieldEmission;
-float metal, rough, surfaceAO, vis, riverLight, foam, fresnel;
+float metal, rough, surfaceAO, vis;
 bool aircraft, glass;

@@ -18,10 +18,5 @@ void main() {
   if (P.y > editCeiling) base = mix(base, vec3(1., .17, .03), .56);
   vis = lightVisibility(P);
   vec3 rgb = illuminate();
-  // A broad sky highlight lets the normal map read in shade.
-  vec3 r=reflect(-v,n);
-  float fresnel=.04+.96*pow(1.-clamp(dot(n,v),0.,1.),5.);
-  rgb+=mix(dome,zenith,.55)*smoothstep(-.22,.62,r.y)*fresnel*
-       (1.-rough*rough)*surfaceAO;
   color = vec4(reflection ? rgb : tonemap(applyFog(rgb)), 1.);
 }

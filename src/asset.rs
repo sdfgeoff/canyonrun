@@ -15,14 +15,16 @@ pub struct Geometry {
     pub indices: Vec<u32>,
     pub hinges: Vec<(Vec3, Vec3)>,
 }
-static CAGES: [OnceLock<crate::cage::Cage>; 4] = [const { OnceLock::new() }; 4];
+static CAGES: [OnceLock<crate::cage::Cage>; crate::sim::FIGHTERS] =
+    [const { OnceLock::new() }; crate::sim::FIGHTERS];
 pub fn cage(i: usize) -> &'static crate::cage::Cage {
     if CAGES[i].get().is_none() {
         Model::plane(i);
     }
     CAGES[i].get().unwrap()
 }
-static SOCKETS: [OnceLock<[Vec3; 7]>; 4] = [const { OnceLock::new() }; 4];
+static SOCKETS: [OnceLock<[Vec3; 7]>; crate::sim::FIGHTERS] =
+    [const { OnceLock::new() }; crate::sim::FIGHTERS];
 pub fn sockets(i: usize) -> [Vec3; 7] {
     if let Some(mounts) = SOCKETS[i].get() {
         return *mounts;
@@ -66,7 +68,7 @@ impl Model {
     }
     // Keep only the sockets and cage on the CPU after uploading each fighter.
     pub fn plane(i: usize) -> Self {
-        let name = crate::render::AIRFRAMES[i];
+        let name = crate::sim::FLEET[i].model;
         let path = format!("{}/assets/models/{name}.glb", env!("CARGO_MANIFEST_DIR"));
         let plane = Self::unpack(gltf::Gltf::open(&path).unwrap_or_else(|e| panic!("{path}: {e}")));
         CAGES[i].get_or_init(|| plane.physics());
@@ -220,7 +222,7 @@ impl Model {
 
 #[test]
 fn fighter_scenes_share_sockets_and_keep_controls_separate() {
-    for (i, expected) in [3, 7, 5, 5].into_iter().enumerate() {
+    for i in 0..crate::sim::FIGHTERS {
         let model = Model::plane(i);
         assert_eq!(model.doc.default_scene().unwrap().index(), 0);
         assert_eq!(model.doc.scenes().len(), 2);
@@ -239,11 +241,11 @@ fn fighter_scenes_share_sockets_and_keep_controls_separate() {
                     sockets.push(node.index());
                 }
             }
-            assert_eq!(meshes, expected);
+            assert!(meshes > 1);
             assert_eq!(sockets.len(), MOUNTS.len() + 1);
             sockets.sort_unstable();
             assert_eq!(shared.get_or_insert(sockets.clone()), &sockets);
-            assert_eq!(model.geometry(scene.index()).hinges.len(), expected - 1);
+            assert_eq!(model.geometry(scene.index()).hinges.len(), meshes - 1);
         }
     }
 }

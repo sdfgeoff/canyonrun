@@ -159,7 +159,7 @@ impl Gfx {
             "WRONG WAY"
         } else if limit - alt < 10. {
             "CANYON RIM"
-        } else if alt < 8. {
+        } else if r.track.near_floor(a.p, 8.) {
             "PULL UP"
         } else {
             return;

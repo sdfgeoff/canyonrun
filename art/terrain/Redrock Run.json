@@ -62,6 +62,7 @@
     ]
   },
   "course": {
+    "menu_order": 0,
     "environment": {
       "fog": [
         0.54,
@@ -92,7 +93,6 @@
         1.86
       ],
       "cloud_cover": 0.38,
-      "eruption": false,
       "reflections": true,
       "water": {
         "layers": [

@@ -3,12 +3,12 @@ use glam::*;
 use glow::{Context, HasContext};
 pub const VIEW_DISTANCE: f32 = 6000.;
 pub type Rect = [i32; 4];
-pub const AIRFRAMES: [&str; 4] = ["arrow", "volt", "comet", "swift"];
+
 pub struct Gfx {
     post: crate::post::Post,
     pub(crate) gallery: crate::editor::preview::Gallery,
     pub(crate) distant: [[bool; 4]; 4],
-    pub(crate) frames: [Airframe; 4],
+    pub(crate) frames: [Airframe; crate::sim::FIGHTERS],
     pub field: Option<crate::field::Terrain>,
     pub show_field: bool,
     pub scene_models:
@@ -122,9 +122,7 @@ impl Gfx {
         // transforms after the GPU has both sets of indices.
         let mut effects = crate::effects::Effects::new(&gl);
         let mut maps = Vec::new();
-        let mut detail = None;
         let frames = std::array::from_fn(|ship| {
-            let name = AIRFRAMES[ship];
             let plane = crate::asset::Model::plane(ship);
             let upload = |name, format| crate::lighting::decode_map(&gl, plane.png(name), format);
             maps.push([
@@ -132,13 +130,10 @@ impl Gfx {
                 upload("orm", glow::RGBA8),
                 upload("normal", glow::RGBA8),
             ]);
-            if ship == 0 {
-                detail = Some(upload("detail", glow::RGBA8));
-            }
             let mesh = plane.geometry(0);
             let mut parts = crate::effects::Effects::fracture(&mesh, ship);
-            let mut frame = Airframe::new(&gl, &mesh, &parts, name);
-            frame.far = Some(Box::new(Airframe::new(&gl, &plane.geometry(1), &[], name)));
+            let mut frame = Airframe::new(&gl, &mesh, &parts);
+            frame.far = Some(Box::new(Airframe::new(&gl, &plane.geometry(1), &[])));
             for part in &mut parts {
                 part.tris = Vec::new();
             }
@@ -154,7 +149,7 @@ impl Gfx {
             post: crate::post::Post::new(&gl),
             gallery: crate::editor::preview::Gallery::new(&gl),
             effects,
-            light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap(), detail.unwrap()),
+            light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap()),
             scenery: vec![],
             hardware: crate::hardware::Hardware::new(&gl),
             gl,
@@ -456,18 +451,17 @@ impl Gfx {
         self.powered_model(id, pos, q, scale, Vec3::ZERO);
     }
     pub fn powered_model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32, pose: Vec3) {
-        if let Some(frame) = self.frames.get_mut(id) {
-            frame.instances.push((
-                Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
-                pose,
-                None,
-                false,
-            ));
-            return;
-        }
+        self.frames[id].instances.push((
+            Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
+            pose,
+            None,
+            false,
+        ));
+    }
+    pub fn pickup_model(&mut self, ammo: bool, pos: Vec3, q: Quat, scale: f32) {
         use crate::hardware::Kind::*;
         self.hardware.push(
-            [Repair, Ammo][id - self.frames.len()],
+            if ammo { Ammo } else { Repair },
             Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
             Vec3::ONE,
         );
@@ -507,7 +501,6 @@ pub struct Airframe {
     glass: i32,
     panels: Vec<(i32, i32)>,
     hinges: Vec<(Vec3, Vec3)>,
-    arrow_detail: bool,
     pub(crate) span: f32,
     far: Option<Box<Airframe>>,
     instances: Vec<(Mat4, Vec3, Option<usize>, bool)>,
@@ -525,7 +518,6 @@ impl Airframe {
         g: &Context,
         mesh: &crate::asset::Geometry,
         parts: &[crate::effects::Panel],
-        name: &str,
     ) -> Self {
         let hinges = mesh.hinges.clone();
         let vao = g.create_vertex_array().unwrap();
@@ -577,7 +569,6 @@ impl Airframe {
             glass: glass.len() as i32,
             panels,
             hinges,
-            arrow_detail: name == "arrow",
             span: vertices.iter().map(|v| v[0].abs()).fold(0., f32::max) * 2.,
             far: None,
             instances: Vec::new(),
@@ -606,7 +597,6 @@ impl Airframe {
         let matrix = u("airframe");
         let settings = u("flight");
         g.uniform_1_i32(active.as_ref(), 1);
-        g.uniform_1_i32(u("arrowDetail").as_ref(), self.arrow_detail as i32);
         for (m, pose, part, low) in &self.instances {
             // Broken panels index the close mesh even in auxiliary passes.
             let geo = if (auxiliary || *low) && part.is_none() {
@@ -647,21 +637,20 @@ impl Airframe {
             };
             g.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, off);
         }
-        g.uniform_1_i32(u("arrowDetail").as_ref(), 0);
         g.uniform_1_i32(active.as_ref(), 0);
     }
 }
 
 #[test]
 fn moving_surfaces_have_matching_hinges() {
-    for (ship, name) in AIRFRAMES.iter().enumerate() {
+    for (ship, name) in crate::sim::FLEET.iter().map(|f| f.model).enumerate() {
         let plane = crate::asset::Model::plane(ship);
         let near = plane.geometry(0);
         let far = plane.geometry(1);
         assert_eq!(near.hinges, far.hinges);
         for mesh in [near, far] {
-            let count = [2, 6, 4, 4][ship];
-            assert_eq!(mesh.hinges.len(), count);
+            let count = mesh.hinges.len();
+            assert!((2..=6).contains(&count) && count.is_multiple_of(2));
             for (i, (origin, axis)) in mesh.hinges.iter().enumerate() {
                 assert!(axis.is_normalized());
                 assert_eq!(origin.x < 0., i % 2 == 0, "{name} side {i}");
@@ -688,7 +677,13 @@ fn moving_surfaces_have_matching_hinges() {
 #[test]
 fn arrow_wing_stencils_keep_the_master_projection() {
     for name in 0..=1 {
-        let mesh = crate::asset::Model::plane(0).geometry(name);
+        let mesh = crate::asset::Model::plane(
+            crate::sim::FLEET
+                .iter()
+                .position(|f| f.model == "arrow")
+                .unwrap(),
+        )
+        .geometry(name);
         let mut sides = [0usize; 2];
         for vertex in mesh.vertices {
             let scalar = |i: usize| vertex[i];
@@ -713,7 +708,7 @@ fn arrow_wing_stencils_keep_the_master_projection() {
 
 #[test]
 fn lod_pairs_preserve_extent_and_valid_normals() {
-    for (ship, name) in AIRFRAMES.iter().enumerate() {
+    for (ship, name) in crate::sim::FLEET.iter().map(|f| f.model).enumerate() {
         let [near, far] = [0, 1].map(|level| {
             let file = format!("{name} {level}");
             let data = crate::asset::Model::plane(ship).geometry(level);

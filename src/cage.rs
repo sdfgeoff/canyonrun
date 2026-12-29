@@ -240,7 +240,7 @@ mod tests {
     use crate::asset::cage;
     #[test]
     fn wing_stays_attached_until_last_alternate_path_fails() {
-        for i in 0..4 {
+        for i in 0..crate::sim::FIGHTERS {
             let c = cage(i);
             // Exercise the actual GLB graph. These indices identify the
             // left spar, its two roots and the three engine braces.
@@ -264,7 +264,7 @@ mod tests {
     }
     #[test]
     fn a_cut_inside_a_wing_can_release_just_the_tip() {
-        for i in 0..4 {
+        for i in 0..crate::sim::FIGHTERS {
             let c = cage(i);
             let cuts = c
                 .beams
@@ -279,7 +279,7 @@ mod tests {
     }
     #[test]
     fn wing_strikes() {
-        for i in 0..4 {
+        for i in 0..crate::sim::FIGHTERS {
             let c = cage(i);
             for side in [-1., 1.] {
                 let tip = c.nearest(Vec3::X * side * 100.);
@@ -313,7 +313,7 @@ mod tests {
     }
     #[test]
     fn narrow_spar_and_near_miss() {
-        for ship in 0..4 {
+        for ship in 0..crate::sim::FIGHTERS {
             let c = cage(ship);
             let tip = c.nodes[c.nearest(Vec3::X * 100.)];
             let ray = Vec3::Y * 8.;

@@ -9,8 +9,8 @@ pub fn course() -> Option<usize> {
     std::env::var("CANYON_COURSE").ok().map(|s| {
         s.parse()
             .ok()
-            .filter(|&k| k < COURSES.len())
-            .expect("CANYON_COURSE must be 0, 1, 2 or 3")
+            .filter(|&k| k < crate::editor::runtime::catalog().len())
+            .expect("CANYON_COURSE must be a valid catalog index")
     })
 }
 
@@ -19,7 +19,7 @@ pub fn setup(k: usize, n: usize) -> Game {
     game.n = n;
     game.k = k;
     game.ships = [0, 2, 1, 3];
-    game.ships.rotate_left(k);
+    game.ships.rotate_left(k % 4);
     game.start();
     game.race.approach(0.);
     game.race.time = 1.;
@@ -27,8 +27,8 @@ pub fn setup(k: usize, n: usize) -> Game {
         a.trail.clear();
         a.distance = 64. * i as f32;
         a.p = game.race.track.at(a.distance).0.with_y(33.) + Vec3::X * [26., -10., 5., -16.][i];
-        a.velocity = Vec3::NEG_Z * FLIGHT[a.ship].cruise;
-        a.speed = FLIGHT[a.ship].cruise;
+        a.velocity = Vec3::NEG_Z * FLEET[a.ship].stats.cruise;
+        a.speed = FLEET[a.ship].stats.cruise;
     }
     game
 }
@@ -55,7 +55,7 @@ pub fn finish_pass(k: usize) -> Game {
         a.distance = t;
         let (p, dir) = game.race.track.at(t);
         a.p = p.with_y(30.) + dir.cross(Vec3::Y) * i as f32 * 7.;
-        a.speed = FLIGHT[a.ship].cruise;
+        a.speed = FLEET[a.ship].stats.cruise;
         a.velocity = dir * a.speed;
         a.roll = 0.;
     }
@@ -105,7 +105,7 @@ pub fn record(g: &mut Gfx, w: i32, h: i32) {
 
 #[test]
 fn flight_checks_cover_two_kilometres_without_respawn() {
-    for k in 0..COURSES.len() {
+    for k in 0..crate::editor::runtime::catalog().len() {
         for n in [2, 4] {
             let mut game = setup(k, n);
             for _ in 0..480 {

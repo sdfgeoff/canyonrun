@@ -1,28 +1,24 @@
 // Shared, immutable snapshot for a race or an editor playtest.
 use super::*;
-use crate::sim::{Pickup, COURSES};
-pub fn builtin(k: usize) -> PathBuf {
-    preset(COURSES[k])
-}
+use crate::sim::Pickup;
 pub fn catalog() -> Vec<PathBuf> {
-    let mut list: Vec<_> = (0..4).map(builtin).collect();
-    let mut extra: Vec<_> = std::fs::read_dir(builtin(0).parent().unwrap())
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("art/terrain");
+    let mut entries: Vec<_> = std::fs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension().is_some_and(|e| e == "json")
-                && !list.contains(p)
-                && std::fs::read(p)
-                    .ok()
-                    .and_then(|s| serde_json::from_slice::<Description>(&s).ok())
-                    .is_some_and(|d| d.course.end() > d.course.start)
+        .filter_map(|e| {
+            let path = e.path();
+            if path.extension()? != "json" {
+                return None;
+            }
+            let d: Description = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+            (d.course.end() > d.course.start)
+                .then_some((d.course.menu_order.unwrap_or(u32::MAX), path))
         })
         .collect();
-    extra.sort();
-    list.extend(extra);
-    list
+    entries.sort();
+    entries.into_iter().map(|(_, p)| p).collect()
 }
 pub struct Track {
     doc: Doc,
@@ -75,14 +71,19 @@ impl Track {
     pub fn standard(k: usize) -> Arc<Self> {
         #[cfg(test)]
         {
-            static MAPS: [std::sync::OnceLock<Arc<Track>>; 4] =
-                [const { std::sync::OnceLock::new() }; 4];
+            static MAPS: std::sync::LazyLock<Vec<std::sync::OnceLock<Arc<Track>>>> =
+                std::sync::LazyLock::new(|| {
+                    catalog()
+                        .iter()
+                        .map(|_| std::sync::OnceLock::new())
+                        .collect()
+                });
             MAPS[k]
-                .get_or_init(|| Self::load(&builtin(k)).unwrap())
+                .get_or_init(|| Self::load(&catalog()[k]).unwrap())
                 .clone()
         }
         #[cfg(not(test))]
-        Self::load(&builtin(k)).unwrap()
+        Self::load(&catalog()[k]).unwrap()
     }
     pub(super) fn build(
         doc: &Doc,
@@ -261,6 +262,10 @@ impl Track {
         self.object_node(m, b);
         self.branch(i, j)
     }
+    pub fn near_floor(&self, p: Vec3, height: f32) -> bool {
+        self.sweep(p, p - Vec3::Y * height, 0.)
+            .is_some_and(|(_, n)| n.y > 0.01)
+    }
     pub fn sweep(&self, p: Vec3, end: Vec3, r: f32) -> Option<(f32, Vec3)> {
         let lo = p.min(end) - r;
         let hi = p.max(end) + r;
@@ -418,7 +423,6 @@ impl Course {
         let eye = Vec3::from(camera.eye);
         camera.sky(g);
         g.light.environment = self.environment;
-        g.light.station = -eye.z;
         for item in &self.props {
             if eye.distance_squared(item.pos.into()) > crate::render::VIEW_DISTANCE.powi(2) {
                 continue;
@@ -534,7 +538,7 @@ mod tests {
     }
     #[test]
     fn caldera_fault_flight_path() {
-        let map = Track::load(&builtin(3).with_file_name("Caldera Fault.json")).unwrap();
+        let map = Track::load(&preset("Caldera Fault")).unwrap();
         // Follow the alternate channels in metre steps, then check that
         // projection has caught up at the rejoin despite the lateral detour.
         for (start, end, offset) in [(1100, 3200, 227.), (12000, 13600, -191.)] {
@@ -564,7 +568,7 @@ mod tests {
     }
     #[test]
     fn sunbreak_flooded_flight_path() {
-        let map = Track::load(&builtin(0).with_file_name("Sunbreak Gorge.json")).unwrap();
+        let map = Track::load(&preset("Sunbreak Gorge")).unwrap();
         assert!(map.environment.water.flood);
         assert_eq!(map.environment.water.level, 0.);
         assert!(map
@@ -578,7 +582,7 @@ mod tests {
     }
     #[test]
     fn standard_flight_paths() {
-        for k in 0..crate::sim::COURSES.len() {
+        for k in 0..catalog().len() {
             check_flight(Track::standard(k));
         }
     }
@@ -637,6 +641,17 @@ mod tests {
             let (t, n) = map.sweep(dir * 12., -dir * 12., 0.).unwrap();
             assert_eq!(t, 0.5);
             assert_eq!(n, dir);
+        }
+    }
+    #[test]
+    fn clearance_moves_with_liquid_level() {
+        for y in [-35., 20.] {
+            let mut doc = level(&[Vec3::Y, Vec3::ONE]);
+            doc.d.course.environment.water.level = y;
+            doc.d.course.environment.water.flood = true;
+            let t = Track::build(&doc, &HashMap::new()).unwrap();
+            assert!(t.near_floor(vec3(9000., y + 7., 0.), 8.));
+            assert!(!t.near_floor(vec3(9000., y + 9., 0.), 8.));
         }
     }
     #[test]

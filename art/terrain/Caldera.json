@@ -1,6 +1,6 @@
 {
   "map": "Caldera.terrain.exr",
-  "background": null,
+  "background": "../../assets/textures/Plume.png",
   "origin": [
     -960.0,
     0.0,
@@ -46,6 +46,7 @@
     ]
   },
   "course": {
+    "menu_order": 3,
     "environment": {
       "fog": [
         0.125,
@@ -76,7 +77,6 @@
         0.37
       ],
       "cloud_cover": 0.82,
-      "eruption": true,
       "reflections": true,
       "water": {
         "layers": [

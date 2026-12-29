@@ -38,6 +38,8 @@ struct DropSite {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "StoredCourse")]
 pub struct Course {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    menu_order: Option<u32>,
     pub environment: crate::lighting::Environment,
     ceiling: f32,
     route: Vec<Point>,
@@ -49,6 +51,7 @@ pub struct Course {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct StoredCourse {
+    menu_order: Option<u32>,
     biome: usize,
     environment: Option<crate::lighting::Environment>,
     ceiling: Option<f32>,
@@ -70,6 +73,7 @@ impl From<StoredCourse> for Course {
             .or_else(|| (!s.departure.is_empty()).then(|| route.len().saturating_sub(1)));
         route.extend(s.departure);
         let mut c = Self {
+            menu_order: s.menu_order,
             environment: s
                 .environment
                 .unwrap_or_else(|| crate::lighting::Environment::legacy(s.biome)),
@@ -618,7 +622,7 @@ mod tests {
     #[test]
     fn environment_import_and_round_trip() {
         let mut c: Course = serde_json::from_str(r#"{"biome":3}"#).unwrap();
-        assert!(c.environment.eruption);
+        assert_eq!(c.environment, crate::lighting::Environment::legacy(3));
         let old: Course = serde_json::from_str(r#"{"environment":{"reflections":false}}"#).unwrap();
         assert!(!old.environment.reflections);
         assert_eq!(old.environment.water, crate::lighting::Water::default());
@@ -630,6 +634,7 @@ mod tests {
             flood: true,
             flow_map: true,
             metres: 12.,
+            heading: 90.,
             speed: -0.5,
             ripples: 0.1,
             foam: 0.0,
@@ -656,11 +661,10 @@ mod tests {
             }
         };
         check(&Editor::new().doc.d.materials[0], Path::new("."));
-        for name in crate::sim::COURSES
+        for path in runtime::catalog()
             .into_iter()
-            .chain(["Sunbreak Gorge", "highland", "redrock"])
+            .chain(["highland", "redrock"].map(preset))
         {
-            let path = preset(name);
             let data: Description = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             for material in &data.materials {
                 check(material, path.parent().unwrap());

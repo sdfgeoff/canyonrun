@@ -132,12 +132,7 @@ impl Editor {
                 }
             }
             _ => {
-                g.model(
-                    4 + self.ammo as usize,
-                    Vec3::ZERO,
-                    Quat::from_rotation_y(self.turn),
-                    2.4,
-                );
+                g.pickup_model(self.ammo, Vec3::ZERO, Quat::from_rotation_y(self.turn), 2.4);
             }
         }
         g.lamps.push((vec3(-4., 4., 6.), vec3(4., 5., 7.), 12.));

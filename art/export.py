@@ -7,13 +7,47 @@ import bpy
 
 source = pathlib.Path(bpy.data.filepath)
 dest = source.parent.parent / 'assets' / 'models' / source.with_suffix('.glb').name
-fighter = source.stem in ('arrow', 'swift', 'volt', 'comet')
+fighter = any(scene.get('game_lod') == 0 for scene in bpy.data.scenes)
 missile = source.stem == 'missile'
 sockets = ['Gun exit', 'Inner R', 'Inner L', 'Outer R', 'Outer L', 'Exhaust R', 'Tip R']
 
 
 def xyz(p):
     return (p.x, p.z, -p.y)
+
+
+def wing_texture(channel, data, detail):
+    """Composite the mirrored stencils and rivets into ordinary PBR maps."""
+    from io import BytesIO
+    from PIL import Image
+    import numpy as np
+
+    image = Image.open(BytesIO(data)).convert('RGB')
+    strip = Image.open(BytesIO(detail)).convert('RGBA')
+    assert image.size == (2048, 1024)
+    if channel == 'base':
+        for x, ink in [(0, 'R'), (3072, 'G')]:
+            mask = strip.getchannel(ink).resize((128, 128), Image.Resampling.LANCZOS)
+            image.paste((54, 63, 71), ((368+x)//2, 808, (624+x)//2, 936), mask)
+    else:
+        tile = np.asarray(strip.resize((152, 152), Image.Resampling.LANCZOS))
+        normals = np.array(image)
+        for start in (0, 960, 3072):
+            y, x = np.mgrid[599:765, (start+346)//2:(start+652)//2]
+            dx, dy = x-(start+354)//2, y-761
+            vertical = abs(dx+.5) < abs(dy+.5)
+            along = np.where(vertical, dy, dx)
+            across = np.where(vertical, dx, dy)
+            valid = (abs(across+.5)<4) & np.where(vertical, (along>=-162)&(along<0),
+                                                   (along>=0)&(along<149))
+            slope = tile[76+across[valid], along[valid]%152, 2:].astype(float)-128
+            slope[vertical[valid]] = slope[vertical[valid], ::-1]
+            at = y[valid], x[valid]
+            normals[at[0], at[1], :2] = np.clip(normals[at][:,:2]+slope, 0, 255)
+        image = Image.fromarray(normals)
+    out = BytesIO()
+    image.save(out, format='PNG')
+    return out.getvalue()
 
 
 class Asset:
@@ -42,6 +76,8 @@ class Asset:
         image = bpy.data.images[image_name]
         data = image.packed_file.data
         assert data.startswith(b'\x89PNG'), image_name
+        if fighter and 'Arrow detail' in bpy.data.images and channel in ('base','normal'):
+            data = wing_texture(channel, data, bpy.data.images['Arrow detail'].packed_file.data)
         index = self.add('images', dict(name=channel, bufferView=self.view(data),
                                        mimeType='image/png'))
         self.textures[channel] = dict(index=self.add('textures', dict(source=index)))
@@ -52,7 +88,7 @@ class Asset:
         # The masters use material display colours, including non-node HUD art.
         pbr = dict(baseColorFactor=list(m.diffuse_color[:3]) + [1.],
                    metallicFactor=m.metallic, roughnessFactor=m.roughness)
-        extra = {k: m[k] for k in ('glow', 'radiance', 'flare', 'glow_radius', 'surface') if k in m}
+        extra = {k: m[k] for k in ('glow', 'radiance', 'flare', 'glow_radius', 'surface', 'collision') if k in m}
         record = dict(name=m.name, pbrMetallicRoughness=pbr, doubleSided=True)
         if m.get('scenery_pbr'):
             def packed(channel):
@@ -205,9 +241,6 @@ class Asset:
                     shared.append(self.add('nodes', dict(name=name, translation=xyz(pos))))
             for channel in ('base', 'orm', 'normal'):
                 self.texture(channel, source.stem.title() + ' game ' + channel)
-            if source.stem == 'arrow':
-                self.texture('detail', 'Arrow detail')
-                self.doc['extras'] = dict(detailTexture=self.textures['detail']['index'])
         elif missile:
             self.texture('base', 'Missile paint')
         for scene in scenes:

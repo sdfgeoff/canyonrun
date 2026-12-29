@@ -916,6 +916,8 @@ impl Editor {
             );
             u.adjust(285., "Edge depth m", &mut w.edge_depth, 0.05, 0.0..=50.);
             let mut y = 319.;
+            u.adjust(y, "Heading (deg)", &mut w.heading, 5., -180.0..=180.);
+            y += 34.;
             u.adjust(y, "Flow speed", &mut w.speed, 0.05, -5.0..=5.);
             if w.layers.contains(&None) {
                 u.adjust(y + 34., "Ripples", &mut w.ripples, 0.05, 0.0..=3.);
@@ -993,7 +995,7 @@ impl Editor {
             "Light",
             370.,
             self.environment_group,
-            ["Fog", "Sun", "Ambient", "Sky", "Clouds", "Eruption"]
+            ["Fog", "Sun", "Ambient", "Sky", "Clouds"]
                 .map(String::from)
                 .to_vec(),
         ) {
@@ -1033,11 +1035,6 @@ impl Editor {
             }
             4 => {
                 u.adjust(505., "Coverage", &mut e.cloud_cover, 0.01, 0.0..=1.);
-            }
-            5 => {
-                if u.button(16., 409., 268., "Eruption in sky", e.eruption) {
-                    e.eruption = !e.eruption;
-                }
             }
             _ => {}
         }
@@ -1197,20 +1194,9 @@ impl Editor {
             }
         }
         if let Some(i) = slot {
-            let water = u.button(16., 487., 131., "Water", layer.is_none());
-            let lava = u.button(153., 487., 131., "Lava", false);
-            if water || lava {
+            if u.button(16., 487., 268., "Procedural water", layer.is_none()) && layer.is_some() {
                 let prev = self.doc.clone();
-                if water {
-                    next.d.course.environment.water.layers[i] = None;
-                } else {
-                    next.d.assign_lava(i);
-                }
-                if next.d.materials.len() != count {
-                    self.replace(u.g, next)?;
-                } else {
-                    self.doc = next;
-                }
+                self.doc.d.course.environment.water.layers[i] = None;
                 self.remember(prev);
                 return Ok(());
             }

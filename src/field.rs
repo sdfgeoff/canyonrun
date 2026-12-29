@@ -798,8 +798,6 @@ impl Terrain {
         .iter()
         .enumerate()
         {
-            // Unit 11 also holds the vehicle atlas on the 2D target.
-            // Terrain uses only the array sampler, vehicles only the atlas.
             let unit = [12, 13, 14, 11, 1][i];
             g.active_texture(glow::TEXTURE0 + unit);
             g.bind_texture(

@@ -1,11 +1,34 @@
 use super::*;
 use glow::HasContext;
 type Vertex = (Vec3, Vec3, Vec3, Vec2);
+#[derive(Default, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Surface {
+    Foliage,
+    Liquid,
+    #[default]
+    #[serde(other)]
+    Standard,
+}
+#[derive(Deserialize)]
+#[serde(default)]
+struct Properties {
+    surface: Surface,
+    collision: bool,
+}
+impl Default for Properties {
+    fn default() -> Self {
+        Self {
+            surface: Surface::Standard,
+            collision: true,
+        }
+    }
+}
 struct Part {
     vertices: Vec<Vertex>,
     gpu: Option<(glow::VertexArray, glow::Buffer, f32)>,
     textures: [Option<glow::Texture>; 3],
-    surface: Option<f32>,
+    properties: Properties,
     metal: f32,
     rough: f32,
 }
@@ -140,13 +163,12 @@ impl Model {
                     gpu: None,
                     vertices,
                     textures,
-                    surface: prim
+                    properties: prim
                         .material()
                         .extras()
                         .as_ref()
-                        .and_then(|r| serde_json::from_str::<serde_json::Value>(r.get()).ok())
-                        .and_then(|v| v["surface"].as_f64())
-                        .map(|s| s as f32),
+                        .and_then(|r| serde_json::from_str(r.get()).ok())
+                        .unwrap_or_default(),
                     metal: mat.metallic_factor(),
                     rough: mat.roughness_factor(),
                 })
@@ -181,7 +203,7 @@ impl Model {
         let [x, y, z] = item.rotation.map(f32::to_radians);
         let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
         for part in &self.0 {
-            if part.surface == Some(-0.42) {
+            if !part.properties.collision {
                 continue;
             }
             let Some(pos) = part.placement(item, water) else {
@@ -269,12 +291,15 @@ impl Part {
         }
         Some(pos)
     }
-    // The same material interval selects water and lava in world.frag.
     fn is_water(&self) -> bool {
-        self.surface.is_some_and(|m| (-1.5..-0.5).contains(&m))
+        self.properties.surface == Surface::Liquid
     }
     fn append(&self, mesh: &mut Vec<f32>, pos: Vec3, q: Quat, scale: f32) {
-        let m = self.surface.unwrap_or(2.375);
+        let m = match self.properties.surface {
+            Surface::Liquid => -1.,
+            Surface::Foliage => -0.42,
+            _ => 2.375,
+        };
         for &(v, n, c, uv) in &self.vertices {
             mesh.extend((pos + q * v * scale).to_array());
             mesh.extend((q * n).to_array());
@@ -340,5 +365,23 @@ fn landmark_materials_keep_their_maps_and_uvs() {
         let mut uv = reader.read_tex_coords(0).unwrap().into_f32();
         let first = uv.next().unwrap();
         assert!(uv.any(|p| p != first), "{name} has collapsed UVs");
+    }
+}
+
+#[test]
+fn collision_is_independent_of_surface() {
+    for surface in ["foliage", "liquid", "standard", "unknown"] {
+        let mut value = serde_json::json!({"surface":surface});
+        assert!(
+            serde_json::from_value::<Properties>(value.clone())
+                .unwrap()
+                .collision
+        );
+        value["collision"] = false.into();
+        assert!(
+            !serde_json::from_value::<Properties>(value)
+                .unwrap()
+                .collision
+        );
     }
 }

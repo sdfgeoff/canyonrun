@@ -71,7 +71,7 @@ impl Effects {
         g.generate_mipmap(TEXTURE_3D);
         g.tex_parameter_i32(TEXTURE_3D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
         Self {
-            panels: Vec::with_capacity(4),
+            panels: Vec::with_capacity(crate::sim::FIGHTERS),
             shader,
             noise,
             clouds: vec![],

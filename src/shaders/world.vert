@@ -14,7 +14,7 @@ uniform bool useFrame, placed;
 uniform mat4 propModel[16];
 uniform vec3 flight;
 uniform mat4 controls[6];
-uniform float time, station, originZ;
+uniform float time, originZ;
 out vec3 P, N, C;
 out vec3 restU, restV;
 out vec2 M;
@@ -106,16 +106,6 @@ void main() {
   }
   Q = local;
   P = placed ? (propModel[gl_InstanceID]*vec4(pos,1.)).xyz : pos;
-  if (abs(material.x + .18) < .001) {
-    P.xz += vec2(sin(time * .4), cos(time * .31)) * .68;
-    P.y += sin(time * 1.7 + P.x * .084 + P.z * .05) * .045;
-  }
-  // Let low shoreline detail settle below the surface before its strip
-  // changes level of detail. The depth and reflection passes use this too.
-  if (material.x < -.15 && material.x > -.19) {
-    float far = smoothstep(204., 279., abs(P.z + station));
-    P.y = mix(P.y, -1., far);
-  }
   if (material.x < -9.5 && material.x > -11.5) {
     float life = fract(time * (.13 + .28 * local.z) + local.z * 7.);
     float phase = 5. * life + 23. * local.z;

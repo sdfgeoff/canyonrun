@@ -46,8 +46,8 @@ Width and opacity follow the load at emission and fade along the wake.
 Use W/S or left stick up/down to climb or dive. The small winged circle
 marks the cannon bore at 100 m. Race position and speed sit above the
 action, with boost and ammunition below. Hull appears after damage and
-chaff shows its cooldown while recharging. Watch for PULL UP near the
-river and CANYON RIM near the ceiling.
+chaff shows its cooldown while recharging. Watch for PULL UP within 8 m of the terrain,
+solid scenery or liquid below you and CANYON RIM near the ceiling.
 
 Climb authority tapers off near the level ceiling. The river is a crash hazard.
 
@@ -120,6 +120,8 @@ all racers (including solo AI) to cross and all human pilots to climb out.
 
 Run art/export.py on the edited asset and rebuild embedded assets. After
 editing a fighter or its cage, run the exporter on the fighter master.
+Each entry in `FLEET` in `src/sim.rs` defines the display name, model key
+and flight stats together. The four player slots are independent of roster size.
 Each fighter GLB includes both visual LODs and a shared Physics line mesh.
 The game reads fighter GLBs from assets/models/ and embeds the smaller assets.
 
@@ -214,11 +216,10 @@ lighting and fog. src/render.rs assembles one world program to preserve batching
 
    The exporter finds scenes by their integer `game_lod` property (0 or 1)
    regardless of which scene is open. It writes their render-visible meshes
-   as two scenes in `arrow.glb`. It embeds the packed 2048 × 1024
-   `Arrow game base`, `Arrow game orm`, `Arrow game normal` and shared
-   1024 × 1024 `Arrow detail` PNGs verbatim. The master retains its 4K maps.
-   The detail atlas stores mirrored lettering in R/G and seam slopes in B/A.
-   If rewrapping, update the material and src/shaders/vehicles.glsl coordinates together.
+   as two scenes in `arrow.glb`. It embeds the 2048 × 1024 base, ORM and normal maps.
+   The exporter uses Pillow and NumPy to composite the master’s `Arrow detail`
+   lettering and fasteners into base and normal. If rewrapping the wings,
+   update `wing_texture` in `art/export.py`. The master retains its 4K maps.
 
    LOD 1 is used for shadows, reflections and opponents below 120 pixels
    estimated span. Return to LOD 0 above 150 pixels. Wrecks use LOD 0
@@ -284,8 +285,9 @@ can pass an intersection test.
 
 ## Landscape checks
 
-The four original course indices run from 0 to 3 (Redrock, Glacier, Canopy,
-Caldera). Additional maps appear by filename in the race menu and editor.
+The race menu discovers JSON files with a playable route in `art/terrain/`.
+It sorts by optional unsigned `course.menu_order`, then by filename.
+Unnumbered maps follow numbered maps. The flyby recorder uses this order.
 Caldera Fault follows Caldera’s main race line between tilted basalt plates.
 At the first split take the right channel for extra pickups, or stay left
 with the AI. The late detour goes left. Both rejoin the main line. Timing,
@@ -298,6 +300,10 @@ Blender masters. Export with e.g. `blender -b art/aqueduct.blend -P art/export.p
 Materials marked `scenery_pbr` use image nodes named `base`, `normal` and
 `orm` (occlusion, roughness, metalness), one UV set and the point colour
 attribute `Albedo`. Keep normal and ORM images in Non-Color space.
+GLB material extras accept `surface` ("foliage", "liquid" or ordinary PBR
+by default) and an independent `collision` boolean (true by default).
+For example, a decorative bush uses `{"surface":"foliage","collision":false}`.
+The Blender exporter copies both custom properties.
 Run these checks from the checkout on a graphical display.
 
 1. `CANYON_VIEWS=1 cargo run --locked -- --capture` writes five repeatable
@@ -374,7 +380,8 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    Shift-click Sky to restore the procedural background. The Light dropdown
    selects controls for fog colour and density per km, sun colour and angles,
    ambient light, sky colour and cloud colour and coverage. Colours use linear
-   RGB. Azimuth is measured from −Z towards +X. Eruption toggles the plume in the procedural sky.
+   RGB. Azimuth is measured from −Z towards +X. Transparent pixels in a background reveal the procedural sky.
+   Both Caldera maps use `Plume.png` for the distant volcano.
    **Mode → Level → Liquid** controls the level surface and shoreline.
    With **Flood entire level** off, Y offset moves the placed sheets and
    their collisions vertically. Keep reflective tiles flat at local Y = 0
@@ -386,23 +393,26 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    to choose a shared material or create one with **+**. Colour, Height,
    Normal and ORM use the same formats and parallax controls as terrain.
    Edits affect every use of the selected material. In either slot,
-   **Water** restores procedural water and **Lava** selects the shared
-   Lava material, adding it to the palette if needed. Earlier maps with
+   **Procedural water** clears the assignment. Choose lava through the
+   same palette as any other material. Earlier maps with
    a single liquid texture import it as a Surface material.
    **Flow → Edge depth m** sets the vertical gap at which the edge fades
    completely into the surface. Zero disables the edge. A shallow bank
    gets a wider band than a steep one. Zero flow freezes animation.
    Negative flow reverses it. Reflections use the level mirror plane.
    **Flow → Terrain flow map** is available with **Flood entire level**.
-   Caldera Fault enables it. The current travels towards +Z for positive
-   speeds, dividing around sculpted islands and slowing in shallow margins.
+   **Heading (deg)** sets the current direction. Zero points along +Z,
+   90 along +X. The flow map diverts it around sculpted islands and slows
+   it in shallow margins.
    The surface moves while the edge material stays attached to the banks.
    The map is shared across cameras and recalculated after terrain or
-   level-height edits. It uses the submerged mesh. It cannot see placed
+   level-height or heading edits. It uses the submerged mesh. It cannot see placed
    models or parallax details, and narrow channels can fall below the map
    resolution.
-   Foam, roughness and ripples control procedural water. For custom
-   materials the normal map distorts reflections, ORM green controls
+   Foam, roughness and ripples supply procedural material channels.
+   The shader blends the two materials before lighting. Both use the
+   same normal-based reflection distortion and roughness attenuation.
+   For textured materials ORM green controls
    roughness and blue controls metalness. Emission comes from the
    material’s packed red channel. It does not illuminate nearby terrain.
    The shoreline uses the camera-visible parallax hit on terrain, including
@@ -534,8 +544,8 @@ Engine loops share a playback clock and fade out when paused. All WAVs are embed
 Edit `art/missile.blend` and export with
 `blender -b art/missile.blend --python-exit-code 1 -P art/export.py`.
 Pack the updated **Missile paint** image before saving. The exporter copies
-its packed PNG into `assets/models/missile.glb`. The red stripe and fin tips are the
-team-colour mask. Player slots 1 through 4 use orange-red, cyan, lime and
+its packed PNG into `assets/models/missile.glb`. The PNG alpha channel masks
+team colour on the stripe and fin tips. Keep it in Channel Packed mode. Player slots 1 through 4 use orange-red, cyan, lime and
 magenta, independent of ship choice. The missile vertex stream uses the
 three colour fields for UV and the material's flare flag. The engine draws
 the flagged geometry additively while the motor burns.

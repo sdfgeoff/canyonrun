@@ -76,12 +76,12 @@ impl Game {
             .enumerate()
             .find_map(|(i, p)| Track::load(p).ok().map(|track| (i, track)))
             .expect("No readable race level in art/terrain");
-        let mut game = Self::with_race(Race::on(track, 1, [0, 1, 2, 3]));
+        let mut game = Self::with_race(Race::on(track, 1, std::array::from_fn(|i| i % FIGHTERS)));
         game.k = index;
         game
     }
     pub fn playtest(track: std::sync::Arc<Track>) -> Self {
-        let mut game = Self::with_race(Race::on(track, 0, [0, 1, 2, 3]));
+        let mut game = Self::with_race(Race::on(track, 0, std::array::from_fn(|i| i % FIGHTERS)));
         game.page = Fly;
         game.race.approach(-3.);
         game
@@ -94,7 +94,7 @@ impl Game {
             page: Home,
             n: 1,
             k: 0,
-            ships: [0, 1, 2, 3],
+            ships: std::array::from_fn(|i| i % FIGHTERS),
             ready: [false; 4],
             clock: 0.,
             race,
@@ -190,7 +190,7 @@ impl Game {
                     }
                     _ => {
                         if !self.ready[i] {
-                            self.ships[i] = cycle(self.ships[i], a, 4)
+                            self.ships[i] = cycle(self.ships[i], a, FIGHTERS)
                         }
                     }
                 }
@@ -299,7 +299,7 @@ impl Game {
                 let Vec2 { x: sw, y: sh } = g.size;
                 if self.page == Hangar {
                     let model = self.ships[i];
-                    let c = rgb([0x49627a, 0x344964, 0x614154, 0x265465][model]);
+                    let c = rgb(0x405975);
                     g.begin(rect, c * 0.7);
                     let q = Quat::from_rotation_y(2.4 + t * 0.39);
                     g.model(model, Vec3::ZERO, q, 1.);
@@ -324,7 +324,11 @@ impl Game {
                         28.,
                         43.,
                         25.,
-                        &format!("{}    /    0{} ", SHIPS[model].to_uppercase(), model + 1),
+                        &format!(
+                            "{}    /    0{} ",
+                            FLEET[model].name.to_uppercase(),
+                            model + 1
+                        ),
                         WHITE,
                     );
                     navigation(
@@ -332,7 +336,7 @@ impl Game {
                         if self.ready[i] { "Unready" } else { "Ready" },
                         self.ready[i],
                     );
-                    let stats = FLIGHT[model];
+                    let stats = FLEET[model].stats;
                     g.panel(0., sh - 88., sw, 88., INK);
                     let width = sw.min(1120.);
                     for (j, (label, value, unit)) in [
@@ -407,7 +411,7 @@ impl Game {
                                 j + 1,
                                 if i < self.n { "P" } else { "CPU " },
                                 i + 1,
-                                SHIPS[a.ship],
+                                FLEET[a.ship].name,
                                 time
                             ),
                             if j == 0 { ICE } else { WHITE },
@@ -696,7 +700,7 @@ mod tests {
                     |offset: f32| vec2((x + rw) as f32 - offset * s, (h - y - rh) as f32 + 40. * s);
                 let before = game.ships[i];
                 game.pointer(w, h, button(219.), true);
-                assert_eq!(game.ships[i], (before + 1) % 4);
+                assert_eq!(game.ships[i], (before + 1) % FIGHTERS);
                 game.pointer(w, h, button(75.), true);
             }
             assert_eq!(game.page, Fly);
@@ -760,7 +764,7 @@ mod tests {
             }
             assert_eq!(g.page, Fly);
             for i in 0..n {
-                assert_eq!(g.race.pilots[i].ship, (i + 1) % 4);
+                assert_eq!(g.race.pilots[i].ship, (i + 1) % FIGHTERS);
                 assert_eq!(g.race.rank(i), i + 1);
             }
             g.action(0, Back);

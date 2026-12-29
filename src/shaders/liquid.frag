@@ -4,9 +4,9 @@ uniform float edgeDepth, waterY;
 
 void main(){
   bool mapped=flowRect.z>0.;
-  vec3 flow=mapped ? currentAt(P.xz) : vec3(0.,1.,1.);
+  vec3 flow=mapped ? currentAt(P.xz) : vec3(flowDirection,1.);
   vec2 rest=vec2(P.x,-P.z);
-  gridUV=rest+vec2(0.,time*waterParams.x*.48);
+  gridUV=rest;
   gridDx=dFdx(gridUV);
   gridDy=dFdy(gridUV);
   v=normalize(eye-P);
@@ -21,8 +21,8 @@ void main(){
   float blend=smoothstep(0.,1.,abs(phase*2.-1.));
   // Keep travelling downstream between resets. Only the difference from
   // the open-channel current needs bounded distortion near obstacles.
-  vec2 source=P.xz-vec2(0.,time*waterParams.x*1.4);
-  vec2 drift=(flow.xy-vec2(0.,1.))*7.;
+  vec2 source=P.xz-flowDirection*time*waterParams.x*1.4;
+  vec2 drift=(flow.xy-flowDirection)*7.;
   vec2 first=source-drift*(phase-.5);
   vec2 second=source-drift*(fract(phase+.5)-.5);
   if(mapped && edgeDepth>0.){
@@ -33,58 +33,42 @@ void main(){
   }
   vis=lightVisibility(P);
   n=vec3(0.,1.,0.);
-  vec3 rgb=vec3(0.);
+
   // Optional slots share the terrain palette and its height search.
   viewSlope=vec2(v.x,-v.z)/max(abs(v.y),.25);
-  float custom=0.;
   base=fieldEmission=vec3(0.);
   fieldBump=vec2(0.);
   rough=metal=surfaceAO=weightSum=hitHeight=0.;
   for(int i=0;i<2;i++){
-    int id=liquidLayers[i];
     float w=i==0 ? 1.-edge : edge;
-    if(id>=0 && w>0.) {
-      if(mapped) {
-        // Two half-cycle offsets. Reset each deformation only while invisible.
-        // Hold the edge material fixed to the terrain.
-        gridUV=rest;
-        if(i==0){
-          gridUV=first*vec2(1.,-1.);
-          fieldLayer(id,w*(1.-blend));
-          gridUV=second*vec2(1.,-1.);
-          fieldLayer(id,w*blend);
-        } else fieldLayer(id,w);
+    if(w<=0.) continue;
+    // Only the surface travels. The edge stays attached to the bank.
+    vec2 a=i==0 ? first : P.xz;
+    vec2 b=i==0 ? second : P.xz;
+    int id=liquidLayers[i];
+    if(id>=0){
+      gridUV=a*vec2(1.,-1.);
+      if(mapped && i==0){
+        fieldLayer(id,w*(1.-blend));
+        gridUV=b*vec2(1.,-1.);
+        fieldLayer(id,w*blend);
       } else fieldLayer(id,w);
-      custom+=w;
+    } else {
+      vec3 pigment;
+      vec2 ripple;
+      float finish;
+      waterMaterial(edgeDepth>0. ? gap*3.86/edgeDepth : 100.,a,b,blend,pigment,ripple,finish);
+      base+=w*pigment;
+      fieldBump+=w*ripple;
+      surfaceAO+=w;
+      rough+=w*finish;
+      weightSum+=w;
     }
   }
-  if(liquidLayers.x>=0 && liquidLayers.y>=0) custom=1.;
-  if(custom>0.){
-    float k=1./max(weightSum,1.e-7);
-    base*=k; fieldEmission*=k; surfaceAO*=k;
-    rough=max(.04,rough*k); metal*=k;
-    vec2 bump=fieldBump*k;
-    n=normalize(vec3(bump.x,sqrt(max(.0001,1.-dot(bump,bump))),-bump.y));
-    rgb=illuminate();
-    if(reflectWater){
-      vec2 uv=gl_FragCoord.xy/rect.zw+n.xz*.025;
-      vec2 px=clamp(uv*waterSize,vec2(.5),waterSize-.5);
-      vec3 f0=mix(vec3(.04),base,metal);
-      vec3 f=f0+(1.-f0)*pow(1.-clamp(dot(n,v),0.,1.),5.);
-      // Add reflected radiance without attenuating the material's own emission.
-      rgb+=texture(river,px/vec2(textureSize(river,0))).rgb*f*(1.-rough)*surfaceAO;
-    }
-  }
-  if(custom<1.){
-    vec3 fallback;
-    float shore=edgeDepth>0. ? gap*3.86/edgeDepth : 100.;
-    base=C; surfaceAO=1.; metal=0.; fieldEmission=vec3(0.);
-    waterMaterial(shore,mapped,first,second,blend);
-    fallback=illuminate();
-    fallback=mix(fallback,vec3(.61,.87,.91)*(.46+.7*vis),clamp(foam,0.,1.));
-    fallback=mix(fallback,reflected,fresnel);
-    waterLight(fallback);
-    rgb=mix(fallback,rgb,custom);
-  }
-  color=vec4(tonemap(applyFog(rgb)),1.);
+  float k=1./max(weightSum,1.e-7);
+  base*=k; fieldEmission*=k; surfaceAO*=k;
+  rough=max(.04,rough*k); metal*=k;
+  vec2 bump=fieldBump*k;
+  n=normalize(vec3(bump.x,sqrt(max(.0001,1.-dot(bump,bump))),-bump.y));
+  color=vec4(tonemap(applyFog(illuminate())),1.);
 }

@@ -99,8 +99,8 @@ impl Gfx {
         self.world(eye, mid + Vec3::Z * 0.55, sky(), 0., 0.66);
     }
     pub fn pickup(&mut self, p: Vec3, ammo: bool, time: f32) {
-        self.model(
-            4 + ammo as usize,
+        self.pickup_model(
+            ammo,
             p,
             Quat::from_rotation_y(-0.2 + 0.1 * (time * 1.9 + p.z).sin()),
             3.4,
@@ -191,7 +191,7 @@ impl Gfx {
                 self.pickup(d.p, d.ammo, r.time);
             }
         }
-        let mut fov = chase_fov(a.speed, FLIGHT[a.ship]);
+        let mut fov = chase_fov(a.speed, FLEET[a.ship].stats);
         if aerial.is_some() {
             fov = 0.85;
         } else if a.end > 0. {
@@ -359,7 +359,7 @@ fn missile_budget_including_wake() {
 
 #[test]
 fn chase_lens_follows_airspeed() {
-    for stats in FLIGHT {
+    for stats in FLEET.iter().map(|f| f.stats) {
         let mut prev = FOV;
         for i in 0..=100 {
             let next = chase_fov(

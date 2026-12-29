@@ -21,16 +21,22 @@ void main() {
   if (M.x < -1.5) {
     if(hasBackdrop){
       vec2 uv=vec2(.5+atan(-v.x,v.z)/6.2831853,.5+asin(clamp(v.y,-1.,1.))/3.1415926);
-      vec3 sky=texture(backdrop,uv).rgb;
-      color=vec4(reflection?sky:pow(sky,vec3(1./2.2)),1.);return;
+      vec4 layer=texture(backdrop,uv);
+      vec3 sky=layer.rgb;
+      if(layer.a<1.) {
+        vec3 air=atmosphere(-v);
+        sky=mix(reflection ? air : pow(tonemap(air),vec3(2.2)),sky,layer.a);
+      }
+      color=vec4(reflection?sky:pow(sky,vec3(1./2.2)),1.);
+      return;
     }
     vec3 sky = atmosphere(-v);
     color = vec4(reflection ? sky : tonemap(sky), 1.);
     return;
   }
-  if (reflection && (P.y < waterY + .05 || M.x < -.5))
+  if (reflection && (P.y < waterY + .05 || M.x == -1.))
     discard;
-  bool water = M.x < -.5;
+  bool water = M.x == -1.;
   aircraft = M.x > 3.5;
   glass = M.x > 4.5;
   metal = max(M.x, 0.);
@@ -38,21 +44,19 @@ void main() {
   surfaceAO = 1.;
   fieldEmission = vec3(0.);
   vis = lightVisibility(P);
-  riverLight = foam = fresnel = 0.;
-  reflected = vec3(0.);
-  if (water) waterMaterial(100.,false,P.xz,P.xz,0.);
-  else if (M.x < 0.) terrainMaterial();
+  if (water) {
+    vec2 ripple;
+    waterMaterial(100.,P.xz,P.xz,0.,base,ripple,rough);
+    n=normalize(vec3(ripple.x,1.,-ripple.y));
+  } else if (M.x < 0.) terrainMaterial();
   else if (M.x==2.375) propMaterial();
   else vehicleMaterial();
 
   vec3 rgb = illuminate();
-  rgb = mix(rgb, vec3(.61, .87, .91) * (.46 + .7 * vis), clamp(foam, 0., 1.));
   if (reflection) {
     color = vec4(rgb, 1.);
     return;
   }
-  rgb = mix(rgb, reflected, fresnel);
-  if (water) waterLight(rgb);
   rgb = applyFog(rgb);
   color = vec4(tonemap(rgb), glass ? .42+.54*pow(1.-abs(dot(n,v)),3.) : 1.);
 }

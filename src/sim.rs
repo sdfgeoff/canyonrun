@@ -4,7 +4,7 @@ use glam::*;
 use std::collections::VecDeque;
 use std::sync::Arc;
 // Gun, inner R/L, outer R/L, starboard exhaust and starboard wingtip.
-pub static SOCKETS: std::sync::LazyLock<[[Vec3; 7]; 4]> =
+pub static SOCKETS: std::sync::LazyLock<[[Vec3; 7]; FIGHTERS]> =
     std::sync::LazyLock::new(|| std::array::from_fn(crate::asset::sockets));
 pub const DT: f32 = 1. / 120.;
 // Integer 48 kHz clock shared by weapon cadence, first-step travel and sample playback.
@@ -22,30 +22,52 @@ pub struct FlightStats {
     pub turn: f32,  // degrees per second at full bank and cruise
     pub climb: f32, // commanded vertical speed in m/s
 }
-pub const FLIGHT: [FlightStats; 4] = [
-    FlightStats {
-        cruise: CRUISE,
-        burner: 2. * MACH,
-        turn: 62.,
-        climb: 48.,
+pub struct Fighter {
+    pub name: &'static str,
+    pub model: &'static str,
+    pub stats: FlightStats,
+}
+pub const FIGHTERS: usize = FLEET.len();
+pub const FLEET: &[Fighter] = &[
+    Fighter {
+        name: "Arrow",
+        model: "arrow",
+        stats: FlightStats {
+            cruise: CRUISE,
+            burner: 2. * MACH,
+            turn: 62.,
+            climb: 48.,
+        },
     },
-    FlightStats {
-        cruise: 980. / 3.6,
-        burner: 2.08 * MACH,
-        turn: 60.,
-        climb: 52.,
+    Fighter {
+        name: "Volt",
+        model: "volt",
+        stats: FlightStats {
+            cruise: 980. / 3.6,
+            burner: 2.08 * MACH,
+            turn: 60.,
+            climb: 52.,
+        },
     },
-    FlightStats {
-        cruise: 1040. / 3.6,
-        burner: 2.03 * MACH,
-        turn: 58.,
-        climb: 45.,
+    Fighter {
+        name: "Comet",
+        model: "comet",
+        stats: FlightStats {
+            cruise: 1040. / 3.6,
+            burner: 2.03 * MACH,
+            turn: 58.,
+            climb: 45.,
+        },
     },
-    FlightStats {
-        cruise: 965. / 3.6,
-        burner: 1.95 * MACH,
-        turn: 67.,
-        climb: 50.,
+    Fighter {
+        name: "Swift",
+        model: "swift",
+        stats: FlightStats {
+            cruise: 965. / 3.6,
+            burner: 1.95 * MACH,
+            turn: 67.,
+            climb: 50.,
+        },
     },
 ];
 pub const MISSILE_SPEED: f32 = 2.5 * MACH;
@@ -56,8 +78,6 @@ pub const ENGINE_FIRE: f32 = 1.65;
 const BULLET_SPEED: f32 = 1000.;
 const ROUND_RADIUS: f32 = 0.04;
 
-pub const COURSES: [&str; 4] = ["Redrock Run", "Glacier Narrows", "Canopy Falls", "Caldera"];
-pub const SHIPS: [&str; 4] = ["Arrow", "Volt", "Comet", "Swift"];
 pub const FLYAWAY: f32 = 2.5;
 #[derive(Default, Clone, Copy)]
 pub struct Input {
@@ -153,7 +173,7 @@ impl Pilot {
         self.flash = 0.;
         self.flare = 0.;
         self.fire_time = 0.;
-        let cruise = FLIGHT[self.ship].cruise;
+        let cruise = FLEET[self.ship].stats.cruise;
         let d = track.length + age * cruise;
         let right = track.at(d).1.cross(Vec3::Y).normalize_or(Vec3::X);
         let dir = (track.departure(d + 85.) + right * (id as f32 - 1.5) * (age * 30.).min(58.)
@@ -172,15 +192,16 @@ impl Pilot {
             * Quat::from_rotation_x((self.velocity.y / self.speed.max(30.)).clamp(-0.55, 0.55))
             * Quat::from_rotation_z(self.roll)
     }
-    pub(crate) fn hit(&mut self, h: f32, tick: u64, bursts: &mut Vec<Burst>) {
+    pub(crate) fn hit(&mut self, track: &Track, h: f32, tick: u64, bursts: &mut Vec<Burst>) {
         self.damage(
+            track,
             h,
             Cause::Gun(self.p + self.rot() * Vec3::Z * 3.),
             tick,
             bursts,
         );
     }
-    fn damage(&mut self, h: f32, cause: Cause, tick: u64, bursts: &mut Vec<Burst>) {
+    fn damage(&mut self, track: &Track, h: f32, cause: Cause, tick: u64, bursts: &mut Vec<Burst>) {
         if self.wreck.is_some() {
             return;
         }
@@ -189,7 +210,7 @@ impl Pilot {
             return;
         }
         let (w, contact) = Wreck::strike(self, cause);
-        let ground = self.p.y <= 1.2 || contact.y <= 0.33;
+        let ground = track.near_floor(self.p, 1.2) || track.near_floor(contact, 0.33);
         self.tracking = None;
         self.wreck = Some(w);
         self.burn = false;
@@ -227,7 +248,7 @@ impl Pilot {
             if tick - at >= RESPAWN_TICKS {
                 let (pos, dir) = track.at(self.distance);
                 self.p = pos + dir.cross(Vec3::Y).normalize_or(Vec3::X) * (id as f32 - 1.5) * 7.;
-                self.speed = FLIGHT[self.ship].cruise;
+                self.speed = FLEET[self.ship].stats.cruise;
                 self.velocity = dir * self.speed;
                 self.roll = 0.;
                 self.surfaces = Vec2::ZERO;
@@ -417,7 +438,7 @@ impl Race {
                         if i < humans {
                             ships[i]
                         } else {
-                            (ships[0] + i) % 4
+                            (ships[0] + i) % FIGHTERS
                         },
                     )
                 })
@@ -459,7 +480,7 @@ impl Race {
         let u = -time / 3.;
         let descent = u * u * (3. - 2. * u);
         for (i, a) in self.pilots.iter_mut().enumerate() {
-            let cruise = FLIGHT[a.ship].cruise;
+            let cruise = FLEET[a.ship].stats.cruise;
             let (p, dir) = self.track.approach(u, cruise);
             let side = (i as f32 - 1.5) * 12.;
             a.distance = 0.;
@@ -664,7 +685,7 @@ impl Race {
             // Arcade force model in metres and seconds. No course input.
             let forward = vec3(a.velocity.x, 0., a.velocity.z).normalize_or(Vec3::NEG_Z);
             let right = forward.cross(Vec3::Y);
-            let stats = FLIGHT[a.ship];
+            let stats = FLEET[a.ship].stats;
             const BANK: f32 = 1.2;
             a.roll += (-BANK * u.x.clamp(-1., 1.) - a.roll) * DT * 7.;
             const DRAG: f32 = 0.0025;
@@ -715,14 +736,14 @@ impl Race {
             if a.distance < 1. && (a.p - start).dot(forward) < -35. {
                 a.p = start - forward * 34.;
                 a.velocity = forward * a.speed;
-                a.hit(12., self.tick, &mut self.bursts);
+                a.hit(&self.track, 12., self.tick, &mut self.bursts);
                 if a.wreck.is_some() {
                     continue;
                 }
             }
             if let Some((t, cause)) = wreck::sweep(track, old[i], old_rot, a) {
                 a.p = old[i].lerp(a.p, t);
-                a.damage(100., cause, self.tick, &mut self.bursts);
+                a.damage(&self.track, 100., cause, self.tick, &mut self.bursts);
                 continue;
             }
             if self.tick.is_multiple_of(2) {
@@ -771,8 +792,8 @@ impl Race {
                     a.velocity += impulse;
                     b.velocity -= impulse;
                     if closing > 14. {
-                        a.hit(12., self.tick, &mut self.bursts);
-                        b.hit(12., self.tick, &mut self.bursts);
+                        a.hit(&self.track, 12., self.tick, &mut self.bursts);
+                        b.hit(&self.track, 12., self.tick, &mut self.bursts);
                     }
                 }
             }
@@ -888,6 +909,7 @@ impl Race {
                 }
                 let p = b.p + ray;
                 a.damage(
+                    &self.track,
                     damage,
                     if b.missile {
                         Cause::Missile(p)
@@ -1218,7 +1240,7 @@ mod tests {
             a.velocity = Vec3::NEG_Z * CRUISE;
             a.speed = CRUISE;
             let source = a.p + vec3(3. * side, 1.8, 1.2);
-            a.damage(100., Cause::Missile(source), 0, &mut r.bursts);
+            a.damage(&r.track, 100., Cause::Missile(source), 0, &mut r.bursts);
             assert_eq!(source, r.bursts[0].p);
             let mut w = a.wreck.clone().unwrap();
             assert_eq!(w.omega(), Vec3::ZERO);
@@ -1282,7 +1304,7 @@ mod tests {
     }
     #[test]
     fn finish() {
-        for k in 0..4 {
+        for k in 0..crate::editor::runtime::catalog().len() {
             let mut r = Race::new(k, 4, [0, 1, 2, 3]);
             r.humans = 0;
             for _ in 0..18000 {
@@ -1296,7 +1318,7 @@ mod tests {
     }
     #[test]
     fn vertical_envelope() {
-        for k in 0..4 {
+        for k in 0..crate::editor::runtime::catalog().len() {
             let mut r = Race::new(k, 2, [0; 4]);
             r.time = 1.;
             // Stay on the launch straight and clear of the first wall.
@@ -1373,7 +1395,7 @@ mod tests {
     }
     #[test]
     fn flight_speeds() {
-        for (ship, stats) in FLIGHT.iter().enumerate() {
+        for (ship, stats) in FLEET.iter().map(|f| &f.stats).enumerate() {
             let mut r = Race::new(0, 2, [ship; 4]);
             r.time = 0.;
             r.pilots[1].end = 1.;
@@ -1395,7 +1417,7 @@ mod tests {
     }
     #[test]
     fn full_bank_matches_hangar() {
-        for (ship, stats) in FLIGHT.iter().enumerate() {
+        for (ship, stats) in FLEET.iter().map(|f| &f.stats).enumerate() {
             let mut r = Race::new(0, 2, [ship; 4]);
             r.time = 0.;
             r.pilots[1].end = 1.;
@@ -1439,7 +1461,7 @@ mod tests {
     }
     #[test]
     fn gun_stays_on_boresight_with_a_lock() {
-        for ship in 0..4 {
+        for ship in 0..FIGHTERS {
             let mut r = Race::new(0, 2, [ship, 0, 0, 0]);
             r.time = 0.;
             r.pilots[1].p = r.pilots[0].p + vec3(11., 0., -70.);
@@ -1488,7 +1510,7 @@ mod tests {
     }
     #[test]
     fn missile_kill_spin_impact_and_return() {
-        for k in 0..4 {
+        for k in 0..crate::editor::runtime::catalog().len() {
             let mut r = Race::new(k, 2, [0; 4]);
             r.time = 0.;
             r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 70.;
@@ -1553,7 +1575,7 @@ mod tests {
 
 #[test]
 fn countdown_hands_over_level_at_cruise() {
-    for k in 0..COURSES.len() {
+    for k in 0..crate::editor::runtime::catalog().len() {
         let mut race = Race::new(k, 4, [3, 1, 0, 2]);
         race.approach(-3.);
         let held = [Input {
@@ -1570,8 +1592,9 @@ fn countdown_hands_over_level_at_cruise() {
         assert_eq!(race.tick, 0);
         assert!(race.shots.is_empty());
         for a in &race.pilots {
-            assert_eq!(a.velocity, Vec3::NEG_Z * FLIGHT[a.ship].cruise);
-            assert_eq!(a.p.z, 0.);
+            let (start, forward) = race.track.at(0.);
+            assert_eq!(a.velocity, forward * FLEET[a.ship].stats.cruise);
+            assert!((a.p - start).dot(forward).abs() < 0.001);
             assert_eq!(a.roll, 0.);
             assert_eq!(a.fuel, 100.);
             assert_eq!(a.trail.len(), 36);
@@ -1586,7 +1609,7 @@ fn countdown_hands_over_level_at_cruise() {
 
 #[test]
 fn finish_order_freezes_at_line_while_others_can_still_race() {
-    for k in 0..COURSES.len() {
+    for k in 0..crate::editor::runtime::catalog().len() {
         let mut r = Race::new(k, 2, [0, 1, 2, 3]);
         r.time = 30.;
         for (i, a) in r.pilots.iter_mut().enumerate() {
@@ -1651,7 +1674,7 @@ fn missile_response() {
 
 #[test]
 fn approach_heading_is_continuous() {
-    for k in 0..COURSES.len() {
+    for k in 0..crate::editor::runtime::catalog().len() {
         let mut r = Race::new(k, 4, [0, 1, 2, 3]);
         r.approach(-3.);
         let mut peak = 0_f32;

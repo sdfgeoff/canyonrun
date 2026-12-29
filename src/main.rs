@@ -224,7 +224,7 @@ fn capture(g: &mut Gfx, w: i32, h: i32, camera: Option<field::Camera>) {
         return;
     }
     // Project the independent simulation structures over the actual game models.
-    for i in 0..4 {
+    for i in 0..sim::FIGHTERS.min(4) {
         let cage = asset::cage(i);
         use glam::*;
         let bg = scene::rgb(0x152231);
@@ -257,13 +257,13 @@ fn capture(g: &mut Gfx, w: i32, h: i32, camera: Option<field::Camera>) {
             g.panel(p.x - 5., p.y - 5., 10., 10., ink);
             g.panel(p.x - 3., p.y - 3., 6., 6., vec4(1., 0.8, 0.18, 1.));
         }
-        g.text(36., 39., 24., sim::SHIPS[i], Vec4::ONE);
+        g.text(36., 39., 24., sim::FLEET[i].name, Vec4::ONE);
         g.flush();
     }
     save(g, "cages");
     // Repeatable chase-camera samples for landscape comparisons.
     if std::env::var_os("CANYON_VIEWS").is_some() {
-        for k in 0..4 {
+        for k in 0..editor::runtime::catalog().len() {
             let mut race = sim::Race::new(k, 1, [0, 1, 2, 3]);
             race.time = 3.;
             race.pilots.truncate(1);
@@ -746,7 +746,7 @@ fn main() {
                     if stress && frames == 6 {
                         let r = &mut game.race;
                         for a in &mut r.pilots {
-                            a.hit(100., r.tick, &mut r.bursts);
+                            a.hit(&r.track, 100., r.tick, &mut r.bursts);
                         }
                     }
                     game.update(if smoke { 1. / 60. } else { dt }, inputs);
