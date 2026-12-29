@@ -1,4 +1,6 @@
 #version 330 core
+// SURFACE_TYPES
+flat in int kind;
 in vec3 P, N, C, Q;
 in vec2 M;
 layout(location=0) out vec4 color;

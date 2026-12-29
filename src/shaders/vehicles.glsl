@@ -11,7 +11,6 @@ void tangentNormal(vec3 dx, vec3 dy, vec2 a, vec2 b, vec3 bump) {
 uniform int propTexture;
 void propMaterial() {
     vec2 uv=Q.xy;
-    metal=-M.y;
     rough=Q.z;
     if ((propTexture&1)!=0) base*=texture(aircraftBase,uv).rgb;
     if ((propTexture&2)!=0) {
@@ -37,8 +36,7 @@ void vehicleMaterial() {
     vec2 a = dFdx(uv), b = dFdy(uv);
     vec3 bump = texture(aircraftNormal, uv).xyz * 2. - 1.;
     tangentNormal(dx,dy,a,b,bump);
-  } else if (M.x > 1.5) {
-    metal = M.x - 2.;
+  } else if (kind==K_Missile) {
     vec4 paint = texture(missilePaint, Q.xy);
     base = mix(paint.rgb, C * paint.r, paint.a);
     rough = mix(.38, .21, metal);

@@ -3,7 +3,7 @@ uniform float waterY;
 uniform sampler2D backdrop;
 // Material routing for the shared, batched world draw.
 void main() {
-  if(abs(M.x+.34)<.001){
+  if(kind==K_Ceiling){
     vec2 uv=P.xz/20.;
     vec2 edge=abs(fract(uv-.5)-.5)/max(fwidth(uv),vec2(.00001));
     float grid=1.-smoothstep(.35,1.2,min(edge.x,edge.y));
@@ -14,11 +14,11 @@ void main() {
   n = normalize(N);
   base = C;
   if (dot(n, v) < 0.) n = -n;
-  if (M.x < -2.5) {
+  if (kind==K_Contrail || kind==K_Glow || kind==K_Strip || kind==K_Motor) {
     effectMaterial();
     return;
   }
-  if (M.x < -1.5) {
+  if (kind==K_Sky) {
     if(hasBackdrop){
       vec2 uv=vec2(.5+atan(-v.x,v.z)/6.2831853,.5+asin(clamp(v.y,-1.,1.))/3.1415926);
       vec4 layer=texture(backdrop,uv);
@@ -34,11 +34,11 @@ void main() {
     color = vec4(reflection ? sky : tonemap(sky), 1.);
     return;
   }
-  if (reflection && (P.y < waterY + .05 || M.x == -1.))
+  if (reflection && (P.y < waterY + .05 || kind==K_Liquid))
     discard;
-  bool water = M.x == -1.;
-  aircraft = M.x > 3.5;
-  glass = M.x > 4.5;
+  bool water = kind==K_Liquid;
+  glass = kind==K_Glass;
+  aircraft = kind==K_Airframe || glass;
   metal = max(M.x, 0.);
   rough = mix(.78, .22, sqrt(metal));
   surfaceAO = 1.;
@@ -48,8 +48,8 @@ void main() {
     vec2 ripple;
     waterMaterial(100.,P.xz,P.xz,0.,base,ripple,rough);
     n=normalize(vec3(ripple.x,1.,-ripple.y));
-  } else if (M.x < 0.) terrainMaterial();
-  else if (M.x==2.375) propMaterial();
+  } else if (kind==K_Foliage) foliageMaterial();
+  else if (kind==K_Prop) propMaterial();
   else vehicleMaterial();
 
   vec3 rgb = illuminate();

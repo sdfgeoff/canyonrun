@@ -59,7 +59,8 @@ impl Gfx {
             );
             self.mesh.extend_from_slice(&v[6..10]);
             self.mesh.push(v[10] * power);
-            self.mesh.extend(p.to_array());
+            self.mesh
+                .extend(p.extend(crate::render::Kind::Solid.tag()).to_array());
         }
     }
     pub(crate) fn contrail(&mut self, start: Vec3, end: Vec3, a: f32, b: f32) {
@@ -76,8 +77,9 @@ impl Gfx {
             self.translucent.extend(p.to_array());
             self.translucent.extend(Vec3::Y.to_array());
             self.translucent.extend_from_slice(&vertex[6..9]);
-            self.translucent.extend([-12., load]);
-            self.translucent.extend(local.to_array());
+            self.translucent.extend([0., load]);
+            self.translucent
+                .extend(local.extend(crate::render::Kind::Contrail.tag()).to_array());
         }
     }
     pub(crate) fn filament(&mut self, shape: &[Vertex], start: Vec3, end: Vec3, width: f32) {
@@ -108,11 +110,12 @@ impl Gfx {
                 c.x,
                 c.y,
                 c.z,
-                -3.,
+                0.,
                 0.,
                 u,
                 alpha[0] + t * (alpha[1] - alpha[0]),
                 0.,
+                crate::render::Kind::Strip.tag(),
             ]);
         }
     }

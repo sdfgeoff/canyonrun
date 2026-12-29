@@ -115,7 +115,7 @@ impl Material {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Grid {
     pub width: usize,
     pub height: usize,
@@ -173,7 +173,7 @@ impl Grid {
 
 mod flow;
 mod sun;
-const TILE: usize = 32;
+pub(crate) const TILE: usize = 32;
 #[derive(Clone, Copy)]
 struct Patch {
     x: usize,
@@ -930,7 +930,7 @@ impl Camera {
             let (x, y) = axis.any_orthonormal_pair();
             for side in [-1., 1.] {
                 let corners = [-x - y, x - y, x + y, y - x].map(|d| eye + (d + side * axis) * 800.);
-                g.face(corners, Vec3::ONE, -2., 0.);
+                g.face(corners, Vec3::ONE, crate::render::Kind::Sky);
             }
         }
     }
@@ -1010,6 +1010,10 @@ impl Terrain {
             glow::FLOAT,
             glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
         );
+    }
+    // Each vertex has one owner, even where patch bounds overlap.
+    pub(crate) fn brush_tiles(&self, center: Vec3, radius: f32) -> Vec<[usize; 2]> {
+        brush_tiles(&self.patches, &self.grid, center, radius)
     }
     pub fn pick(&self, o: Vec3, d: Vec3) -> Option<(Vec3, Vec3, usize)> {
         let mut seed = 0;
@@ -1215,5 +1219,45 @@ mod tests {
         let tile = &Patch::bounds(&grid)[0];
         assert_eq!(tile.distance(vec3(1200., 80., -400.)), 0.);
         assert_eq!(tile.distance(vec3(1200., 91., -400.)), 11.);
+    }
+}
+
+fn brush_tiles(patches: &[Patch], grid: &Grid, center: Vec3, radius: f32) -> Vec<[usize; 2]> {
+    let mut tiles = Vec::new();
+    for p in patches.iter().filter(|p| p.distance(center) <= radius) {
+        let last_x = p.x + TILE == grid.width - 1;
+        let last_y = p.y + TILE == grid.height - 1;
+        tiles.push([p.x, p.y]);
+        if last_x {
+            tiles.push([p.x + TILE, p.y]);
+        }
+        if last_y {
+            tiles.push([p.x, p.y + TILE]);
+        }
+        if last_x && last_y {
+            tiles.push([p.x + TILE, p.y + TILE]);
+        }
+    }
+    tiles
+}
+
+#[test]
+fn brush_finds_both_sides_of_fold_and_last_row() {
+    let grid = Grid {
+        width: 129,
+        height: 65,
+        points: (0..129 * 65)
+            .map(|i| vec4(((i % 129) as f32 - 64.).abs(), (i / 129) as f32, 0., 0.))
+            .collect(),
+    };
+    let p = Patch::bounds(&grid);
+    for center in [vec3(32., 32., 0.), vec3(64., 64., 0.)] {
+        let blocks = brush_tiles(&p, &grid, center, 1.5);
+        for (i, v) in grid.points.iter().enumerate() {
+            if v.truncate().distance(center) < 1.5 {
+                let owner = [i % 129 / TILE * TILE, i / 129 / TILE * TILE];
+                assert_eq!(blocks.iter().filter(|&&b| b == owner).count(), 1);
+            }
+        }
     }
 }

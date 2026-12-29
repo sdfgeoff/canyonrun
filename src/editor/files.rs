@@ -59,11 +59,78 @@ fn paths(d: &mut Description, mut f: impl FnMut(&mut PathBuf)) {
         f(&mut item.path)
     }
 }
+// The JSON rename is the commit point. A surviving pending JSON means
+// terrain replacement may have happened but the document was not committed.
+// Keep both files on one filesystem and protect recovery from another editor.
+struct SavePair {
+    base: fs::File,
+    terrain: PathBuf,
+    previous: PathBuf,
+    pending: PathBuf,
+    staged: PathBuf,
+}
+impl SavePair {
+    fn open(path: &Path) -> Result<Self, String> {
+        let dir = path.parent().ok_or("Missing level directory")?;
+        let stem = path
+            .file_stem()
+            .ok_or("Missing level name")?
+            .to_string_lossy();
+        let pair = Self {
+            base: fs::File::open(dir).map_err(err)?,
+            terrain: dir.join(format!("{stem}.terrain.exr")),
+            previous: dir.join(format!(".{stem}.canyonrun-prev")),
+            pending: dir.join(format!(".{stem}.canyonrun-pending")),
+            staged: dir.join(format!(".{stem}.canyonrun-saving.exr")),
+        };
+        pair.base.lock().map_err(err)?;
+        pair.recover().map_err(err)?;
+        Ok(pair)
+    }
+    fn recover(&self) -> std::io::Result<()> {
+        if self.pending.try_exists()? {
+            if self.previous.try_exists()? {
+                if !self.staged.try_exists()? {
+                    fs::rename(&self.terrain, &self.staged)?;
+                }
+                if !self.terrain.try_exists()? {
+                    fs::hard_link(&self.previous, &self.terrain)?;
+                }
+            } else if !self.staged.try_exists()? && self.terrain.try_exists()? {
+                // A first save may have no previous terrain to restore.
+                fs::rename(&self.terrain, &self.staged)?;
+            }
+            self.base.sync_all()?;
+            fs::remove_file(&self.pending)?;
+            self.base.sync_all()?;
+        }
+        for file in [&self.previous, &self.staged] {
+            if file.try_exists()? {
+                fs::remove_file(file)?
+            }
+        }
+        Ok(())
+    }
+    fn install_terrain(&self, json: &[u8]) -> std::io::Result<()> {
+        fs::File::open(&self.staged)?.sync_all()?;
+        if self.terrain.try_exists()? {
+            fs::hard_link(&self.terrain, &self.previous)?;
+        }
+        self.base.sync_all()?;
+        fs::write(&self.pending, json)?;
+        fs::File::open(&self.pending)?.sync_all()?;
+        self.base.sync_all()?;
+        fs::rename(&self.staged, &self.terrain)?;
+        self.base.sync_all()
+    }
+}
+
 pub fn load(path: &Path) -> Result<Doc, String> {
     let path = path
         .canonicalize()
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let base = path.parent().unwrap();
+    let _guard = SavePair::open(&path)?;
     let mut d: Description = serde_json::from_slice(&fs::read(&path).map_err(err)?).map_err(err)?;
     d.upgrade_liquid();
     paths(&mut d, |p| {
@@ -118,33 +185,71 @@ pub fn save(doc: &Doc, path: &Path) -> Result<(), String> {
     if (0..g.points.len()).any(|i| offset(i % g.width, i / g.width).abs().max_element() > 65504.) {
         return Err("Offset outside half-float range".into());
     }
-    let stem = path
-        .file_stem()
-        .ok_or("Missing map name")?
-        .to_string_lossy();
-    let target = base.join(format!("{stem}.terrain.exr"));
+    let pair = SavePair::open(&base.join(path.file_name().ok_or("Missing map name")?))?;
+    let target = &pair.terrain;
     if target.exists() {
         let existing = fs::read(path)
             .ok()
             .and_then(|data| serde_json::from_slice::<Description>(&data).ok());
-        if existing.is_none_or(|old| base.join(old.map) != target) {
+        if existing.is_none_or(|old| base.join(old.map) != *target) {
             return Err(
                 "Terrain file already exists for another map. Choose a different name.".into(),
             );
         }
     }
-    let scratch = base.join(format!(".{stem}.{}.exr", std::process::id()));
-    let temp = scratch.with_extension("json");
     d.map = target.file_name().unwrap().into();
     let json = serde_json::to_vec_pretty(&d).map_err(err)?;
-    exr::prelude::write_rgba_file(&scratch, g.width, g.height, |x, y| {
+    exr::prelude::write_rgba_file(&pair.staged, g.width, g.height, |x, y| {
         let [a, b, c, d] = offset(x, y).to_array().map(half::f16::from_f32);
         (a, b, c, d)
     })
     .map_err(err)?;
-    fs::write(&temp, json).map_err(err)?;
-    fs::rename(scratch, target).map_err(err)?;
-    fs::rename(temp, path).map_err(err)
+    if let Err(e) = pair
+        .install_terrain(&json)
+        .and_then(|_| fs::rename(&pair.pending, path))
+    {
+        pair.recover().map_err(err)?;
+        return Err(err(e));
+    }
+    pair.base.sync_all().map_err(err)?;
+    pair.recover().map_err(err)
+}
+
+#[test]
+fn interrupted_save_recovers_matching_pair() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("target/save-recovery-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("race.json");
+    let terrain = root.join("race.terrain.exr");
+    for stage in 0..4 {
+        fs::write(&path, "old settings").unwrap();
+        fs::write(&terrain, "old grid").unwrap();
+        {
+            let pair = SavePair::open(&path).unwrap();
+            fs::write(&pair.staged, "new grid").unwrap();
+            if stage > 0 {
+                pair.install_terrain(b"new settings").unwrap();
+            }
+            if stage == 2 {
+                fs::rename(&pair.terrain, &pair.staged).unwrap();
+            }
+            if stage == 3 {
+                fs::rename(&pair.pending, &path).unwrap();
+            }
+        }
+        let _open = SavePair::open(&path).unwrap();
+        let version = if stage == 3 { "new" } else { "old" };
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("{version} settings")
+        );
+        assert_eq!(
+            fs::read_to_string(&terrain).unwrap(),
+            format!("{version} grid")
+        );
+    }
+    fs::remove_dir_all(root).unwrap()
 }
 
 pub(super) fn library(model: bool) -> PathBuf {

@@ -174,7 +174,18 @@ impl Model {
                     let data = if let Some(coords) = &mut uv {
                         let [u, v] = coords.next().unwrap();
                         if pbr.metallic_roughness_texture().is_some() {
-                            [u, v, radiance, if glass { 5. } else { 4. }, tag]
+                            [
+                                u,
+                                v,
+                                radiance,
+                                if glass {
+                                    crate::render::Kind::Glass
+                                } else {
+                                    crate::render::Kind::Airframe
+                                }
+                                .tag(),
+                                tag,
+                            ]
                         } else {
                             [
                                 u,

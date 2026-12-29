@@ -79,7 +79,10 @@ void fieldMix(float id,float w) {
 }
 void fieldMaterial() {
   // Swatch coordinates are already in metres. Terrain uses the rest grid.
-  gridUV=Q.xy*(abs(M.x+.29)<.001 ? 1. : texelFetch(fieldParams,ivec2(0,0),0).w);
+  gridUV=Q.xy;
+#ifdef FIELD_PASS
+  gridUV*=texelFetch(fieldParams,ivec2(0,0),0).w;
+#endif
   gridDx=dFdx(gridUV);
   gridDy=dFdy(gridUV);
 #ifdef FIELD_PASS
@@ -93,15 +96,16 @@ void fieldMaterial() {
   vec3 gradV=(gridDx.y*a+gridDy.y*b)*inv;
 #endif
   viewSlope=vec2(dot(gradU,v),dot(gradV,v))/max(dot(n,v),.25);
+  base=fieldEmission=vec3(0.);
+  surfaceAO=rough=metal=weightSum=hitHeight=0.;
+  fieldBump=vec2(0.);
+#ifndef FIELD_PASS
+  fieldLayer(int(Q.z+.5),1.);
+#else
   vec2 coord=clamp(Q.xy,vec2(0.),vec2(textureSize(fieldMap,0)-1));
   ivec2 lo=ivec2(coord), hi=min(lo+1,textureSize(fieldMap,0)-1);
   vec4 ids=vec4(texelFetch(fieldMap,lo,0).a,texelFetch(fieldMap,ivec2(hi.x,lo.y),0).a,
                 texelFetch(fieldMap,ivec2(lo.x,hi.y),0).a,texelFetch(fieldMap,hi,0).a);
-  base=fieldEmission=vec3(0.);
-  surfaceAO=rough=metal=weightSum=hitHeight=0.;
-  fieldBump=vec2(0.);
-  if(abs(M.x+.29)<.001) fieldLayer(int(Q.z+.5),1.);
-  else {
     vec2 f=fract(coord);
     float loID=floor(min(min(ids.x,ids.y),min(ids.z,ids.w)));
     if(all(lessThanEqual(ids,vec4(loID+1.)))) {
@@ -113,7 +117,7 @@ void fieldMaterial() {
       fieldMix(ids.z,(1.-f.x)*f.y);
       fieldMix(ids.w,f.x*f.y);
     }
-  }
+#endif
   float norm=1./max(weightSum,1e-7);
   hitHeight*=norm;
   base*=norm; surfaceAO*=norm; rough*=norm; metal*=norm;

@@ -180,17 +180,18 @@ impl Gfx {
                 - Vec3::Y * 15. * age * age;
             // A single low restitution bounce off the river plane. Invert
             // the drag integral for the time the falling panel crossed it.
-            if pos.y < 0. && v.y < -1. {
-                let drop = (b.center.y + offset.y).max(0.);
+            let water = self.light.environment.water;
+            if water.flood && pos.y < water.level && v.y < -1. {
+                let drop = (b.center.y + offset.y - water.level).max(0.);
                 let remaining = 1. - 2.8 * drop / (-v.y);
                 if remaining > 0. {
                     let since = age + remaining.ln() / 2.8;
                     if since >= 0. {
-                        pos.y = (-v.y * remaining * 0.32 - 15. * since) * since;
+                        pos.y = water.level + (-v.y * remaining * 0.32 - 15. * since) * since;
                     }
                 }
             }
-            if pos.y < -3. {
+            if water.flood && pos.y < water.level - 3. {
                 continue;
             }
             let torque = outward.cross(v.normalize_or_zero()) * (7. + rand(k + 1) * 12.);
@@ -252,7 +253,8 @@ impl Gfx {
             let path =
                 |u: f32| b.p + velocity * ((1. - (-2. * u).exp()) * 0.5) - Vec3::Y * 14. * u * u;
             let head = path(t);
-            if head.y < 0. {
+            let water = self.light.environment.water;
+            if water.flood && head.y < water.level {
                 continue;
             }
             let tail = path((t - 0.085).max(0.));

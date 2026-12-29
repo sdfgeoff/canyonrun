@@ -1,4 +1,6 @@
 mod files;
+mod history;
+use history::{Change, Tiles};
 
 pub mod runtime;
 use std::rc::Rc;
@@ -194,8 +196,8 @@ pub struct Editor {
     selected: Option<usize>,
     ammo: bool,
     painting: bool,
-    undo: Vec<Doc>,
-    redo: Vec<Doc>,
+    undo: Vec<Change>,
+    redo: Vec<Change>,
     dirty: bool,
     pending: Option<Request>,
     pub exit: bool,
@@ -309,10 +311,8 @@ impl Editor {
     }
     fn import(&mut self, g: &Gfx, path: &Path) -> Result<(), String> {
         if !self.models.contains_key(path) {
-            self.models.insert(
-                path.to_owned(),
-                Rc::new(props::Model::load(Some(&g.gl), path)?),
-            );
+            self.models
+                .insert(path.to_owned(), Rc::new(props::Model::load(&g.gl, path)?));
         }
         Ok(())
     }
@@ -352,35 +352,6 @@ impl Editor {
 
         self.painting = false;
         self.layer = self.layer.min(self.doc.d.materials.len() - 1);
-        Ok(())
-    }
-    fn remember(&mut self, prev: Doc) {
-        self.undo.push(prev);
-        let limit = (128_000_000 / (self.doc.grid.points.len() * 16)).clamp(1, 32);
-        if self.undo.len() > limit {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
-        self.dirty = true;
-        self.status = "Edited".into();
-    }
-    fn history(&mut self, g: &Gfx, undo: bool) -> Result<(), String> {
-        let prev = self.doc.clone();
-        if let Some(doc) = if undo {
-            self.undo.last()
-        } else {
-            self.redo.last()
-        } {
-            self.replace(g, doc.clone())?;
-            if undo {
-                self.undo.pop();
-                self.redo.push(prev)
-            } else {
-                self.redo.pop();
-                self.undo.push(prev)
-            }
-            self.dirty = true;
-        }
         Ok(())
     }
     fn request(&mut self, g: &Gfx, r: Request) -> Result<(), String> {

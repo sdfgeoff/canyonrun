@@ -21,6 +21,9 @@ pub fn catalog() -> Vec<PathBuf> {
     entries.into_iter().map(|(_, p)| p).collect()
 }
 pub struct Track {
+    // Collision borrows these vertices during load. GPU upload consumes
+    // the decoded pixels once, on the thread owning the GL context.
+    pending: std::sync::Mutex<HashMap<PathBuf, props::Model>>,
     doc: Doc,
     route: Vec<Vec3>,
     distances: Vec<f32>,
@@ -58,15 +61,18 @@ impl Track {
             return Err("Missing level texture".into());
         }
         let mut models = HashMap::new();
-        for item in &doc.d.course.props {
-            if !models.contains_key(&item.path) {
-                models.insert(
-                    item.path.clone(),
-                    Rc::new(props::Model::load(None, &item.path)?),
-                );
+        let plane = doc.d.course.environment.water.flood.then(water_model);
+        for path in doc.d.course.model_paths(plane.as_ref()) {
+            if !models.contains_key(path) {
+                models.insert(path.to_owned(), Rc::new(props::Model::decode(path)?));
             }
         }
-        Self::build(&doc, &models)
+        let track = Self::build(&doc, &models)?;
+        *track.pending.lock().unwrap() = models
+            .into_iter()
+            .map(|(p, m)| (p, Rc::into_inner(m).unwrap()))
+            .collect();
+        Ok(track)
     }
     pub fn standard(k: usize) -> Arc<Self> {
         #[cfg(test)]
@@ -107,6 +113,7 @@ impl Track {
             *d -= start
         }
         let mut t = Self {
+            pending: Default::default(),
             load_error: Default::default(),
             length: distances[c.end()],
             route,
@@ -376,25 +383,30 @@ impl Track {
                     m.dispose(&g.gl)
                 }
             }
-        }
-        g.field.as_mut().unwrap().repeat = true;
-        let mut models = std::mem::take(&mut g.scene_models);
-        let plane = self.environment.water.flood.then(water_model);
-        for path in self
-            .doc
-            .d
-            .course
-            .props
-            .iter()
-            .map(|p| &p.path)
-            .chain(plane.iter())
-        {
-            if !models.contains_key(path) {
-                if let Ok(m) = props::Model::load(Some(&g.gl), path) {
-                    models.insert(path.clone(), Rc::new(m));
+            let mut pending = std::mem::take(&mut *self.pending.lock().unwrap());
+            let plane = self.environment.water.flood.then(water_model);
+            for path in self.doc.d.course.model_paths(plane.as_ref()) {
+                if g.scene_models.contains_key(path) {
+                    continue;
+                }
+                // Re-entering a previously evicted track can require another decode.
+                let result = match pending.remove(path) {
+                    Some(m) => m.upload(&g.gl),
+                    None => props::Model::load(&g.gl, path),
+                };
+                match result {
+                    Ok(model) => {
+                        g.scene_models.insert(path.to_owned(), Rc::new(model));
+                    }
+                    Err(e) => {
+                        let _ = self.load_error.set(format!("{}: {e}", path.display()));
+                        return;
+                    }
                 }
             }
         }
+        g.field.as_mut().unwrap().repeat = true;
+        let models = std::mem::take(&mut g.scene_models);
         self.doc.d.course.scene(
             g,
             &models,
@@ -410,6 +422,9 @@ impl Track {
     }
 }
 impl Course {
+    fn model_paths<'a>(&'a self, plane: Option<&'a PathBuf>) -> impl Iterator<Item = &'a PathBuf> {
+        self.props.iter().map(|p| &p.path).chain(plane)
+    }
     pub(super) fn scene(
         &self,
         g: &mut Gfx,
@@ -491,8 +506,20 @@ impl Course {
             ] {
                 g.translucent
                     .extend((center + vec3(x, 0., z) * 780.).to_array());
-                g.translucent
-                    .extend([0., 1., 0., 1., 1., 1., -0.34, 0., 0., 0., 0.]);
+                g.translucent.extend([
+                    0.,
+                    1.,
+                    0.,
+                    1.,
+                    1.,
+                    1.,
+                    0.,
+                    0.,
+                    0.,
+                    0.,
+                    0.,
+                    crate::render::Kind::Ceiling.tag(),
+                ]);
             }
         }
     }

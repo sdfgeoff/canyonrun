@@ -32,11 +32,39 @@ pub struct Gfx {
     pub(crate) hardware: crate::hardware::Hardware,
     pub lamps: Vec<(Vec3, Vec3, f32)>,
 }
+// One definition for the CPU vertex writers and GLSL stages. The final
+// component of local carries the kind, independently of metalness and glow.
+macro_rules! surfaces {
+    ($($name:ident=$id:literal),*) => {
+        #[derive(Clone,Copy)]
+        #[repr(u8)]
+        pub(crate) enum Kind {$($name=$id),*}
+        impl Kind { pub fn tag(self)->f32{ self as u8 as f32 } }
+        const TYPES:&str=concat!($("const int K_",stringify!($name),"=",stringify!($id),";\n",)*);
+    }
+}
+surfaces!(
+    Solid = 0,
+    Prop = 1,
+    Foliage = 2,
+    Liquid = 3,
+    Sky = 4,
+    Ceiling = 5,
+    Airframe = 6,
+    Glass = 7,
+    Missile = 8,
+    Contrail = 9,
+    Strip = 10,
+    Motor = 11,
+    Glow = 12
+);
+pub(crate) const WORLD_LAYOUT: [i32; 5] = [3, 3, 3, 2, 4];
+pub(crate) const WORLD_STRIDE: usize = 15;
 pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
     let p = gl.create_program().unwrap();
     for (kind, src) in [(glow::VERTEX_SHADER, v), (glow::FRAGMENT_SHADER, f)] {
         let s = gl.create_shader(kind).unwrap();
-        gl.shader_source(s, src);
+        gl.shader_source(s, &src.replace("// SURFACE_TYPES", TYPES));
         gl.compile_shader(s);
         assert!(
             gl.get_shader_compile_status(s),
@@ -70,9 +98,7 @@ impl Gfx {
                 include_str!("shaders/fog.glsl"),
                 include_str!("shaders/effects.glsl"),
                 include_str!("shaders/world.frag"),
-            )
-            .replace("// PLUME_MATERIALS", include_str!("shaders/plume.glsl"))
-            .as_str(),
+            ),
         );
         let ui = program(
             &gl,
@@ -270,9 +296,9 @@ impl Gfx {
                 g.uniform_4_f32_slice(u("lights[0]").as_ref(), &lights);
                 g.uniform_3_f32_slice(u("power[0]").as_ref(), &power);
             }
-            let solids = (self.mesh.len() / 14) as i32;
+            let solids = (self.mesh.len() / WORLD_STRIDE) as i32;
             self.mesh.append(&mut self.translucent);
-            let total = self.upload(&self.mesh, &[3, 3, 3, 2, 3]);
+            let total = self.upload(&self.mesh, &WORLD_LAYOUT);
             let terrain = self.field.as_mut().filter(|_| self.show_field);
             let terrain = terrain.map(|t| {
                 t.update_sun(
@@ -315,7 +341,7 @@ impl Gfx {
                 g.blend_func(glow::SRC_ALPHA, glow::ONE);
                 g.depth_mask(false);
                 if !self.plume.is_empty() {
-                    let n = self.upload(&self.plume, &[3, 3, 3, 2, 3]);
+                    let n = self.upload(&self.plume, &WORLD_LAYOUT);
                     g.draw_arrays(glow::TRIANGLES, 0, n);
                 }
                 self.hardware.draw(g, self.world, true);
@@ -483,12 +509,13 @@ impl Gfx {
             self.hardware.push(Glow, m, tint);
         }
     }
-    pub fn face(&mut self, pts: [Vec3; 4], c: Vec3, m: f32, e: f32) {
+    pub fn face(&mut self, pts: [Vec3; 4], c: Vec3, kind: Kind) {
         let n = (pts[1] - pts[0]).cross(pts[2] - pts[0]).normalize_or_zero();
         for i in [0, 1, 2, 0, 2, 3] {
             self.mesh.extend(pts[i].to_array());
             self.mesh.extend(n.to_array());
-            self.mesh.extend([c.x, c.y, c.z, m, e, 0., 0., 0.]);
+            self.mesh
+                .extend([c.x, c.y, c.z, 0., 0., 0., 0., 0., kind.tag()]);
         }
     }
 }
@@ -528,7 +555,7 @@ impl Airframe {
         let original = &mesh.indices;
         for &id in original {
             let v = &vertices[id as usize];
-            if v[9] == 5. {
+            if v[9] == Kind::Glass.tag() {
                 glass.push(id)
             } else {
                 indices.push(id)

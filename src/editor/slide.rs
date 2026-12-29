@@ -27,13 +27,14 @@ impl Editor {
             return;
         }
         if !self.painting {
-            self.remember(self.doc.clone());
-            self.painting = true;
+            self.begin_stroke();
             self.slide.uv.clear();
         }
         let terrain = self.terrain.as_mut().unwrap();
-        let original = &self.undo.last().unwrap().grid;
-        terrain.grid = original.clone();
+        let Change::Stroke(original) = self.undo.last_mut().unwrap() else {
+            return;
+        };
+        terrain.grid = Arc::default();
         let grid = Arc::make_mut(&mut self.doc.grid);
         let gain = self.strength / (self.strength + 15.);
         let steps = (distance / (spacing.min(self.radius) * 0.35))
@@ -84,6 +85,7 @@ impl Editor {
         if lo[0] < width {
             unsafe { terrain.refresh(&g.gl, lo, hi, true) }
         }
+        self.trim_history();
     }
 }
 
@@ -92,12 +94,13 @@ fn ring(i: usize, w: usize) -> [usize; 6] {
     [i + 1, i + w + 1, i + w, i - 1, i - w - 1, i - w]
 }
 
-fn sample(grid: &Grid, uv: Vec2) -> Vec4 {
+fn sample(original: &Tiles, grid: &Grid, uv: Vec2) -> Vec4 {
     let x = (uv.x as usize).min(grid.width - 2);
     let y = (uv.y as usize).min(grid.height - 2);
     let f = uv - vec2(x as f32, y as f32);
     let a = x + y * grid.width;
-    let [p, q, r, s] = [a, a + 1, a + grid.width, a + grid.width + 1].map(|i| grid.points[i]);
+    let [p, q, r, s] =
+        [a, a + 1, a + grid.width, a + grid.width + 1].map(|i| original.original(grid, i));
     let mut v = p * (1. - f.max_element())
         + s * f.min_element()
         + if f.x > f.y {
@@ -118,7 +121,7 @@ fn sample(grid: &Grid, uv: Vec2) -> Vec4 {
 }
 
 impl Slide {
-    fn shift(&mut self, original: &Grid, grid: &mut Grid, i: usize, drag: Vec3) -> bool {
+    fn shift(&mut self, original: &mut Tiles, grid: &mut Grid, i: usize, drag: Vec3) -> bool {
         let w = grid.width;
         let uv = self
             .uv
@@ -129,7 +132,7 @@ impl Slide {
         let tangent = |axis: Vec2| {
             let l = (uv - axis * 0.25).max(Vec2::ZERO);
             let h = (uv + axis * 0.25).min(limit);
-            (sample(original, h) - sample(original, l)).truncate() / h.distance(l)
+            (sample(original, grid, h) - sample(original, grid, l)).truncate() / h.distance(l)
         };
         // Least-squares projection of a world drag onto the local grid basis.
         let (a, b) = (tangent(Vec2::X), tangent(Vec2::Y));
@@ -143,17 +146,17 @@ impl Slide {
         if next == uv {
             return false;
         }
-        let v = sample(original, next);
+        let v = sample(original, grid, next);
         let fan = ring(i, w);
-        let old = original.points[i].truncate();
+        let old = original.original(grid, i).truncate();
         let scale = a.length().min(b.length());
         let direction = n.normalize();
         let displacement = v.truncate() - old;
         for j in 0..6 {
             let l = fan[j];
             let r = fan[(j + 1) % 6];
-            let face =
-                (original.points[l].truncate() - old).cross(original.points[r].truncate() - old);
+            let face = (original.original(grid, l).truncate() - old)
+                .cross(original.original(grid, r).truncate() - old);
             let moved = (grid.points[l] - v)
                 .truncate()
                 .cross((grid.points[r] - v).truncate());
@@ -171,6 +174,7 @@ impl Slide {
                 return false;
             }
         }
+        original.save(grid, i);
         grid.points[i] = v;
         self.uv.insert(i, next);
         true
@@ -194,25 +198,27 @@ mod tests {
     fn slide_along_wall_preserves_surface_and_winding() {
         let src = patch(|x, y| vec3(7., x, -y));
         let mut dst = src.clone();
+        let mut saved = Tiles::default();
         let mut slide = Slide::default();
-        assert!(!slide.shift(&src, &mut dst, 24, Vec3::X));
+        assert!(!slide.shift(&mut saved, &mut dst, 24, Vec3::X));
         for _ in 0..40 {
-            slide.shift(&src, &mut dst, 24, Vec3::Y * 0.1);
+            slide.shift(&mut saved, &mut dst, 24, Vec3::Y * 0.1);
         }
         let p = dst.points[24];
         assert_eq!(p.x, 7.);
         assert!(p.y > 0.8 && p.y < 1.);
         assert_eq!(p.z, 0.);
-        assert!(slide.shift(&src, &mut dst, 24, -Vec3::Y * 0.2));
+        assert!(slide.shift(&mut saved, &mut dst, 24, -Vec3::Y * 0.2));
         assert!(dst.points[24].y < p.y);
     }
     #[test]
     fn motion_along_a_crease_only() {
         let src = patch(|x, y| vec3(x.min(0.), x.max(0.), -y));
         let mut dst = src.clone();
+        let mut saved = Tiles::default();
         let mut slide = Slide::default();
-        assert!(!slide.shift(&src, &mut dst, 24, Vec3::X * 0.05));
-        assert!(slide.shift(&src, &mut dst, 24, Vec3::Z * 0.2));
+        assert!(!slide.shift(&mut saved, &mut dst, 24, Vec3::X * 0.05));
+        assert!(slide.shift(&mut saved, &mut dst, 24, Vec3::Z * 0.2));
         assert!((dst.points[24].z - 0.2).abs() < 1e-5);
     }
     #[test]
@@ -220,10 +226,10 @@ mod tests {
         let mut src = patch(|x, y| vec3(x, 0., -y));
         src.points[25].w = 2.;
         for i in 0..=10 {
-            let id = sample(&src, vec2(3. + i as f32 / 10., 3.)).w;
+            let id = sample(&Tiles::default(), &src, vec2(3. + i as f32 / 10., 3.)).w;
             assert!(id == 0. || id == 2.);
         }
         src.points[25].w = 1.;
-        assert_eq!(sample(&src, vec2(3.25, 3.)).w, 0.25);
+        assert_eq!(sample(&Tiles::default(), &src, vec2(3.25, 3.)).w, 0.25);
     }
 }

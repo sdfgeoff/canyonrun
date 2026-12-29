@@ -113,9 +113,9 @@ impl Hardware {
         let mut data = [0.; 20];
         data[..16].copy_from_slice(&transform.to_cols_array());
         let mode = match kind {
-            Missile => 1.,
-            Motor => 2.,
-            Glow => 3.,
+            Missile => crate::render::Kind::Missile.tag(),
+            Motor => crate::render::Kind::Motor.tag(),
+            Glow => crate::render::Kind::Glow.tag(),
             _ => 0.,
         };
         data[16..].copy_from_slice(&tint.extend(mode).to_array());

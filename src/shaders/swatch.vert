@@ -12,7 +12,7 @@ void main(){
   vec4 entry=tiles[gl_InstanceID];
   tile=entry.xyz;
   Q=vec3(uv+vec2(phase,0.),entry.w);
-  M=vec2(-.29,0.);
+  M=vec2(0.);
   N=normal;
   C=P=3.*N;
   vec4 clip=vp*vec4(P,1.);

@@ -54,11 +54,12 @@ impl Gfx {
                 tint.x,
                 tint.y,
                 tint.z,
-                -5.,
+                0.,
                 0.,
                 p.x / v[6],
                 p.y / v[6],
                 v[10] * flicker,
+                crate::render::Kind::Glow.tag(),
             ]);
         }
     }

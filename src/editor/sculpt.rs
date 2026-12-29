@@ -49,8 +49,7 @@ pub(super) fn weight(offset: Vec3, normal: Vec3, mask: Option<&image::GrayImage>
 impl Editor {
     pub(super) fn sculpt(&mut self, g: &Gfx, hit: Stroke, cursor: Vec2, dt: f32) {
         if !self.painting {
-            self.remember(self.doc.clone());
-            self.painting = true;
+            self.begin_stroke();
             self.stroke = Some(hit);
         }
         let fixed = matches!(self.brush, 4 | 5);
@@ -58,15 +57,30 @@ impl Editor {
         let center = if fixed { start } else { hit };
         let translation = start.displacement(cursor, self.axis);
         let terrain = self.terrain.as_mut().unwrap();
-        let original = &self.undo.last().unwrap().grid;
-        terrain.grid = original.clone();
+        let Change::Stroke(original) = self.undo.last_mut().unwrap() else {
+            return;
+        };
+        let tiles = if fixed {
+            original
+                .fixed
+                .get_or_insert_with(|| terrain.brush_tiles(center.point, self.radius))
+                .clone()
+        } else {
+            terrain.brush_tiles(center.point, self.radius)
+        };
+        terrain.grid = Arc::default();
         let grid = Arc::make_mut(&mut self.doc.grid);
         let w = grid.width;
         let mut lo = [w, grid.height];
         let mut hi = [0, 0];
-        let smooth = (self.brush == 2).then(|| grid.points.clone());
-        for (i, v) in grid.points.iter_mut().enumerate() {
-            let source = if fixed { original.points[i] } else { *v };
+        // Defer writes so smoothing sees an immutable one-vertex halo.
+        let mut updates = Vec::new();
+        for i in tiles.into_iter().flat_map(|key| Tiles::indices(grid, key)) {
+            let source = if fixed {
+                original.original(grid, i)
+            } else {
+                grid.points[i]
+            };
             let offset = source.truncate() - center.point;
             let influence = weight(
                 offset / self.radius,
@@ -86,7 +100,7 @@ impl Editor {
                 0 => pos + Vec3::Y * step,
                 1 => pos - Vec3::Y * step,
                 2 => {
-                    let a = smooth.as_ref().unwrap();
+                    let a = &grid.points;
                     if i % w == 0 || i % w == w - 1 || i < w || i + w >= a.len() {
                         continue;
                     }
@@ -97,7 +111,7 @@ impl Editor {
                 }
                 3 => {
                     if self.mask.is_none() || influence > 0.1 {
-                        v.w = self.layer as f32
+                        updates.push((i, source.truncate().extend(self.layer as f32)))
                     }
                     continue;
                 }
@@ -112,12 +126,17 @@ impl Editor {
                 6 => pos - offset.normalize_or_zero() * step.min(offset.length()),
                 _ => pos - start.normal * (pos - start.point).dot(start.normal) * step.min(1.),
             };
-            *v = new.extend(source.w)
+            updates.push((i, new.extend(source.w)))
+        }
+        for (i, v) in updates {
+            original.save(grid, i);
+            grid.points[i] = v;
         }
         terrain.grid = self.doc.grid.clone();
         if lo[0] < w {
             unsafe { terrain.refresh(&g.gl, lo, hi, self.brush != 3) }
         }
+        self.trim_history();
     }
 }
 

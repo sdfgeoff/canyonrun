@@ -351,7 +351,7 @@ The picker offers **New level**, **Open level** and **Open a copy**.
 While editing, use **File** for these commands and saving. **Close level**
 returns to the picker. **Exit editor** returns to the main menu. Closing or
 replacing a modified level offers Save, Discard and Cancel. **Edit** holds
-Undo and Redo. Escape dismisses a menu or panel and toggles the tools
+Undo and Redo. Terrain strokes retain only touched 32 × 32 blocks. History holds up to 64 edits within a 128 MiB terrain budget, always keeping the latest edit. Escape dismisses a menu or panel and toggles the tools
 when editing. Hiding tools leaves the active tool available in the viewport.
 
 1. **Open level** reads any level JSON. **Open a copy** opens it for editing
@@ -360,7 +360,7 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    endpoint. The default 1024 × 8192 samples at 2 m per pixel span
    2046 × 16382 m between the outermost vertices.
 2. **Save as** writes a JSON document and a matching `.terrain.exr` with
-   half-float XYZ offsets and material coordinates. Save also records the
+   half-float XYZ offsets and material coordinates. On reopening after an interrupted overwrite, the editor restores the previous terrain if the new JSON was never installed. Keep hidden `.canyonrun-*` recovery files next to the map until then. Save also records the
    current camera. Keep external textures and GLBs with the map when moving
    it. They are linked by relative paths. Use **Save as** to keep an
    existing map unchanged.

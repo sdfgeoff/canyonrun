@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::{Kind, WORLD_LAYOUT, WORLD_STRIDE};
 use glow::HasContext;
 type Vertex = (Vec3, Vec3, Vec3, Vec2);
 #[derive(Default, Debug, PartialEq, Deserialize)]
@@ -24,7 +25,13 @@ impl Default for Properties {
         }
     }
 }
+struct Pixels {
+    width: i32,
+    height: i32,
+    rgba: Vec<u8>,
+}
 struct Part {
+    pending: [Option<Pixels>; 3],
     vertices: Vec<Vertex>,
     gpu: Option<(glow::VertexArray, glow::Buffer, f32)>,
     textures: [Option<glow::Texture>; 3],
@@ -34,7 +41,7 @@ struct Part {
 }
 pub struct Model(Vec<Part>);
 impl Model {
-    pub fn load(g: Option<&glow::Context>, path: &Path) -> Result<Self, String> {
+    pub fn decode(path: &Path) -> Result<Self, String> {
         let (doc, buffers, images) =
             gltf::import(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let scene = doc
@@ -109,10 +116,9 @@ impl Model {
                     mr.filter(|t| t.tex_coord() == set).map(|t| t.texture()),
                     normal.filter(|t| t.tex_coord() == set).map(|t| t.texture()),
                 ];
-                let mut textures = [None; 3];
+                let mut pending = std::array::from_fn(|_| None);
                 for (slot, t) in channels.into_iter().enumerate() {
-                    textures[slot] = t.and_then(|t| {
-                        let g = g?;
+                    pending[slot] = t.and_then(|t| {
                         let im = &images[t.source().index()];
                         let channels = match im.format {
                             gltf::image::Format::R8G8B8 => 3,
@@ -136,33 +142,18 @@ impl Model {
                                 ]
                             })
                             .collect();
-                        unsafe {
-                            let tex = g.create_texture().ok()?;
-                            g.bind_texture(glow::TEXTURE_2D, Some(tex));
-                            g.tex_image_2d(
-                                glow::TEXTURE_2D,
-                                0,
-                                if slot == 0 {
-                                    glow::SRGB8_ALPHA8
-                                } else {
-                                    glow::RGBA8
-                                } as i32,
-                                im.width as i32,
-                                im.height as i32,
-                                0,
-                                glow::RGBA,
-                                glow::UNSIGNED_BYTE,
-                                glow::PixelUnpackData::Slice(Some(&pixels)),
-                            );
-                            g.generate_mipmap(glow::TEXTURE_2D);
-                            Some(tex)
-                        }
+                        Some(Pixels {
+                            width: im.width as i32,
+                            height: im.height as i32,
+                            rgba: pixels,
+                        })
                     });
                 }
                 parts.push(Part {
                     gpu: None,
                     vertices,
-                    textures,
+                    textures: [None; 3],
+                    pending,
                     properties: prim
                         .material()
                         .extras()
@@ -177,19 +168,19 @@ impl Model {
         if parts.is_empty() {
             return Err("Expected a static GLB with triangle meshes".into());
         }
-        if let Some(gl) = g {
-            for part in &mut parts {
-                // Keep the small cards in the shared dynamic batch, but upload
-                // large meshes once instead of expanding every copy per view.
-                if part.vertices.len() >= 100
-                    || part.is_water()
-                    || part.textures.iter().any(Option::is_some)
-                {
-                    unsafe { part.upload(gl)? }
-                }
+        Ok(Self(parts))
+    }
+    pub fn load(g: &glow::Context, path: &Path) -> Result<Self, String> {
+        Self::decode(path)?.upload(g)
+    }
+    pub fn upload(mut self, g: &glow::Context) -> Result<Self, String> {
+        for part in &mut self.0 {
+            if let Err(e) = unsafe { part.prepare(g) } {
+                self.dispose(g);
+                return Err(e);
             }
         }
-        Ok(Self(parts))
+        Ok(self)
     }
     pub(super) fn liquid_only(&self) -> bool {
         !self.0.is_empty() && self.0.iter().all(Part::is_water)
@@ -296,19 +287,48 @@ impl Part {
     }
     fn append(&self, mesh: &mut Vec<f32>, pos: Vec3, q: Quat, scale: f32) {
         let m = match self.properties.surface {
-            Surface::Liquid => -1.,
-            Surface::Foliage => -0.42,
-            _ => 2.375,
+            Surface::Liquid => Kind::Liquid,
+            Surface::Foliage => Kind::Foliage,
+            _ => Kind::Prop,
         };
         for &(v, n, c, uv) in &self.vertices {
             mesh.extend((pos + q * v * scale).to_array());
             mesh.extend((q * n).to_array());
             mesh.extend(c.to_array());
-            mesh.extend([m, -self.metal, uv.x, uv.y, self.rough]);
+            mesh.extend([self.metal, 0., uv.x, uv.y, self.rough, m.tag()]);
         }
     }
-    unsafe fn upload(&mut self, g: &glow::Context) -> Result<(), String> {
-        let mut data = Vec::with_capacity(self.vertices.len() * 14);
+    unsafe fn prepare(&mut self, g: &glow::Context) -> Result<(), String> {
+        for (slot, image) in self.pending.iter_mut().enumerate() {
+            let Some(im) = image.take() else { continue };
+            let tex = g.create_texture()?;
+            self.textures[slot] = Some(tex);
+            g.bind_texture(glow::TEXTURE_2D, Some(tex));
+            g.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                if slot == 0 {
+                    glow::SRGB8_ALPHA8
+                } else {
+                    glow::RGBA8
+                } as i32,
+                im.width,
+                im.height,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&im.rgba)),
+            );
+            g.generate_mipmap(glow::TEXTURE_2D);
+        }
+        // Small untextured cards share the dynamic batch.
+        if self.vertices.len() < 100
+            && !self.is_water()
+            && self.textures.iter().all(Option::is_none)
+        {
+            return Ok(());
+        }
+        let mut data = Vec::with_capacity(self.vertices.len() * WORLD_STRIDE);
         self.append(&mut data, Vec3::ZERO, Quat::IDENTITY, 1.);
         let radius = self
             .vertices
@@ -317,7 +337,9 @@ impl Part {
             .fold(0., f32::max)
             .sqrt();
         let vao = g.create_vertex_array()?;
-        let buf = g.create_buffer()?;
+        let buf = g
+            .create_buffer()
+            .inspect_err(|_| g.delete_vertex_array(vao))?;
         g.bind_vertex_array(Some(vao));
         g.bind_buffer(glow::ARRAY_BUFFER, Some(buf));
         g.buffer_data_u8_slice(
@@ -326,9 +348,16 @@ impl Part {
             glow::STATIC_DRAW,
         );
         let mut offset = 0;
-        for (i, n) in [3, 3, 3, 2, 3].into_iter().enumerate() {
+        for (i, n) in WORLD_LAYOUT.into_iter().enumerate() {
             g.enable_vertex_attrib_array(i as u32);
-            g.vertex_attrib_pointer_f32(i as u32, n, glow::FLOAT, false, 56, offset);
+            g.vertex_attrib_pointer_f32(
+                i as u32,
+                n,
+                glow::FLOAT,
+                false,
+                (WORLD_STRIDE * 4) as i32,
+                offset,
+            );
             offset += n * 4;
         }
         self.gpu = Some((vao, buf, radius));
