@@ -14,7 +14,8 @@
       "normal": "../../assets/textures/Lava/4-Lava_NormalGL.png",
       "orm": "../../assets/textures/Lava/4-Lava_ORM.png",
       "metres": 68.67913,
-      "relief": 4.9187384
+      "relief": 4.9187384,
+      "fine_normal": 0.46
     },
     {
       "color": "../../assets/textures/Lava-Cracks/5-Lava-Cracks_Albedo.png",
@@ -22,7 +23,8 @@
       "normal": "../../assets/textures/Lava-Cracks/5-Lava-Cracks_NormalGL.png",
       "orm": "../../assets/textures/Lava-Cracks/5-Lava-Cracks_ORM.png",
       "metres": 77.19483,
-      "relief": 0.8706142
+      "relief": 0.8706142,
+      "fine_normal": 0.46
     },
     {
       "color": "../../assets/textures/basalt/Albedo.png",
@@ -30,7 +32,8 @@
       "normal": "../../assets/textures/basalt/NormalGL.png",
       "orm": "../../assets/textures/basalt/Basalt_ORM.png",
       "metres": 70.0,
-      "relief": 8.0
+      "relief": 8.0,
+      "fine_normal": 0.46
     }
   ],
   "camera": {
@@ -4063,6 +4066,6222 @@
           0.0
         ],
         "scale": 2.600964
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -18.281,
+          -0.035,
+          -18.0
+        ],
+        "rotation": [
+          0.0,
+          350.81,
+          0.0
+        ],
+        "scale": 1.131
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -27.75,
+          -0.035,
+          -36.0
+        ],
+        "rotation": [
+          0.0,
+          14.98,
+          0.0
+        ],
+        "scale": 0.974
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -34.074,
+          -0.035,
+          -150.0
+        ],
+        "rotation": [
+          0.0,
+          45.35,
+          0.0
+        ],
+        "scale": 1.739
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -26.612,
+          -0.035,
+          -168.0
+        ],
+        "rotation": [
+          0.0,
+          182.64,
+          0.0
+        ],
+        "scale": 1.424
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -34.789,
+          -0.035,
+          -294.0
+        ],
+        "rotation": [
+          0.0,
+          168.63,
+          0.0
+        ],
+        "scale": 1.577
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -34.008,
+          -0.035,
+          -300.0
+        ],
+        "rotation": [
+          0.0,
+          257.68,
+          0.0
+        ],
+        "scale": 1.587
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -30.125,
+          -0.035,
+          -354.0
+        ],
+        "rotation": [
+          0.0,
+          131.21,
+          0.0
+        ],
+        "scale": 0.875
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -4.156,
+          -0.035,
+          -486.0
+        ],
+        "rotation": [
+          0.0,
+          234.16,
+          0.0
+        ],
+        "scale": 0.896
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -6.5,
+          -0.035,
+          -498.0
+        ],
+        "rotation": [
+          0.0,
+          284.37,
+          0.0
+        ],
+        "scale": 1.889
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -37.766,
+          -0.035,
+          -624.0
+        ],
+        "rotation": [
+          0.0,
+          310.11,
+          0.0
+        ],
+        "scale": 0.754
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          24.125,
+          -0.035,
+          -702.0
+        ],
+        "rotation": [
+          0.0,
+          302.95,
+          0.0
+        ],
+        "scale": 0.921
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          53.275,
+          -0.035,
+          -810.008
+        ],
+        "rotation": [
+          0.0,
+          279.99,
+          0.0
+        ],
+        "scale": 1.16
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          46.875,
+          -0.035,
+          -822.005
+        ],
+        "rotation": [
+          0.0,
+          72.84,
+          0.0
+        ],
+        "scale": 0.697
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          40.627,
+          -0.035,
+          -840.302
+        ],
+        "rotation": [
+          0.0,
+          42.6,
+          0.0
+        ],
+        "scale": 1.815
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          42.177,
+          -0.035,
+          -858.151
+        ],
+        "rotation": [
+          0.0,
+          158.99,
+          0.0
+        ],
+        "scale": 0.697
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          35.226,
+          -0.035,
+          -979.828
+        ],
+        "rotation": [
+          0.0,
+          51.41,
+          0.0
+        ],
+        "scale": 1.334
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          55.805,
+          -0.035,
+          -1098.0
+        ],
+        "rotation": [
+          0.0,
+          136.29,
+          0.0
+        ],
+        "scale": 1.61
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          58.486,
+          -0.035,
+          -1110.0
+        ],
+        "rotation": [
+          0.0,
+          213.96,
+          0.0
+        ],
+        "scale": 1.602
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          58.224,
+          -0.035,
+          -1128.0
+        ],
+        "rotation": [
+          0.0,
+          326.3,
+          0.0
+        ],
+        "scale": 1.262
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          47.636,
+          -0.035,
+          -1182.0
+        ],
+        "rotation": [
+          0.0,
+          159.67,
+          0.0
+        ],
+        "scale": 1.819
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          34.934,
+          -0.035,
+          -1193.994
+        ],
+        "rotation": [
+          0.0,
+          249.59,
+          0.0
+        ],
+        "scale": 1.084
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          16.277,
+          -0.035,
+          -1296.0
+        ],
+        "rotation": [
+          0.0,
+          308.91,
+          0.0
+        ],
+        "scale": 1.484
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          14.233,
+          -0.035,
+          -1308.0
+        ],
+        "rotation": [
+          0.0,
+          184.81,
+          0.0
+        ],
+        "scale": 1.349
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -15.879,
+          -0.035,
+          -1422.103
+        ],
+        "rotation": [
+          0.0,
+          129.56,
+          0.0
+        ],
+        "scale": 1.9
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -17.937,
+          -0.035,
+          -1434.061
+        ],
+        "rotation": [
+          0.0,
+          134.56,
+          0.0
+        ],
+        "scale": 1.411
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -20.973,
+          -0.035,
+          -1463.839
+        ],
+        "rotation": [
+          0.0,
+          173.16,
+          0.0
+        ],
+        "scale": 2.075
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -21.722,
+          -0.035,
+          -1482.142
+        ],
+        "rotation": [
+          0.0,
+          191.24,
+          0.0
+        ],
+        "scale": 0.8
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -15.844,
+          -0.035,
+          -1500.0
+        ],
+        "rotation": [
+          0.0,
+          299.31,
+          0.0
+        ],
+        "scale": 1.352
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -14.044,
+          -0.035,
+          -1512.0
+        ],
+        "rotation": [
+          0.0,
+          224.8,
+          0.0
+        ],
+        "scale": 0.74
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -20.601,
+          -0.035,
+          -1697.89
+        ],
+        "rotation": [
+          0.0,
+          35.17,
+          0.0
+        ],
+        "scale": 1.069
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -24.445,
+          -0.035,
+          -1703.965
+        ],
+        "rotation": [
+          0.0,
+          120.48,
+          0.0
+        ],
+        "scale": 1.742
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -24.748,
+          -0.035,
+          -1715.901
+        ],
+        "rotation": [
+          0.0,
+          111.79,
+          0.0
+        ],
+        "scale": 1.905
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -23.982,
+          -0.035,
+          -1733.971
+        ],
+        "rotation": [
+          0.0,
+          37.97,
+          0.0
+        ],
+        "scale": 1.389
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -15.608,
+          -0.035,
+          -1859.936
+        ],
+        "rotation": [
+          0.0,
+          236.03,
+          0.0
+        ],
+        "scale": 1.456
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -18.469,
+          -0.035,
+          -1872.021
+        ],
+        "rotation": [
+          0.0,
+          5.29,
+          0.0
+        ],
+        "scale": 0.934
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -21.196,
+          -0.035,
+          -1890.301
+        ],
+        "rotation": [
+          0.0,
+          32.63,
+          0.0
+        ],
+        "scale": 1.069
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -24.407,
+          -0.035,
+          -2004.049
+        ],
+        "rotation": [
+          0.0,
+          325.22,
+          0.0
+        ],
+        "scale": 1.409
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -14.124,
+          -0.035,
+          -2106.0
+        ],
+        "rotation": [
+          0.0,
+          246.96,
+          0.0
+        ],
+        "scale": 1.376
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -9.632,
+          -0.035,
+          -2172.0
+        ],
+        "rotation": [
+          0.0,
+          178.29,
+          0.0
+        ],
+        "scale": 0.749
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.975,
+          -0.035,
+          -2208.0
+        ],
+        "rotation": [
+          0.0,
+          170.65,
+          0.0
+        ],
+        "scale": 1.845
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -16.619,
+          -0.035,
+          -2226.038
+        ],
+        "rotation": [
+          0.0,
+          71.66,
+          0.0
+        ],
+        "scale": 1.381
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -14.605,
+          -0.035,
+          -2358.141
+        ],
+        "rotation": [
+          0.0,
+          135.82,
+          0.0
+        ],
+        "scale": 1.447
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -28.72,
+          -0.035,
+          -2442.184
+        ],
+        "rotation": [
+          0.0,
+          248.79,
+          0.0
+        ],
+        "scale": 0.857
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -14.512,
+          -0.035,
+          -2477.927
+        ],
+        "rotation": [
+          0.0,
+          67.28,
+          0.0
+        ],
+        "scale": 1.02
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          1.594,
+          -0.035,
+          -2634.0
+        ],
+        "rotation": [
+          0.0,
+          247.83,
+          0.0
+        ],
+        "scale": 1.106
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -34.977,
+          -0.035,
+          -2766.0
+        ],
+        "rotation": [
+          0.0,
+          112.89,
+          0.0
+        ],
+        "scale": 1.098
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -39.781,
+          -0.035,
+          -2784.0
+        ],
+        "rotation": [
+          0.0,
+          111.1,
+          0.0
+        ],
+        "scale": 1.663
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -91.875,
+          -0.035,
+          -2904.0
+        ],
+        "rotation": [
+          0.0,
+          119.96,
+          0.0
+        ],
+        "scale": 1.768
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -111.906,
+          -0.035,
+          -2934.0
+        ],
+        "rotation": [
+          0.0,
+          332.45,
+          0.0
+        ],
+        "scale": 2.006
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -113.234,
+          -0.035,
+          -3047.989
+        ],
+        "rotation": [
+          0.0,
+          96.89,
+          0.0
+        ],
+        "scale": 0.949
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -103.77,
+          -0.035,
+          -3180.0
+        ],
+        "rotation": [
+          0.0,
+          351.27,
+          0.0
+        ],
+        "scale": 1.789
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -111.399,
+          -0.035,
+          -3197.997
+        ],
+        "rotation": [
+          0.0,
+          10.29,
+          0.0
+        ],
+        "scale": 1.551
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -113.445,
+          -0.035,
+          -3210.006
+        ],
+        "rotation": [
+          0.0,
+          145.31,
+          0.0
+        ],
+        "scale": 1.566
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -111.027,
+          -0.035,
+          -3221.996
+        ],
+        "rotation": [
+          0.0,
+          76.62,
+          0.0
+        ],
+        "scale": 1.647
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -113.331,
+          -0.035,
+          -3233.995
+        ],
+        "rotation": [
+          0.0,
+          204.41,
+          0.0
+        ],
+        "scale": 0.777
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -117.092,
+          -0.035,
+          -3251.906
+        ],
+        "rotation": [
+          0.0,
+          319.31,
+          0.0
+        ],
+        "scale": 1.091
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -122.737,
+          -0.035,
+          -3360.282
+        ],
+        "rotation": [
+          0.0,
+          106.36,
+          0.0
+        ],
+        "scale": 1.187
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -117.542,
+          -0.035,
+          -3390.204
+        ],
+        "rotation": [
+          0.0,
+          243.99,
+          0.0
+        ],
+        "scale": 1.801
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -113.56,
+          -0.035,
+          -3413.958
+        ],
+        "rotation": [
+          0.0,
+          268.11,
+          0.0
+        ],
+        "scale": 1.826
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -111.165,
+          -0.035,
+          -3425.951
+        ],
+        "rotation": [
+          0.0,
+          308.16,
+          0.0
+        ],
+        "scale": 1.553
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -105.483,
+          -0.035,
+          -3480.002
+        ],
+        "rotation": [
+          0.0,
+          342.32,
+          0.0
+        ],
+        "scale": 1.111
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -122.915,
+          -0.035,
+          -3492.478
+        ],
+        "rotation": [
+          0.0,
+          29.47,
+          0.0
+        ],
+        "scale": 0.959
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -105.459,
+          -0.035,
+          -3569.979
+        ],
+        "rotation": [
+          0.0,
+          49.46,
+          0.0
+        ],
+        "scale": 2.052
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -103.071,
+          -0.035,
+          -3582.004
+        ],
+        "rotation": [
+          0.0,
+          254.25,
+          0.0
+        ],
+        "scale": 1.79
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -92.139,
+          -0.035,
+          -3660.003
+        ],
+        "rotation": [
+          0.0,
+          321.53,
+          0.0
+        ],
+        "scale": 1.526
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -83.43,
+          -0.035,
+          -3702.0
+        ],
+        "rotation": [
+          0.0,
+          304.91,
+          0.0
+        ],
+        "scale": 1.61
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -79.142,
+          -0.035,
+          -3792.004
+        ],
+        "rotation": [
+          0.0,
+          64.34,
+          0.0
+        ],
+        "scale": 1.668
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -76.48,
+          -0.035,
+          -3810.02
+        ],
+        "rotation": [
+          0.0,
+          31.14,
+          0.0
+        ],
+        "scale": 1.476
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -74.862,
+          -0.035,
+          -3822.032
+        ],
+        "rotation": [
+          0.0,
+          124.43,
+          0.0
+        ],
+        "scale": 1.884
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -73.333,
+          -0.035,
+          -3833.981
+        ],
+        "rotation": [
+          0.0,
+          289.95,
+          0.0
+        ],
+        "scale": 1.132
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -42.296,
+          -0.035,
+          -3924.012
+        ],
+        "rotation": [
+          0.0,
+          105.89,
+          0.0
+        ],
+        "scale": 1.32
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -3.293,
+          -0.035,
+          -4026.017
+        ],
+        "rotation": [
+          0.0,
+          221.96,
+          0.0
+        ],
+        "scale": 1.428
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -121.936,
+          -0.035,
+          -4042.921
+        ],
+        "rotation": [
+          0.0,
+          176.84,
+          0.0
+        ],
+        "scale": 1.242
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -109.481,
+          -0.035,
+          -4060.825
+        ],
+        "rotation": [
+          0.0,
+          172.81,
+          0.0
+        ],
+        "scale": 1.45
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -31.398,
+          -0.035,
+          -4090.339
+        ],
+        "rotation": [
+          0.0,
+          84.55,
+          0.0
+        ],
+        "scale": 1.729
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          19.618,
+          -0.035,
+          -4110.0
+        ],
+        "rotation": [
+          0.0,
+          229.9,
+          0.0
+        ],
+        "scale": 1.764
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -52.902,
+          -0.035,
+          -4120.839
+        ],
+        "rotation": [
+          0.0,
+          241.8,
+          0.0
+        ],
+        "scale": 1.324
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -57.515,
+          -0.035,
+          -4234.43
+        ],
+        "rotation": [
+          0.0,
+          197.7,
+          0.0
+        ],
+        "scale": 1.656
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -31.963,
+          -0.035,
+          -4247.627
+        ],
+        "rotation": [
+          0.0,
+          61.68,
+          0.0
+        ],
+        "scale": 0.741
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.439,
+          -0.035,
+          -4259.125
+        ],
+        "rotation": [
+          0.0,
+          201.04,
+          0.0
+        ],
+        "scale": 0.893
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -95.39,
+          -0.035,
+          -4283.501
+        ],
+        "rotation": [
+          0.0,
+          225.89,
+          0.0
+        ],
+        "scale": 1.648
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -46.767,
+          -0.035,
+          -4300.536
+        ],
+        "rotation": [
+          0.0,
+          34.7,
+          0.0
+        ],
+        "scale": 1.6
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          5.698,
+          -0.035,
+          -4451.864
+        ],
+        "rotation": [
+          0.0,
+          15.72,
+          0.0
+        ],
+        "scale": 1.987
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          7.599,
+          -0.035,
+          -4463.957
+        ],
+        "rotation": [
+          0.0,
+          331.33,
+          0.0
+        ],
+        "scale": 1.169
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          6.894,
+          -0.035,
+          -4644.0
+        ],
+        "rotation": [
+          0.0,
+          145.57,
+          0.0
+        ],
+        "scale": 1.645
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          5.421,
+          -0.035,
+          -4656.0
+        ],
+        "rotation": [
+          0.0,
+          150.9,
+          0.0
+        ],
+        "scale": 0.959
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -23.886,
+          -0.035,
+          -4770.42
+        ],
+        "rotation": [
+          0.0,
+          243.34,
+          0.0
+        ],
+        "scale": 1.236
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.006,
+          -0.035,
+          -4889.184
+        ],
+        "rotation": [
+          0.0,
+          120.5,
+          0.0
+        ],
+        "scale": 1.288
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -4.287,
+          -0.035,
+          -4901.917
+        ],
+        "rotation": [
+          0.0,
+          312.83,
+          0.0
+        ],
+        "scale": 1.525
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -2.343,
+          -0.035,
+          -4932.015
+        ],
+        "rotation": [
+          0.0,
+          98.68,
+          0.0
+        ],
+        "scale": 1.927
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          2.042,
+          -0.035,
+          -4950.008
+        ],
+        "rotation": [
+          0.0,
+          75.07,
+          0.0
+        ],
+        "scale": 1.027
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          5.332,
+          -0.035,
+          -4980.002
+        ],
+        "rotation": [
+          0.0,
+          248.51,
+          0.0
+        ],
+        "scale": 1.931
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -24.268,
+          -0.035,
+          -5106.005
+        ],
+        "rotation": [
+          0.0,
+          220.87,
+          0.0
+        ],
+        "scale": 0.803
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -19.699,
+          -0.035,
+          -5118.0
+        ],
+        "rotation": [
+          0.0,
+          90.87,
+          0.0
+        ],
+        "scale": 2.004
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -16.281,
+          -0.035,
+          -5124.0
+        ],
+        "rotation": [
+          0.0,
+          141.81,
+          0.0
+        ],
+        "scale": 1.913
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.156,
+          -0.035,
+          -5136.0
+        ],
+        "rotation": [
+          0.0,
+          310.9,
+          0.0
+        ],
+        "scale": 2.006
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.531,
+          -0.035,
+          -5286.0
+        ],
+        "rotation": [
+          0.0,
+          46.3,
+          0.0
+        ],
+        "scale": 1.566
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -18.984,
+          -0.035,
+          -5292.0
+        ],
+        "rotation": [
+          0.0,
+          2.04,
+          0.0
+        ],
+        "scale": 0.714
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -34.32,
+          -0.035,
+          -5304.0
+        ],
+        "rotation": [
+          0.0,
+          218.71,
+          0.0
+        ],
+        "scale": 0.936
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -47.806,
+          -0.035,
+          -5322.0
+        ],
+        "rotation": [
+          0.0,
+          143.45,
+          0.0
+        ],
+        "scale": 1.433
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          27.312,
+          -0.035,
+          -5520.0
+        ],
+        "rotation": [
+          0.0,
+          109.45,
+          0.0
+        ],
+        "scale": 2.059
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          19.188,
+          -0.035,
+          -5538.0
+        ],
+        "rotation": [
+          0.0,
+          212.75,
+          0.0
+        ],
+        "scale": 1.253
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          28.812,
+          -0.035,
+          -5604.0
+        ],
+        "rotation": [
+          0.0,
+          141.5,
+          0.0
+        ],
+        "scale": 1.407
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          33.938,
+          -0.035,
+          -5616.0
+        ],
+        "rotation": [
+          0.0,
+          307.67,
+          0.0
+        ],
+        "scale": 1.74
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          37.125,
+          -0.035,
+          -5628.0
+        ],
+        "rotation": [
+          0.0,
+          193.56,
+          0.0
+        ],
+        "scale": 0.793
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          6.502,
+          -0.035,
+          -5821.911
+        ],
+        "rotation": [
+          0.0,
+          191.41,
+          0.0
+        ],
+        "scale": 1.311
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          2.869,
+          -0.035,
+          -5828.822
+        ],
+        "rotation": [
+          0.0,
+          302.53,
+          0.0
+        ],
+        "scale": 1.679
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          30.498,
+          -0.035,
+          -5838.091
+        ],
+        "rotation": [
+          0.0,
+          241.84,
+          0.0
+        ],
+        "scale": 0.735
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          32.874,
+          -0.035,
+          -5849.746
+        ],
+        "rotation": [
+          0.0,
+          9.69,
+          0.0
+        ],
+        "scale": 1.078
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          20.336,
+          -0.035,
+          -5922.231
+        ],
+        "rotation": [
+          0.0,
+          246.06,
+          0.0
+        ],
+        "scale": 1.876
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.446,
+          -0.035,
+          -6150.0
+        ],
+        "rotation": [
+          0.0,
+          121.13,
+          0.0
+        ],
+        "scale": 1.124
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -28.287,
+          -0.035,
+          -6162.031
+        ],
+        "rotation": [
+          0.0,
+          57.23,
+          0.0
+        ],
+        "scale": 2.036
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -69.764,
+          -0.035,
+          -6293.677
+        ],
+        "rotation": [
+          0.0,
+          134.56,
+          0.0
+        ],
+        "scale": 1.053
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -55.462,
+          -0.035,
+          -6408.0
+        ],
+        "rotation": [
+          0.0,
+          309.13,
+          0.0
+        ],
+        "scale": 1.18
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -63.426,
+          -0.035,
+          -6468.0
+        ],
+        "rotation": [
+          0.0,
+          318.48,
+          0.0
+        ],
+        "scale": 1.57
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -62.485,
+          -0.035,
+          -6498.0
+        ],
+        "rotation": [
+          0.0,
+          341.6,
+          0.0
+        ],
+        "scale": 1.563
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -64.546,
+          -0.035,
+          -6516.0
+        ],
+        "rotation": [
+          0.0,
+          245.65,
+          0.0
+        ],
+        "scale": 1.699
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -119.614,
+          -0.035,
+          -6725.911
+        ],
+        "rotation": [
+          0.0,
+          102.12,
+          0.0
+        ],
+        "scale": 1.162
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -119.189,
+          -0.035,
+          -6738.019
+        ],
+        "rotation": [
+          0.0,
+          255.01,
+          0.0
+        ],
+        "scale": 1.674
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -119.756,
+          -0.035,
+          -6756.044
+        ],
+        "rotation": [
+          0.0,
+          88.84,
+          0.0
+        ],
+        "scale": 0.877
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -120.731,
+          -0.035,
+          -6762.032
+        ],
+        "rotation": [
+          0.0,
+          218.08,
+          0.0
+        ],
+        "scale": 2.055
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -124.55,
+          -0.035,
+          -6780.056
+        ],
+        "rotation": [
+          0.0,
+          139.51,
+          0.0
+        ],
+        "scale": 0.756
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -126.963,
+          -0.035,
+          -6792.007
+        ],
+        "rotation": [
+          0.0,
+          85.34,
+          0.0
+        ],
+        "scale": 1.531
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -129.188,
+          -0.035,
+          -6809.894
+        ],
+        "rotation": [
+          0.0,
+          356.01,
+          0.0
+        ],
+        "scale": 1.374
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -192.619,
+          -0.035,
+          -6952.194
+        ],
+        "rotation": [
+          0.0,
+          160.89,
+          0.0
+        ],
+        "scale": 0.976
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -103.922,
+          -0.035,
+          -7061.998
+        ],
+        "rotation": [
+          0.0,
+          33.07,
+          0.0
+        ],
+        "scale": 1.833
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -87.966,
+          -0.035,
+          -7157.982
+        ],
+        "rotation": [
+          0.0,
+          227.11,
+          0.0
+        ],
+        "scale": 0.764
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -52.369,
+          -0.035,
+          -7307.966
+        ],
+        "rotation": [
+          0.0,
+          219.49,
+          0.0
+        ],
+        "scale": 1.938
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -33.289,
+          -0.035,
+          -7368.001
+        ],
+        "rotation": [
+          0.0,
+          91.02,
+          0.0
+        ],
+        "scale": 1.52
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -28.807,
+          -0.035,
+          -7380.0
+        ],
+        "rotation": [
+          0.0,
+          306.86,
+          0.0
+        ],
+        "scale": 1.022
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -92.044,
+          -0.035,
+          -7510.581
+        ],
+        "rotation": [
+          0.0,
+          93.05,
+          0.0
+        ],
+        "scale": 1.648
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -113.301,
+          -0.035,
+          -7524.32
+        ],
+        "rotation": [
+          0.0,
+          216.05,
+          0.0
+        ],
+        "scale": 0.997
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -108.261,
+          -0.035,
+          -7543.126
+        ],
+        "rotation": [
+          0.0,
+          346.25,
+          0.0
+        ],
+        "scale": 0.693
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -88.29,
+          -0.035,
+          -7560.611
+        ],
+        "rotation": [
+          0.0,
+          180.05,
+          0.0
+        ],
+        "scale": 1.456
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -75.832,
+          -0.035,
+          -7572.319
+        ],
+        "rotation": [
+          0.0,
+          224.03,
+          0.0
+        ],
+        "scale": 0.81
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -70.031,
+          -0.035,
+          -7591.355
+        ],
+        "rotation": [
+          0.0,
+          195.08,
+          0.0
+        ],
+        "scale": 1.387
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -49.335,
+          -0.035,
+          -7601.793
+        ],
+        "rotation": [
+          0.0,
+          196.93,
+          0.0
+        ],
+        "scale": 1.221
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -32.045,
+          -0.035,
+          -7613.909
+        ],
+        "rotation": [
+          0.0,
+          143.45,
+          0.0
+        ],
+        "scale": 1.883
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -47.58,
+          -0.035,
+          -7679.845
+        ],
+        "rotation": [
+          0.0,
+          243.59,
+          0.0
+        ],
+        "scale": 1.167
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -48.137,
+          -0.035,
+          -7697.645
+        ],
+        "rotation": [
+          0.0,
+          345.19,
+          0.0
+        ],
+        "scale": 0.901
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -44.424,
+          -0.035,
+          -7734.111
+        ],
+        "rotation": [
+          0.0,
+          129.71,
+          0.0
+        ],
+        "scale": 1.458
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -5.646,
+          -0.035,
+          -8040.0
+        ],
+        "rotation": [
+          0.0,
+          17.3,
+          0.0
+        ],
+        "scale": 1.71
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -7.445,
+          -0.035,
+          -8058.0
+        ],
+        "rotation": [
+          0.0,
+          94.95,
+          0.0
+        ],
+        "scale": 1.996
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -16.829,
+          -0.035,
+          -8075.997
+        ],
+        "rotation": [
+          0.0,
+          46.56,
+          0.0
+        ],
+        "scale": 1.14
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -21.096,
+          -0.035,
+          -8093.998
+        ],
+        "rotation": [
+          0.0,
+          189.31,
+          0.0
+        ],
+        "scale": 1.963
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -25.186,
+          -0.035,
+          -8111.824
+        ],
+        "rotation": [
+          0.0,
+          300.69,
+          0.0
+        ],
+        "scale": 0.959
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -32.924,
+          -0.035,
+          -8135.712
+        ],
+        "rotation": [
+          0.0,
+          272.15,
+          0.0
+        ],
+        "scale": 1.316
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -43.626,
+          -0.035,
+          -8267.609
+        ],
+        "rotation": [
+          0.0,
+          144.18,
+          0.0
+        ],
+        "scale": 0.93
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -42.903,
+          -0.035,
+          -8279.915
+        ],
+        "rotation": [
+          0.0,
+          245.26,
+          0.0
+        ],
+        "scale": 1.173
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -41.853,
+          -0.035,
+          -8291.859
+        ],
+        "rotation": [
+          0.0,
+          12.35,
+          0.0
+        ],
+        "scale": 1.893
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -45.834,
+          -0.035,
+          -8424.06
+        ],
+        "rotation": [
+          0.0,
+          258.59,
+          0.0
+        ],
+        "scale": 1.422
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -41.221,
+          -0.035,
+          -8442.003
+        ],
+        "rotation": [
+          0.0,
+          233.28,
+          0.0
+        ],
+        "scale": 1.594
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -54.298,
+          -0.035,
+          -8520.29
+        ],
+        "rotation": [
+          0.0,
+          216.63,
+          0.0
+        ],
+        "scale": 1.31
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -13.844,
+          -0.035,
+          -8634.0
+        ],
+        "rotation": [
+          0.0,
+          3.13,
+          0.0
+        ],
+        "scale": 1.89
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          5.875,
+          -0.035,
+          -8700.0
+        ],
+        "rotation": [
+          0.0,
+          87.28,
+          0.0
+        ],
+        "scale": 0.896
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          18.875,
+          -0.035,
+          -8832.0
+        ],
+        "rotation": [
+          0.0,
+          348.53,
+          0.0
+        ],
+        "scale": 1.747
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          43.125,
+          -0.035,
+          -9042.0
+        ],
+        "rotation": [
+          0.0,
+          256.8,
+          0.0
+        ],
+        "scale": 0.937
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          63.062,
+          -0.035,
+          -9126.0
+        ],
+        "rotation": [
+          0.0,
+          111.14,
+          0.0
+        ],
+        "scale": 0.983
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          49.875,
+          -0.035,
+          -9234.0
+        ],
+        "rotation": [
+          0.0,
+          132.09,
+          0.0
+        ],
+        "scale": 1.722
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          9.219,
+          -0.035,
+          -9336.0
+        ],
+        "rotation": [
+          0.0,
+          359.8,
+          0.0
+        ],
+        "scale": 1.246
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          13.875,
+          -0.035,
+          -9348.0
+        ],
+        "rotation": [
+          0.0,
+          169.64,
+          0.0
+        ],
+        "scale": 1.879
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          40.706,
+          -0.035,
+          -9479.994
+        ],
+        "rotation": [
+          0.0,
+          355.25,
+          0.0
+        ],
+        "scale": 1.715
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          16.392,
+          -0.035,
+          -9593.919
+        ],
+        "rotation": [
+          0.0,
+          290.2,
+          0.0
+        ],
+        "scale": 0.974
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          13.712,
+          -0.035,
+          -9611.194
+        ],
+        "rotation": [
+          0.0,
+          121.45,
+          0.0
+        ],
+        "scale": 1.742
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -2.523,
+          -0.035,
+          -9671.611
+        ],
+        "rotation": [
+          0.0,
+          142.54,
+          0.0
+        ],
+        "scale": 1.723
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -83.272,
+          -0.035,
+          -9822.74
+        ],
+        "rotation": [
+          0.0,
+          339.59,
+          0.0
+        ],
+        "scale": 1.917
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -131.366,
+          -0.035,
+          -9841.163
+        ],
+        "rotation": [
+          0.0,
+          233.2,
+          0.0
+        ],
+        "scale": 1.938
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -73.575,
+          -0.035,
+          -10008.0
+        ],
+        "rotation": [
+          0.0,
+          67.52,
+          0.0
+        ],
+        "scale": 0.772
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -80.212,
+          -0.035,
+          -10026.0
+        ],
+        "rotation": [
+          0.0,
+          30.43,
+          0.0
+        ],
+        "scale": 0.862
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -116.333,
+          -0.035,
+          -10157.333
+        ],
+        "rotation": [
+          0.0,
+          326.07,
+          0.0
+        ],
+        "scale": 1.259
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -114.276,
+          -0.035,
+          -10169.676
+        ],
+        "rotation": [
+          0.0,
+          7.39,
+          0.0
+        ],
+        "scale": 1.501
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -71.797,
+          -0.035,
+          -10404.0
+        ],
+        "rotation": [
+          0.0,
+          23.99,
+          0.0
+        ],
+        "scale": 0.875
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -69.838,
+          -0.035,
+          -10434.0
+        ],
+        "rotation": [
+          0.0,
+          213.65,
+          0.0
+        ],
+        "scale": 0.932
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -71.601,
+          -0.035,
+          -10517.99
+        ],
+        "rotation": [
+          0.0,
+          314.26,
+          0.0
+        ],
+        "scale": 1.968
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -72.119,
+          -0.035,
+          -10523.996
+        ],
+        "rotation": [
+          0.0,
+          317.72,
+          0.0
+        ],
+        "scale": 1.202
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -80.806,
+          -0.035,
+          -10649.419
+        ],
+        "rotation": [
+          0.0,
+          124.27,
+          0.0
+        ],
+        "scale": 0.763
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -79.054,
+          -0.035,
+          -10794.624
+        ],
+        "rotation": [
+          0.0,
+          351.77,
+          0.0
+        ],
+        "scale": 1.015
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -73.156,
+          -0.035,
+          -10806.143
+        ],
+        "rotation": [
+          0.0,
+          314.34,
+          0.0
+        ],
+        "scale": 0.924
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -48.776,
+          -0.035,
+          -10938.0
+        ],
+        "rotation": [
+          0.0,
+          320.31,
+          0.0
+        ],
+        "scale": 1.118
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -35.959,
+          -0.035,
+          -11045.994
+        ],
+        "rotation": [
+          0.0,
+          96.21,
+          0.0
+        ],
+        "scale": 1.461
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -78.938,
+          -0.035,
+          -11160.0
+        ],
+        "rotation": [
+          0.0,
+          225.69,
+          0.0
+        ],
+        "scale": 2.06
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -77.828,
+          -0.035,
+          -11178.0
+        ],
+        "rotation": [
+          0.0,
+          190.22,
+          0.0
+        ],
+        "scale": 1.194
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -64.516,
+          -0.035,
+          -11196.0
+        ],
+        "rotation": [
+          0.0,
+          198.75,
+          0.0
+        ],
+        "scale": 1.556
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -33.289,
+          -0.035,
+          -11340.0
+        ],
+        "rotation": [
+          0.0,
+          89.88,
+          0.0
+        ],
+        "scale": 0.692
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -44.986,
+          -0.035,
+          -11370.0
+        ],
+        "rotation": [
+          0.0,
+          289.92,
+          0.0
+        ],
+        "scale": 0.692
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -61.102,
+          -0.035,
+          -11406.0
+        ],
+        "rotation": [
+          0.0,
+          168.43,
+          0.0
+        ],
+        "scale": 0.872
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -62.266,
+          -0.035,
+          -11418.0
+        ],
+        "rotation": [
+          0.0,
+          32.65,
+          0.0
+        ],
+        "scale": 1.958
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -75.812,
+          -0.035,
+          -11598.0
+        ],
+        "rotation": [
+          0.0,
+          10.66,
+          0.0
+        ],
+        "scale": 1.297
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -92.878,
+          -0.035,
+          -11616.034
+        ],
+        "rotation": [
+          0.0,
+          311.86,
+          0.0
+        ],
+        "scale": 1.56
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -90.378,
+          -0.035,
+          -11706.0
+        ],
+        "rotation": [
+          0.0,
+          298.06,
+          0.0
+        ],
+        "scale": 1.43
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -96.874,
+          -0.035,
+          -11718.1
+        ],
+        "rotation": [
+          0.0,
+          166.43,
+          0.0
+        ],
+        "scale": 1.504
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -82.058,
+          -0.035,
+          -11736.0
+        ],
+        "rotation": [
+          0.0,
+          136.03,
+          0.0
+        ],
+        "scale": 1.395
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -75.956,
+          -0.035,
+          -11747.987
+        ],
+        "rotation": [
+          0.0,
+          61.56,
+          0.0
+        ],
+        "scale": 1.996
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -69.59,
+          -0.035,
+          -11766.0
+        ],
+        "rotation": [
+          0.0,
+          279.12,
+          0.0
+        ],
+        "scale": 0.943
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -52.59,
+          -0.035,
+          -11909.999
+        ],
+        "rotation": [
+          0.0,
+          103.03,
+          0.0
+        ],
+        "scale": 1.883
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -51.008,
+          -0.035,
+          -11921.996
+        ],
+        "rotation": [
+          0.0,
+          77.05,
+          0.0
+        ],
+        "scale": 0.725
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -52.655,
+          -0.035,
+          -11933.951
+        ],
+        "rotation": [
+          0.0,
+          279.81,
+          0.0
+        ],
+        "scale": 0.912
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -53.766,
+          -0.035,
+          -11945.761
+        ],
+        "rotation": [
+          0.0,
+          56.28,
+          0.0
+        ],
+        "scale": 0.828
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -36.073,
+          -0.035,
+          -12096.513
+        ],
+        "rotation": [
+          0.0,
+          71.85,
+          0.0
+        ],
+        "scale": 1.482
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.223,
+          -0.035,
+          -12180.22
+        ],
+        "rotation": [
+          0.0,
+          210.52,
+          0.0
+        ],
+        "scale": 1.928
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -4.917,
+          -0.035,
+          -12192.134
+        ],
+        "rotation": [
+          0.0,
+          16.66,
+          0.0
+        ],
+        "scale": 1.035
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -1.784,
+          -0.035,
+          -12204.038
+        ],
+        "rotation": [
+          0.0,
+          236.52,
+          0.0
+        ],
+        "scale": 0.944
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          9.13,
+          -0.035,
+          -12240.004
+        ],
+        "rotation": [
+          0.0,
+          260.61,
+          0.0
+        ],
+        "scale": 1.578
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          13.694,
+          -0.035,
+          -12252.009
+        ],
+        "rotation": [
+          0.0,
+          72.92,
+          0.0
+        ],
+        "scale": 0.972
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          38.523,
+          -0.035,
+          -12456.0
+        ],
+        "rotation": [
+          0.0,
+          221.94,
+          0.0
+        ],
+        "scale": 0.779
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          31.605,
+          -0.035,
+          -12467.975
+        ],
+        "rotation": [
+          0.0,
+          14.57,
+          0.0
+        ],
+        "scale": 1.225
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          27.774,
+          -0.035,
+          -12479.747
+        ],
+        "rotation": [
+          0.0,
+          183.6,
+          0.0
+        ],
+        "scale": 1.678
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          27.017,
+          -0.035,
+          -12491.887
+        ],
+        "rotation": [
+          0.0,
+          139.12,
+          0.0
+        ],
+        "scale": 1.918
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          28.139,
+          -0.035,
+          -12509.605
+        ],
+        "rotation": [
+          0.0,
+          342.11,
+          0.0
+        ],
+        "scale": 1.745
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -9.873,
+          -0.035,
+          -12623.604
+        ],
+        "rotation": [
+          0.0,
+          280.1,
+          0.0
+        ],
+        "scale": 1.155
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          22.967,
+          -0.035,
+          -12850.475
+        ],
+        "rotation": [
+          0.0,
+          227.53,
+          0.0
+        ],
+        "scale": 1.817
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          43.285,
+          -0.035,
+          -12923.066
+        ],
+        "rotation": [
+          0.0,
+          227.14,
+          0.0
+        ],
+        "scale": 1.133
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -19.996,
+          -0.035,
+          -13054.935
+        ],
+        "rotation": [
+          0.0,
+          136.83,
+          0.0
+        ],
+        "scale": 1.839
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -104.646,
+          -0.035,
+          -13170.206
+        ],
+        "rotation": [
+          0.0,
+          79.49,
+          0.0
+        ],
+        "scale": 1.283
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -101.585,
+          -0.035,
+          -13183.357
+        ],
+        "rotation": [
+          0.0,
+          30.71,
+          0.0
+        ],
+        "scale": 2.098
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -43.387,
+          -0.035,
+          -13200.219
+        ],
+        "rotation": [
+          0.0,
+          276.7,
+          0.0
+        ],
+        "scale": 1.888
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -24.872,
+          -0.035,
+          -13284.011
+        ],
+        "rotation": [
+          0.0,
+          256.05,
+          0.0
+        ],
+        "scale": 1.97
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -28.897,
+          -0.035,
+          -13362.0
+        ],
+        "rotation": [
+          0.0,
+          90.46,
+          0.0
+        ],
+        "scale": 1.115
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -52.65,
+          -0.035,
+          -13476.001
+        ],
+        "rotation": [
+          0.0,
+          7.12,
+          0.0
+        ],
+        "scale": 2.04
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -54.441,
+          -0.035,
+          -13553.783
+        ],
+        "rotation": [
+          0.0,
+          296.8,
+          0.0
+        ],
+        "scale": 1.173
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -52.21,
+          -0.035,
+          -13589.978
+        ],
+        "rotation": [
+          0.0,
+          66.97,
+          0.0
+        ],
+        "scale": 1.919
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -42.553,
+          -0.035,
+          -13662.0
+        ],
+        "rotation": [
+          0.0,
+          311.22,
+          0.0
+        ],
+        "scale": 2.098
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -41.772,
+          -0.035,
+          -13674.0
+        ],
+        "rotation": [
+          0.0,
+          245.18,
+          0.0
+        ],
+        "scale": 1.608
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -40.301,
+          -0.035,
+          -13692.0
+        ],
+        "rotation": [
+          0.0,
+          120.68,
+          0.0
+        ],
+        "scale": 1.173
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -39.331,
+          -0.035,
+          -13704.0
+        ],
+        "rotation": [
+          0.0,
+          190.11,
+          0.0
+        ],
+        "scale": 1.033
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -54.057,
+          -0.035,
+          -13812.002
+        ],
+        "rotation": [
+          0.0,
+          67.46,
+          0.0
+        ],
+        "scale": 1.675
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -65.636,
+          -0.035,
+          -13944.102
+        ],
+        "rotation": [
+          0.0,
+          175.27,
+          0.0
+        ],
+        "scale": 1.799
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -91.008,
+          -0.035,
+          -14069.989
+        ],
+        "rotation": [
+          0.0,
+          43.18,
+          0.0
+        ],
+        "scale": 1.923
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -82.197,
+          -0.035,
+          -14081.998
+        ],
+        "rotation": [
+          0.0,
+          333.16,
+          0.0
+        ],
+        "scale": 1.264
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -76.266,
+          -0.035,
+          -14094.0
+        ],
+        "rotation": [
+          0.0,
+          171.09,
+          0.0
+        ],
+        "scale": 1.483
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -28.391,
+          -0.035,
+          -14238.0
+        ],
+        "rotation": [
+          0.0,
+          231.17,
+          0.0
+        ],
+        "scale": 1.829
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -33.078,
+          -0.035,
+          -14250.0
+        ],
+        "rotation": [
+          0.0,
+          194.18,
+          0.0
+        ],
+        "scale": 1.512
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -41.211,
+          -0.035,
+          -14304.0
+        ],
+        "rotation": [
+          0.0,
+          248.18,
+          0.0
+        ],
+        "scale": 0.914
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -36.32,
+          -0.035,
+          -14322.0
+        ],
+        "rotation": [
+          0.0,
+          3.58,
+          0.0
+        ],
+        "scale": 1.635
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -30.984,
+          -0.035,
+          -14334.0
+        ],
+        "rotation": [
+          0.0,
+          242.03,
+          0.0
+        ],
+        "scale": 1.693
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          20.25,
+          -0.035,
+          -90.0
+        ],
+        "rotation": [
+          0.0,
+          174.28,
+          0.0
+        ],
+        "scale": 1.916
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          26.589,
+          -0.035,
+          -156.0
+        ],
+        "rotation": [
+          0.0,
+          262.61,
+          0.0
+        ],
+        "scale": 0.927
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          39.742,
+          -0.035,
+          -432.0
+        ],
+        "rotation": [
+          0.0,
+          340.28,
+          0.0
+        ],
+        "scale": 1.44
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          47.857,
+          -0.035,
+          -450.0
+        ],
+        "rotation": [
+          0.0,
+          15.2,
+          0.0
+        ],
+        "scale": 0.709
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          49.224,
+          -0.035,
+          -462.0
+        ],
+        "rotation": [
+          0.0,
+          303.08,
+          0.0
+        ],
+        "scale": 0.711
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          51.641,
+          -0.035,
+          -480.0
+        ],
+        "rotation": [
+          0.0,
+          52.56,
+          0.0
+        ],
+        "scale": 0.84
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          57.844,
+          -0.035,
+          -546.0
+        ],
+        "rotation": [
+          0.0,
+          42.56,
+          0.0
+        ],
+        "scale": 1.427
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          55.07,
+          -0.035,
+          -558.0
+        ],
+        "rotation": [
+          0.0,
+          287.27,
+          0.0
+        ],
+        "scale": 0.875
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          51.199,
+          -0.035,
+          -564.0
+        ],
+        "rotation": [
+          0.0,
+          259.31,
+          0.0
+        ],
+        "scale": 0.749
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          82.344,
+          -0.035,
+          -660.0
+        ],
+        "rotation": [
+          0.0,
+          187.76,
+          0.0
+        ],
+        "scale": 0.917
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          99.844,
+          -0.035,
+          -738.0
+        ],
+        "rotation": [
+          0.0,
+          353.86,
+          0.0
+        ],
+        "scale": 1.494
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          100.406,
+          -0.035,
+          -750.0
+        ],
+        "rotation": [
+          0.0,
+          111.9,
+          0.0
+        ],
+        "scale": 1.429
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          101.0,
+          -0.035,
+          -768.0
+        ],
+        "rotation": [
+          0.0,
+          208.56,
+          0.0
+        ],
+        "scale": 1.355
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          117.577,
+          -0.035,
+          -899.94
+        ],
+        "rotation": [
+          0.0,
+          192.84,
+          0.0
+        ],
+        "scale": 1.508
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          137.364,
+          -0.035,
+          -978.832
+        ],
+        "rotation": [
+          0.0,
+          249.05,
+          0.0
+        ],
+        "scale": 1.517
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          134.004,
+          -0.035,
+          -990.367
+        ],
+        "rotation": [
+          0.0,
+          323.4,
+          0.0
+        ],
+        "scale": 0.945
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          119.893,
+          -0.035,
+          -1061.96
+        ],
+        "rotation": [
+          0.0,
+          303.04,
+          0.0
+        ],
+        "scale": 1.785
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          114.123,
+          -0.035,
+          -1080.0
+        ],
+        "rotation": [
+          0.0,
+          217.48,
+          0.0
+        ],
+        "scale": 0.944
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          82.019,
+          -0.035,
+          -1194.0
+        ],
+        "rotation": [
+          0.0,
+          52.11,
+          0.0
+        ],
+        "scale": 1.078
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          79.71,
+          -0.035,
+          -1218.0
+        ],
+        "rotation": [
+          0.0,
+          11.54,
+          0.0
+        ],
+        "scale": 1.866
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          51.181,
+          -0.035,
+          -1344.0
+        ],
+        "rotation": [
+          0.0,
+          10.59,
+          0.0
+        ],
+        "scale": 1.959
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          47.961,
+          -0.035,
+          -1362.0
+        ],
+        "rotation": [
+          0.0,
+          106.71,
+          0.0
+        ],
+        "scale": 1.927
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          48.876,
+          -0.035,
+          -1380.0
+        ],
+        "rotation": [
+          0.0,
+          68.28,
+          0.0
+        ],
+        "scale": 0.749
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          34.479,
+          -0.035,
+          -1578.0
+        ],
+        "rotation": [
+          0.0,
+          261.21,
+          0.0
+        ],
+        "scale": 1.527
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          39.199,
+          -0.035,
+          -1698.0
+        ],
+        "rotation": [
+          0.0,
+          246.35,
+          0.0
+        ],
+        "scale": 0.84
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          77.066,
+          -0.035,
+          -1732.933
+        ],
+        "rotation": [
+          0.0,
+          306.84,
+          0.0
+        ],
+        "scale": 1.566
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          90.381,
+          -0.035,
+          -1853.048
+        ],
+        "rotation": [
+          0.0,
+          273.63,
+          0.0
+        ],
+        "scale": 1.185
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          161.471,
+          -0.035,
+          -1858.67
+        ],
+        "rotation": [
+          0.0,
+          317.76,
+          0.0
+        ],
+        "scale": 1.339
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          160.268,
+          -0.035,
+          -1870.535
+        ],
+        "rotation": [
+          0.0,
+          100.61,
+          0.0
+        ],
+        "scale": 0.779
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          52.499,
+          -0.035,
+          -1979.623
+        ],
+        "rotation": [
+          0.0,
+          131.42,
+          0.0
+        ],
+        "scale": 1.557
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          31.109,
+          -0.035,
+          -2100.0
+        ],
+        "rotation": [
+          0.0,
+          40.16,
+          0.0
+        ],
+        "scale": 1.398
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          31.139,
+          -0.035,
+          -2189.995
+        ],
+        "rotation": [
+          0.0,
+          352.99,
+          0.0
+        ],
+        "scale": 1.097
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          67.242,
+          -0.035,
+          -2304.999
+        ],
+        "rotation": [
+          0.0,
+          229.19,
+          0.0
+        ],
+        "scale": 1.355
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          67.151,
+          -0.035,
+          -2316.517
+        ],
+        "rotation": [
+          0.0,
+          352.33,
+          0.0
+        ],
+        "scale": 1.087
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          50.549,
+          -0.035,
+          -2448.086
+        ],
+        "rotation": [
+          0.0,
+          224.82,
+          0.0
+        ],
+        "scale": 1.075
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          51.327,
+          -0.035,
+          -2471.938
+        ],
+        "rotation": [
+          0.0,
+          104.21,
+          0.0
+        ],
+        "scale": 0.96
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          55.24,
+          -0.035,
+          -2478.01
+        ],
+        "rotation": [
+          0.0,
+          146.22,
+          0.0
+        ],
+        "scale": 1.407
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          57.586,
+          -0.035,
+          -2604.0
+        ],
+        "rotation": [
+          0.0,
+          277.66,
+          0.0
+        ],
+        "scale": 1.039
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          10.562,
+          -0.035,
+          -2760.0
+        ],
+        "rotation": [
+          0.0,
+          202.46,
+          0.0
+        ],
+        "scale": 1.56
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          9.719,
+          -0.035,
+          -2772.0
+        ],
+        "rotation": [
+          0.0,
+          110.95,
+          0.0
+        ],
+        "scale": 0.955
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -11.656,
+          -0.035,
+          -2898.0
+        ],
+        "rotation": [
+          0.0,
+          79.8,
+          0.0
+        ],
+        "scale": 1.286
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -48.625,
+          -0.035,
+          -2988.0
+        ],
+        "rotation": [
+          0.0,
+          307.72,
+          0.0
+        ],
+        "scale": 1.644
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -55.125,
+          -0.035,
+          -3012.0
+        ],
+        "rotation": [
+          0.0,
+          110.23,
+          0.0
+        ],
+        "scale": 1.301
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -47.938,
+          -0.035,
+          -3030.0
+        ],
+        "rotation": [
+          0.0,
+          45.71,
+          0.0
+        ],
+        "scale": 0.935
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -42.774,
+          -0.035,
+          -3090.194
+        ],
+        "rotation": [
+          0.0,
+          304.21,
+          0.0
+        ],
+        "scale": 1.009
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -44.207,
+          -0.035,
+          -3102.28
+        ],
+        "rotation": [
+          0.0,
+          120.4,
+          0.0
+        ],
+        "scale": 0.922
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -47.89,
+          -0.035,
+          -3204.726
+        ],
+        "rotation": [
+          0.0,
+          88.46,
+          0.0
+        ],
+        "scale": 0.841
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -43.617,
+          -0.035,
+          -3222.959
+        ],
+        "rotation": [
+          0.0,
+          358.04,
+          0.0
+        ],
+        "scale": 1.302
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -44.453,
+          -0.035,
+          -3335.852
+        ],
+        "rotation": [
+          0.0,
+          77.92,
+          0.0
+        ],
+        "scale": 2.087
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          15.671,
+          -0.035,
+          -3348.696
+        ],
+        "rotation": [
+          0.0,
+          350.74,
+          0.0
+        ],
+        "scale": 0.962
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -49.824,
+          -0.035,
+          -3474.0
+        ],
+        "rotation": [
+          0.0,
+          298.23,
+          0.0
+        ],
+        "scale": 1.736
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -48.853,
+          -0.035,
+          -3486.0
+        ],
+        "rotation": [
+          0.0,
+          349.89,
+          0.0
+        ],
+        "scale": 1.662
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -48.882,
+          -0.035,
+          -3575.996
+        ],
+        "rotation": [
+          0.0,
+          271.68,
+          0.0
+        ],
+        "scale": 0.739
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -44.019,
+          -0.035,
+          -3708.0
+        ],
+        "rotation": [
+          0.0,
+          45.39,
+          0.0
+        ],
+        "scale": 2.027
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -10.051,
+          -0.035,
+          -3821.981
+        ],
+        "rotation": [
+          0.0,
+          349.92,
+          0.0
+        ],
+        "scale": 2.076
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          43.7,
+          -0.035,
+          -3995.92
+        ],
+        "rotation": [
+          0.0,
+          261.55,
+          0.0
+        ],
+        "scale": 2.068
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          46.26,
+          -0.035,
+          -4050.0
+        ],
+        "rotation": [
+          0.0,
+          231.41,
+          0.0
+        ],
+        "scale": 0.955
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          49.817,
+          -0.035,
+          -4062.0
+        ],
+        "rotation": [
+          0.0,
+          1.88,
+          0.0
+        ],
+        "scale": 1.424
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          52.124,
+          -0.035,
+          -4080.0
+        ],
+        "rotation": [
+          0.0,
+          277.05,
+          0.0
+        ],
+        "scale": 1.564
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          66.883,
+          -0.035,
+          -4152.0
+        ],
+        "rotation": [
+          0.0,
+          36.83,
+          0.0
+        ],
+        "scale": 1.064
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          80.304,
+          -0.035,
+          -4218.0
+        ],
+        "rotation": [
+          0.0,
+          339.22,
+          0.0
+        ],
+        "scale": 1.32
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          86.544,
+          -0.035,
+          -4289.985
+        ],
+        "rotation": [
+          0.0,
+          280.56,
+          0.0
+        ],
+        "scale": 1.465
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          85.729,
+          -0.035,
+          -4308.018
+        ],
+        "rotation": [
+          0.0,
+          101.48,
+          0.0
+        ],
+        "scale": 1.394
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          88.661,
+          -0.035,
+          -4391.79
+        ],
+        "rotation": [
+          0.0,
+          114.8,
+          0.0
+        ],
+        "scale": 1.108
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          62.976,
+          -0.035,
+          -4470.0
+        ],
+        "rotation": [
+          0.0,
+          325.66,
+          0.0
+        ],
+        "scale": 2.024
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          60.655,
+          -0.035,
+          -4475.993
+        ],
+        "rotation": [
+          0.0,
+          225.43,
+          0.0
+        ],
+        "scale": 1.759
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          46.856,
+          -0.035,
+          -4590.0
+        ],
+        "rotation": [
+          0.0,
+          103.38,
+          0.0
+        ],
+        "scale": 2.041
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          45.442,
+          -0.035,
+          -4608.0
+        ],
+        "rotation": [
+          0.0,
+          315.13,
+          0.0
+        ],
+        "scale": 1.778
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          59.475,
+          -0.035,
+          -4704.214
+        ],
+        "rotation": [
+          0.0,
+          273.13,
+          0.0
+        ],
+        "scale": 1.98
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          66.824,
+          -0.035,
+          -4722.404
+        ],
+        "rotation": [
+          0.0,
+          206.38,
+          0.0
+        ],
+        "scale": 1.168
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          61.895,
+          -0.035,
+          -4727.943
+        ],
+        "rotation": [
+          0.0,
+          54.2,
+          0.0
+        ],
+        "scale": 1.381
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          68.678,
+          -0.035,
+          -4745.619
+        ],
+        "rotation": [
+          0.0,
+          86.37,
+          0.0
+        ],
+        "scale": 1.026
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          78.715,
+          -0.035,
+          -4806.561
+        ],
+        "rotation": [
+          0.0,
+          180.28,
+          0.0
+        ],
+        "scale": 1.139
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          73.881,
+          -0.035,
+          -4824.262
+        ],
+        "rotation": [
+          0.0,
+          331.54,
+          0.0
+        ],
+        "scale": 1.518
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          86.783,
+          -0.035,
+          -4892.416
+        ],
+        "rotation": [
+          0.0,
+          56.99,
+          0.0
+        ],
+        "scale": 2.004
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          68.768,
+          -0.035,
+          -4962.598
+        ],
+        "rotation": [
+          0.0,
+          302.92,
+          0.0
+        ],
+        "scale": 1.679
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          39.422,
+          -0.035,
+          -5124.0
+        ],
+        "rotation": [
+          0.0,
+          294.51,
+          0.0
+        ],
+        "scale": 1.82
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          44.719,
+          -0.035,
+          -5136.0
+        ],
+        "rotation": [
+          0.0,
+          162.77,
+          0.0
+        ],
+        "scale": 1.206
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          67.156,
+          -0.035,
+          -5244.0
+        ],
+        "rotation": [
+          0.0,
+          129.32,
+          0.0
+        ],
+        "scale": 1.238
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          67.109,
+          -0.035,
+          -5256.0
+        ],
+        "rotation": [
+          0.0,
+          97.81,
+          0.0
+        ],
+        "scale": 1.215
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          49.608,
+          -0.035,
+          -5382.0
+        ],
+        "rotation": [
+          0.0,
+          8.48,
+          0.0
+        ],
+        "scale": 1.925
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          52.551,
+          -0.035,
+          -5394.0
+        ],
+        "rotation": [
+          0.0,
+          147.9,
+          0.0
+        ],
+        "scale": 0.818
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          48.106,
+          -0.035,
+          -5412.0
+        ],
+        "rotation": [
+          0.0,
+          167.11,
+          0.0
+        ],
+        "scale": 1.407
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          87.156,
+          -0.035,
+          -5490.0
+        ],
+        "rotation": [
+          0.0,
+          87.24,
+          0.0
+        ],
+        "scale": 1.227
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          87.875,
+          -0.035,
+          -5502.0
+        ],
+        "rotation": [
+          0.0,
+          182.73,
+          0.0
+        ],
+        "scale": 1.354
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          85.281,
+          -0.035,
+          -5514.0
+        ],
+        "rotation": [
+          0.0,
+          234.59,
+          0.0
+        ],
+        "scale": 1.864
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          119.83,
+          -0.035,
+          -5748.246
+        ],
+        "rotation": [
+          0.0,
+          325.84,
+          0.0
+        ],
+        "scale": 1.913
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          103.58,
+          -0.035,
+          -5867.989
+        ],
+        "rotation": [
+          0.0,
+          167.23,
+          0.0
+        ],
+        "scale": 1.945
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          97.977,
+          -0.035,
+          -5885.969
+        ],
+        "rotation": [
+          0.0,
+          33.01,
+          0.0
+        ],
+        "scale": 1.751
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          92.003,
+          -0.035,
+          -5897.986
+        ],
+        "rotation": [
+          0.0,
+          290.74,
+          0.0
+        ],
+        "scale": 0.843
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          56.867,
+          -0.035,
+          -6018.0
+        ],
+        "rotation": [
+          0.0,
+          105.23,
+          0.0
+        ],
+        "scale": 1.159
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          52.73,
+          -0.035,
+          -6036.0
+        ],
+        "rotation": [
+          0.0,
+          26.72,
+          0.0
+        ],
+        "scale": 2.045
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          68.296,
+          -0.035,
+          -6096.922
+        ],
+        "rotation": [
+          0.0,
+          283.2,
+          0.0
+        ],
+        "scale": 0.744
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          33.965,
+          -0.035,
+          -6174.019
+        ],
+        "rotation": [
+          0.0,
+          334.51,
+          0.0
+        ],
+        "scale": 2.041
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          27.48,
+          -0.035,
+          -6186.003
+        ],
+        "rotation": [
+          0.0,
+          61.95,
+          0.0
+        ],
+        "scale": 1.146
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          26.413,
+          -0.035,
+          -6204.001
+        ],
+        "rotation": [
+          0.0,
+          6.18,
+          0.0
+        ],
+        "scale": 0.733
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          31.845,
+          -0.035,
+          -6281.88
+        ],
+        "rotation": [
+          0.0,
+          24.09,
+          0.0
+        ],
+        "scale": 1.697
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -2.422,
+          -0.035,
+          -6413.984
+        ],
+        "rotation": [
+          0.0,
+          80.68,
+          0.0
+        ],
+        "scale": 1.152
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          56.092,
+          -0.035,
+          -6431.591
+        ],
+        "rotation": [
+          0.0,
+          240.69,
+          0.0
+        ],
+        "scale": 1.289
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          48.205,
+          -0.035,
+          -6467.334
+        ],
+        "rotation": [
+          0.0,
+          338.79,
+          0.0
+        ],
+        "scale": 1.769
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          93.579,
+          -0.035,
+          -6545.772
+        ],
+        "rotation": [
+          0.0,
+          271.7,
+          0.0
+        ],
+        "scale": 1.921
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -48.79,
+          -0.035,
+          -6630.0
+        ],
+        "rotation": [
+          0.0,
+          81.28,
+          0.0
+        ],
+        "scale": 1.098
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -56.526,
+          -0.035,
+          -6750.027
+        ],
+        "rotation": [
+          0.0,
+          320.29,
+          0.0
+        ],
+        "scale": 1.421
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -74.684,
+          -0.035,
+          -6870.0
+        ],
+        "rotation": [
+          0.0,
+          159.36,
+          0.0
+        ],
+        "scale": 0.989
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -57.94,
+          -0.035,
+          -7055.988
+        ],
+        "rotation": [
+          0.0,
+          28.16,
+          0.0
+        ],
+        "scale": 1.041
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -54.598,
+          -0.035,
+          -7074.0
+        ],
+        "rotation": [
+          0.0,
+          115.56,
+          0.0
+        ],
+        "scale": 1.164
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -50.054,
+          -0.035,
+          -7085.961
+        ],
+        "rotation": [
+          0.0,
+          1.45,
+          0.0
+        ],
+        "scale": 1.927
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -16.644,
+          -0.035,
+          -7182.046
+        ],
+        "rotation": [
+          0.0,
+          106.22,
+          0.0
+        ],
+        "scale": 0.696
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -1.422,
+          -0.035,
+          -7242.084
+        ],
+        "rotation": [
+          0.0,
+          277.44,
+          0.0
+        ],
+        "scale": 1.051
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          6.814,
+          -0.035,
+          -7260.317
+        ],
+        "rotation": [
+          0.0,
+          220.36,
+          0.0
+        ],
+        "scale": 0.713
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          11.34,
+          -0.035,
+          -7278.183
+        ],
+        "rotation": [
+          0.0,
+          268.9,
+          0.0
+        ],
+        "scale": 0.733
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          14.062,
+          -0.035,
+          -7290.289
+        ],
+        "rotation": [
+          0.0,
+          115.12,
+          0.0
+        ],
+        "scale": 1.768
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          37.375,
+          -0.035,
+          -7367.445
+        ],
+        "rotation": [
+          0.0,
+          100.45,
+          0.0
+        ],
+        "scale": 0.861
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          112.543,
+          -0.035,
+          -7384.957
+        ],
+        "rotation": [
+          0.0,
+          124.35,
+          0.0
+        ],
+        "scale": 1.831
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          63.572,
+          -0.035,
+          -7402.616
+        ],
+        "rotation": [
+          0.0,
+          30.69,
+          0.0
+        ],
+        "scale": 1.019
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          92.578,
+          -0.035,
+          -7493.13
+        ],
+        "rotation": [
+          0.0,
+          359.87,
+          0.0
+        ],
+        "scale": 1.981
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          17.973,
+          -0.035,
+          -7554.0
+        ],
+        "rotation": [
+          0.0,
+          242.37,
+          0.0
+        ],
+        "scale": 1.893
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          127.015,
+          -0.035,
+          -7618.661
+        ],
+        "rotation": [
+          0.0,
+          201.16,
+          0.0
+        ],
+        "scale": 2.056
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          125.351,
+          -0.035,
+          -7709.447
+        ],
+        "rotation": [
+          0.0,
+          247.45,
+          0.0
+        ],
+        "scale": 1.856
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          68.23,
+          -0.035,
+          -7732.569
+        ],
+        "rotation": [
+          0.0,
+          232.08,
+          0.0
+        ],
+        "scale": 1.853
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          32.285,
+          -0.035,
+          -8034.0
+        ],
+        "rotation": [
+          0.0,
+          144.58,
+          0.0
+        ],
+        "scale": 0.794
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          64.067,
+          -0.035,
+          -8143.507
+        ],
+        "rotation": [
+          0.0,
+          142.27,
+          0.0
+        ],
+        "scale": 1.729
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          34.137,
+          -0.035,
+          -8285.482
+        ],
+        "rotation": [
+          0.0,
+          82.46,
+          0.0
+        ],
+        "scale": 0.941
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          5.747,
+          -0.035,
+          -8448.0
+        ],
+        "rotation": [
+          0.0,
+          195.8,
+          0.0
+        ],
+        "scale": 0.995
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          6.585,
+          -0.035,
+          -8466.0
+        ],
+        "rotation": [
+          0.0,
+          9.88,
+          0.0
+        ],
+        "scale": 1.365
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          39.625,
+          -0.035,
+          -8604.0
+        ],
+        "rotation": [
+          0.0,
+          30.48,
+          0.0
+        ],
+        "scale": 1.684
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          44.219,
+          -0.035,
+          -8616.0
+        ],
+        "rotation": [
+          0.0,
+          145.85,
+          0.0
+        ],
+        "scale": 1.961
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          48.515,
+          -0.035,
+          -8634.0
+        ],
+        "rotation": [
+          0.0,
+          186.72,
+          0.0
+        ],
+        "scale": 1.497
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          71.578,
+          -0.035,
+          -8808.0
+        ],
+        "rotation": [
+          0.0,
+          34.02,
+          0.0
+        ],
+        "scale": 1.405
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          106.156,
+          -0.035,
+          -8880.0
+        ],
+        "rotation": [
+          0.0,
+          167.24,
+          0.0
+        ],
+        "scale": 1.799
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          101.906,
+          -0.035,
+          -8976.0
+        ],
+        "rotation": [
+          0.0,
+          130.05,
+          0.0
+        ],
+        "scale": 1.414
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          102.969,
+          -0.035,
+          -9036.0
+        ],
+        "rotation": [
+          0.0,
+          337.28,
+          0.0
+        ],
+        "scale": 1.745
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          106.875,
+          -0.035,
+          -9054.0
+        ],
+        "rotation": [
+          0.0,
+          247.21,
+          0.0
+        ],
+        "scale": 1.097
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          103.344,
+          -0.035,
+          -9066.0
+        ],
+        "rotation": [
+          0.0,
+          312.21,
+          0.0
+        ],
+        "scale": 0.8
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          113.938,
+          -0.035,
+          -9186.0
+        ],
+        "rotation": [
+          0.0,
+          308.4,
+          0.0
+        ],
+        "scale": 1.878
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          107.781,
+          -0.035,
+          -9204.0
+        ],
+        "rotation": [
+          0.0,
+          156.21,
+          0.0
+        ],
+        "scale": 0.859
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          91.938,
+          -0.035,
+          -9366.0
+        ],
+        "rotation": [
+          0.0,
+          356.68,
+          0.0
+        ],
+        "scale": 1.238
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          113.812,
+          -0.035,
+          -9378.0
+        ],
+        "rotation": [
+          0.0,
+          75.65,
+          0.0
+        ],
+        "scale": 1.078
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          133.438,
+          -0.035,
+          -9396.0
+        ],
+        "rotation": [
+          0.0,
+          102.3,
+          0.0
+        ],
+        "scale": 1.54
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          138.062,
+          -0.035,
+          -9408.0
+        ],
+        "rotation": [
+          0.0,
+          48.59,
+          0.0
+        ],
+        "scale": 0.842
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          85.043,
+          -0.035,
+          -9534.113
+        ],
+        "rotation": [
+          0.0,
+          353.76,
+          0.0
+        ],
+        "scale": 0.97
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          83.208,
+          -0.035,
+          -9647.7
+        ],
+        "rotation": [
+          0.0,
+          89.86,
+          0.0
+        ],
+        "scale": 0.976
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          82.505,
+          -0.035,
+          -9665.858
+        ],
+        "rotation": [
+          0.0,
+          132.9,
+          0.0
+        ],
+        "scale": 0.794
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          77.501,
+          -0.035,
+          -9683.708
+        ],
+        "rotation": [
+          0.0,
+          198.58,
+          0.0
+        ],
+        "scale": 0.971
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          39.838,
+          -0.035,
+          -9780.0
+        ],
+        "rotation": [
+          0.0,
+          305.11,
+          0.0
+        ],
+        "scale": 1.099
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          32.47,
+          -0.035,
+          -9791.986
+        ],
+        "rotation": [
+          0.0,
+          214.81,
+          0.0
+        ],
+        "scale": 0.779
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -39.639,
+          -0.035,
+          -10020.0
+        ],
+        "rotation": [
+          0.0,
+          122.84,
+          0.0
+        ],
+        "scale": 1.973
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -35.481,
+          -0.035,
+          -10109.999
+        ],
+        "rotation": [
+          0.0,
+          128.34,
+          0.0
+        ],
+        "scale": 0.702
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -37.859,
+          -0.035,
+          -10229.979
+        ],
+        "rotation": [
+          0.0,
+          98.24,
+          0.0
+        ],
+        "scale": 1.782
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -35.785,
+          -0.035,
+          -10392.0
+        ],
+        "rotation": [
+          0.0,
+          339.07,
+          0.0
+        ],
+        "scale": 0.905
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -15.098,
+          -0.035,
+          -10512.013
+        ],
+        "rotation": [
+          0.0,
+          140.3,
+          0.0
+        ],
+        "scale": 1.929
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          1.76,
+          -0.035,
+          -10638.162
+        ],
+        "rotation": [
+          0.0,
+          31.28,
+          0.0
+        ],
+        "scale": 0.73
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          0.729,
+          -0.035,
+          -10704.341
+        ],
+        "rotation": [
+          0.0,
+          300.72,
+          0.0
+        ],
+        "scale": 1.099
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          2.673,
+          -0.035,
+          -10830.07
+        ],
+        "rotation": [
+          0.0,
+          203.5,
+          0.0
+        ],
+        "scale": 1.461
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -1.654,
+          -0.035,
+          -10841.936
+        ],
+        "rotation": [
+          0.0,
+          214.73,
+          0.0
+        ],
+        "scale": 2.052
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -2.09,
+          -0.035,
+          -10926.012
+        ],
+        "rotation": [
+          0.0,
+          36.31,
+          0.0
+        ],
+        "scale": 1.647
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          24.877,
+          -0.035,
+          -11040.1
+        ],
+        "rotation": [
+          0.0,
+          60.67,
+          0.0
+        ],
+        "scale": 0.927
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          22.764,
+          -0.035,
+          -11052.023
+        ],
+        "rotation": [
+          0.0,
+          304.35,
+          0.0
+        ],
+        "scale": 1.525
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          18.129,
+          -0.035,
+          -11070.004
+        ],
+        "rotation": [
+          0.0,
+          232.8,
+          0.0
+        ],
+        "scale": 1.943
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          13.061,
+          -0.035,
+          -11088.0
+        ],
+        "rotation": [
+          0.0,
+          2.02,
+          0.0
+        ],
+        "scale": 1.066
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          17.547,
+          -0.035,
+          -11184.0
+        ],
+        "rotation": [
+          0.0,
+          295.8,
+          0.0
+        ],
+        "scale": 1.654
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          27.906,
+          -0.035,
+          -11202.0
+        ],
+        "rotation": [
+          0.0,
+          268.89,
+          0.0
+        ],
+        "scale": 0.759
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          18.969,
+          -0.035,
+          -11340.0
+        ],
+        "rotation": [
+          0.0,
+          288.29,
+          0.0
+        ],
+        "scale": 1.84
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          13.969,
+          -0.035,
+          -11352.0
+        ],
+        "rotation": [
+          0.0,
+          186.44,
+          0.0
+        ],
+        "scale": 1.974
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          1.562,
+          -0.035,
+          -11370.0
+        ],
+        "rotation": [
+          0.0,
+          267.42,
+          0.0
+        ],
+        "scale": 1.2
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -17.875,
+          -0.035,
+          -11478.0
+        ],
+        "rotation": [
+          0.0,
+          98.5,
+          0.0
+        ],
+        "scale": 1.908
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -21.75,
+          -0.035,
+          -11496.0
+        ],
+        "rotation": [
+          0.0,
+          297.47,
+          0.0
+        ],
+        "scale": 0.921
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -20.312,
+          -0.035,
+          -11514.0
+        ],
+        "rotation": [
+          0.0,
+          29.19,
+          0.0
+        ],
+        "scale": 1.377
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -37.629,
+          -0.035,
+          -11675.995
+        ],
+        "rotation": [
+          0.0,
+          316.32,
+          0.0
+        ],
+        "scale": 1.432
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -19.658,
+          -0.035,
+          -11838.0
+        ],
+        "rotation": [
+          0.0,
+          241.14,
+          0.0
+        ],
+        "scale": 1.069
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -2.261,
+          -0.035,
+          -11862.026
+        ],
+        "rotation": [
+          0.0,
+          64.53,
+          0.0
+        ],
+        "scale": 1.775
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          3.414,
+          -0.035,
+          -11880.127
+        ],
+        "rotation": [
+          0.0,
+          215.89,
+          0.0
+        ],
+        "scale": 1.399
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          65.895,
+          -0.035,
+          -12125.875
+        ],
+        "rotation": [
+          0.0,
+          242.42,
+          0.0
+        ],
+        "scale": 1.989
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          67.553,
+          -0.035,
+          -12137.628
+        ],
+        "rotation": [
+          0.0,
+          158.81,
+          0.0
+        ],
+        "scale": 1.313
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          66.835,
+          -0.035,
+          -12150.086
+        ],
+        "rotation": [
+          0.0,
+          53.48,
+          0.0
+        ],
+        "scale": 1.631
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          66.482,
+          -0.035,
+          -12156.144
+        ],
+        "rotation": [
+          0.0,
+          14.69,
+          0.0
+        ],
+        "scale": 1.024
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          55.616,
+          -0.035,
+          -12264.0
+        ],
+        "rotation": [
+          0.0,
+          129.9,
+          0.0
+        ],
+        "scale": 0.733
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          82.821,
+          -0.035,
+          -12456.017
+        ],
+        "rotation": [
+          0.0,
+          189.71,
+          0.0
+        ],
+        "scale": 1.455
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          86.114,
+          -0.035,
+          -12468.058
+        ],
+        "rotation": [
+          0.0,
+          240.42,
+          0.0
+        ],
+        "scale": 1.363
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          125.686,
+          -0.035,
+          -12569.346
+        ],
+        "rotation": [
+          0.0,
+          276.41,
+          0.0
+        ],
+        "scale": 1.27
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          202.396,
+          -0.035,
+          -12671.806
+        ],
+        "rotation": [
+          0.0,
+          103.71,
+          0.0
+        ],
+        "scale": 0.983
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          233.642,
+          -0.035,
+          -12796.506
+        ],
+        "rotation": [
+          0.0,
+          342.01,
+          0.0
+        ],
+        "scale": 1.969
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          243.862,
+          -0.035,
+          -12802.541
+        ],
+        "rotation": [
+          0.0,
+          92.54,
+          0.0
+        ],
+        "scale": 1.523
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          140.573,
+          -0.035,
+          -12970.937
+        ],
+        "rotation": [
+          0.0,
+          212.91,
+          0.0
+        ],
+        "scale": 0.962
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          207.014,
+          -0.035,
+          -13006.409
+        ],
+        "rotation": [
+          0.0,
+          131.47,
+          0.0
+        ],
+        "scale": 1.731
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          188.087,
+          -0.035,
+          -13048.83
+        ],
+        "rotation": [
+          0.0,
+          135.16,
+          0.0
+        ],
+        "scale": 1.311
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          195.435,
+          -0.035,
+          -13066.818
+        ],
+        "rotation": [
+          0.0,
+          297.0,
+          0.0
+        ],
+        "scale": 1.75
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          117.442,
+          -0.035,
+          -13085.32
+        ],
+        "rotation": [
+          0.0,
+          198.35,
+          0.0
+        ],
+        "scale": 1.379
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          186.725,
+          -0.035,
+          -13115.955
+        ],
+        "rotation": [
+          0.0,
+          285.46,
+          0.0
+        ],
+        "scale": 1.408
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          54.0,
+          -0.035,
+          -13193.848
+        ],
+        "rotation": [
+          0.0,
+          282.99,
+          0.0
+        ],
+        "scale": 2.012
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          48.65,
+          -0.035,
+          -13205.881
+        ],
+        "rotation": [
+          0.0,
+          171.5,
+          0.0
+        ],
+        "scale": 1.759
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          10.425,
+          -0.035,
+          -13338.0
+        ],
+        "rotation": [
+          0.0,
+          80.81,
+          0.0
+        ],
+        "scale": 1.857
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          10.872,
+          -0.035,
+          -13350.0
+        ],
+        "rotation": [
+          0.0,
+          262.66,
+          0.0
+        ],
+        "scale": 2.071
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          10.048,
+          -0.035,
+          -13362.0
+        ],
+        "rotation": [
+          0.0,
+          331.98,
+          0.0
+        ],
+        "scale": 2.054
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          8.314,
+          -0.035,
+          -13380.0
+        ],
+        "rotation": [
+          0.0,
+          122.44,
+          0.0
+        ],
+        "scale": 0.749
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          10.101,
+          -0.035,
+          -13398.026
+        ],
+        "rotation": [
+          0.0,
+          73.98,
+          0.0
+        ],
+        "scale": 0.874
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          17.221,
+          -0.035,
+          -13457.967
+        ],
+        "rotation": [
+          0.0,
+          38.51,
+          0.0
+        ],
+        "scale": 0.808
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          18.217,
+          -0.035,
+          -13469.944
+        ],
+        "rotation": [
+          0.0,
+          285.88,
+          0.0
+        ],
+        "scale": 1.994
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          16.994,
+          -0.035,
+          -13506.005
+        ],
+        "rotation": [
+          0.0,
+          31.05,
+          0.0
+        ],
+        "scale": 1.651
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          12.625,
+          -0.035,
+          -13524.01
+        ],
+        "rotation": [
+          0.0,
+          106.24,
+          0.0
+        ],
+        "scale": 0.803
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          9.901,
+          -0.035,
+          -13626.0
+        ],
+        "rotation": [
+          0.0,
+          309.6,
+          0.0
+        ],
+        "scale": 1.646
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -7.415,
+          -0.035,
+          -13782.0
+        ],
+        "rotation": [
+          0.0,
+          290.85,
+          0.0
+        ],
+        "scale": 1.933
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -3.754,
+          -0.035,
+          -13889.988
+        ],
+        "rotation": [
+          0.0,
+          130.32,
+          0.0
+        ],
+        "scale": 1.096
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -3.535,
+          -0.035,
+          -13902.006
+        ],
+        "rotation": [
+          0.0,
+          236.42,
+          0.0
+        ],
+        "scale": 1.646
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          -0.305,
+          -0.035,
+          -13955.937
+        ],
+        "rotation": [
+          0.0,
+          339.58,
+          0.0
+        ],
+        "scale": 1.556
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          2.765,
+          -0.035,
+          -13967.821
+        ],
+        "rotation": [
+          0.0,
+          6.89,
+          0.0
+        ],
+        "scale": 1.631
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          9.312,
+          -0.035,
+          -14130.0
+        ],
+        "rotation": [
+          0.0,
+          164.5,
+          0.0
+        ],
+        "scale": 0.965
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          9.094,
+          -0.035,
+          -14142.0
+        ],
+        "rotation": [
+          0.0,
+          9.89,
+          0.0
+        ],
+        "scale": 1.24
+      },
+      {
+        "path": "../../assets/models/shore_basalt.glb",
+        "pos": [
+          22.234,
+          -0.035,
+          -14250.0
+        ],
+        "rotation": [
+          0.0,
+          42.11,
+          0.0
+        ],
+        "scale": 1.092
       }
     ]
   }
