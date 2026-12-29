@@ -19,13 +19,20 @@ float airLight(float dist) {
 
 vec3 applyFog(vec3 rgb) {
   float dist = length(eye - P);
-  float valley = exp(-max(0., .5 * (eye.y + P.y)) * .026);
   if (fogDensity <= 0.) return rgb;
-  float opticalDistance = .26 * dist + 115. * (1. - exp(-dist / 235.));
-  float haze = 1. - exp(-pow(opticalDistance * fogDensity, 1.48) * (.77 + .94 * valley));
-  float sunlit = airLight(dist);
-  float lightPath = 1. - exp(-min(dist, 208.) * .004);
-  float scatter = lightPath * (.012 + .113 * valley) * sunlit * sunlit;
-  rgb = mix(rgb, fog, haze) + sunlight * scatter * .14 * min(1.,fogDensity*1000.);
-  return rgb;
+  // Average exponential density along the segment. This stays continuous
+  // as the camera looks from a high rim down into the mist and back out.
+  vec2 h=max(vec2(0.),vec2(eye.y,P.y))*.027;
+  vec2 density=exp(-h);
+  float valley=abs(h.x-h.y)<.001 ? density.x : (density.x-density.y)/(h.y-h.x);
+  float path=1.-exp(-dist/220.);
+  float opticalDistance=.27*dist+88.*path;
+  float haze=1.-exp(-pow(opticalDistance*fogDensity,1.56)*(.79+1.1*valley));
+  float sunlit=airLight(dist);
+  float mu=clamp(dot(-v,sun),0.,1.);
+  float scatter=1.-exp(-min(dist,208.)*fogDensity);
+  float phase=.063+.29*pow(mu,7.);
+  vec3 shafts=sunlight*phase*scatter*sunlit*(.24+valley);
+  vec3 air=mix(fog,dome,.38*(1.-sunlit)*(1.-path));
+  return mix(rgb+shafts,air,haze);
 }

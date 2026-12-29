@@ -38,6 +38,7 @@ impl Gallery {
             include_str!("../shaders/swatch.vert"),
             concat!(
                 include_str!("../shaders/common.glsl"),
+                include_str!("../shaders/display.glsl"),
                 include_str!("../shaders/field.glsl"),
                 include_str!("../shaders/shade.glsl"),
                 include_str!("../shaders/swatch.frag")

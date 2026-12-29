@@ -42,6 +42,8 @@ pub struct Material {
     pub orm: Option<PathBuf>,
     pub metres: f32,
     pub relief: f32,
+    #[serde(default)]
+    pub fine_normal: f32,
 }
 
 impl Description {
@@ -57,6 +59,7 @@ impl Description {
                     orm: None,
                     metres: w.metres,
                     relief: 0.,
+                    fine_normal: 0.,
                 });
             }
         }
@@ -84,6 +87,7 @@ impl Description {
                     orm: Some(dir.join("4-Lava_ORM.png")),
                     metres: self.course.environment.water.metres,
                     relief: 0.15,
+                    fine_normal: 0.,
                 });
                 self.materials.len() - 1
             });
@@ -100,18 +104,28 @@ impl Material {
             orm: Some(dir.join("2-Broken-Rocks_ORM.png")),
             metres: 8.,
             relief: 8. * 0.069,
+            fine_normal: 0.,
         }
     }
 
-    // One RGBA32F texel per layer, also used by the swatch and shadow shaders.
-    fn parameters(&self, spacing: f32) -> [f32; 4] {
+    // One RGBA32F texel per layer, shared by the scene and material swatches.
+    fn parameters(&self) -> [f32; 4] {
         let relief = if self.height.is_some() {
             self.relief
         } else {
             0.
         };
         let flags = u8::from(self.normal.is_some()) | (u8::from(self.height.is_some()) << 1);
-        [self.metres, relief, flags as f32, spacing]
+        [
+            self.metres,
+            relief,
+            flags as f32,
+            if self.normal.is_some() {
+                self.fine_normal
+            } else {
+                0.
+            },
+        ]
     }
 }
 
@@ -207,8 +221,10 @@ fn lod_step(distance: f32) -> usize {
         2
     } else if distance < 512. {
         4
-    } else {
+    } else if distance < 1536. {
         8
+    } else {
+        16
     }
 }
 impl Patch {
@@ -303,6 +319,22 @@ fn copy_bounds(patches: &[Patch], i: usize, cols: usize, copy: IVec2) -> Patch {
     p
 }
 
+const SPAN: usize = 16;
+fn span_bounds(patches: &[Patch], cols: usize, copy: IVec2) -> Vec<Patch> {
+    (0..patches.len())
+        .step_by(SPAN)
+        .map(|start| {
+            let mut bounds = copy_bounds(patches, start, cols, copy);
+            for i in start + 1..(start + SPAN).min(patches.len()) {
+                let t = copy_bounds(patches, i, cols, copy);
+                bounds.min = bounds.min.min(t.min);
+                bounds.max = bounds.max.max(t.max);
+            }
+            bounds
+        })
+        .collect()
+}
+
 // Side bits run clockwise from the top. Only the coarser of two adjacent
 // patches adds edge vertices. Split a boundary triangle at the fine sample,
 // even when the last cell of a rectangular grid is shorter than the stride.
@@ -358,8 +390,8 @@ fn neighbours(i: usize, cols: usize, n: usize) -> [Option<usize>; 4] {
     ]
 }
 fn balance(steps: &mut [usize], cols: usize) {
-    // Three passes suffice for strides 1, 2, 4 and 8, including folded maps.
-    for _ in 0..3 {
+    // Four passes suffice for strides 1, 2, 4, 8 and 16, including folded maps.
+    for _ in 0..4 {
         let mut changed = false;
         for i in 0..steps.len() {
             for j in neighbours(i, cols, steps.len()).into_iter().flatten() {
@@ -392,6 +424,8 @@ pub struct Terrain {
     flow: flow::Flow,
     pub grid: Arc<Grid>,
     patches: Vec<Patch>,
+    // Bounds for short spans of repeated terrain, shared by all views.
+    spans: BTreeMap<(i32, i32), Vec<Patch>>,
     spacing: f32,
     textures: [glow::Texture; 5],
     environment: crate::lighting::Environment,
@@ -474,8 +508,9 @@ impl Terrain {
                 || !mat.metres.is_finite()
                 || mat.relief < 0.
                 || !mat.relief.is_finite()
+                || !(0.0..=1.).contains(&mat.fine_normal)
             {
-                return Err("Invalid texture scale or relief".into());
+                return Err("Invalid texture scale, relief or fine normal strength".into());
             }
             let open =
                 |p: &Path| image::open(root.join(p)).map_err(|e| format!("{}: {e}", p.display()));
@@ -536,7 +571,7 @@ impl Terrain {
                 },
             ));
             layers.push(tex);
-            let data = mat.parameters(desc.spacing);
+            let data = mat.parameters();
             params.extend(data);
         }
         let res = layers
@@ -677,6 +712,7 @@ impl Terrain {
 
             grid,
             patches,
+            spans: Default::default(),
             spacing: desc.spacing,
             textures,
             camera,
@@ -693,19 +729,36 @@ impl Terrain {
         eye: Vec3,
         clip: Mat4,
         env: crate::lighting::Environment,
+        height: i32,
     ) {
         self.prepare_flow(g, env.water);
-        self.prepare_grid(g, Some((eye, clip)), false);
+        // Scale the switch distance with projected pixel size. Keep more
+        // than half detail at half resolution for ridges and sun shadows.
+        let density = (height as f32 / 1080.).clamp(0.58, 1.);
+        self.prepare_grid(g, Some((eye, clip, density)), false);
         if env.reflections {
             self.environment.water.level = env.water.level;
             let reflected = env.water.mirror();
-            self.prepare_grid(g, Some((eye, clip * reflected)), true);
+            self.prepare_grid(
+                g,
+                Some((
+                    reflected.transform_point3(eye),
+                    clip * reflected,
+                    0.26 * density.sqrt(),
+                )),
+                true,
+            );
         }
     }
     // A camera can omit distant patches. The shared sun map needs the
     // whole terrain at a consistent tessellation across camera positions.
-    unsafe fn prepare_grid(&mut self, g: &Context, camera: Option<(Vec3, Mat4)>, mirror: bool) {
-        let (eye, clip) = camera.unwrap_or((Vec3::ZERO, Mat4::IDENTITY));
+    unsafe fn prepare_grid(
+        &mut self,
+        g: &Context,
+        camera: Option<(Vec3, Mat4, f32)>,
+        mirror: bool,
+    ) {
+        let (eye, clip, density) = camera.unwrap_or((Vec3::ZERO, Mat4::IDENTITY, 1.));
         g.bind_vertex_array(Some(self.vao));
         for topology in self.topology.values_mut() {
             topology.tiles[mirror as usize].clear()
@@ -718,9 +771,6 @@ impl Terrain {
                 if camera.is_none() {
                     1
                 } else {
-                    // A reflection is at most 512x288. Keep the near bank
-                    // detailed, balance neighbours again for its own seams.
-                    let density = if mirror { 0.375 } else { 1.0 };
                     lod_step(t.distance(eye) / (self.spacing * density))
                 }
             })
@@ -744,44 +794,60 @@ impl Terrain {
                 let copy = ivec2(x, y);
                 let stride =
                     |i: usize| steps[i].max(1 << copy_depth(i, cols, steps.len(), copy).min(4));
-                for i in 0..self.patches.len() {
-                    let t = copy_bounds(&self.patches, i, cols, copy);
-                    let distance = t.distance(eye);
-                    // Keep nearby off-camera casters for the 324 × 324 × 720 m sun volume.
-                    if camera.is_some()
-                        && (distance > VIEW_DISTANCE
-                            || ((mirror || copy != IVec2::ZERO || distance > 550.)
-                                && !t.visible(&view))
-                            || (mirror && t.max.y < self.environment.water.level + 0.05))
-                    {
+                // Test whole spans before visiting individual tiles, including
+                // the reflected camera. A span encloses its displaced copies.
+                let spans = self
+                    .spans
+                    .entry((x, y))
+                    .or_insert_with(|| span_bounds(&self.patches, cols, copy));
+                let visible = |t: &Patch| {
+                    if camera.is_none() {
+                        return true;
+                    }
+                    let d = t.distance(eye);
+                    d <= VIEW_DISTANCE
+                        && (t.visible(&view) || (!mirror && d <= 550.))
+                        && (!mirror || t.max.y >= self.environment.water.level + 0.05)
+                };
+                for (k, span) in spans.iter().enumerate() {
+                    if !visible(span) {
                         continue;
                     }
-                    let step = stride(i);
-                    let mut mask = 0;
-                    for (side, other) in neighbours(i, cols, steps.len()).into_iter().enumerate() {
-                        if other.is_some_and(|j| stride(j) < step) {
-                            mask |= 1 << side
+                    let start = k * SPAN;
+                    for i in start..(start + SPAN).min(self.patches.len()) {
+                        let t = copy_bounds(&self.patches, i, cols, copy);
+                        if !visible(&t) {
+                            continue;
                         }
-                    }
-                    self.topology
-                        .entry((step, t.w, t.h, mask))
-                        .or_insert_with(|| {
-                            let data = indices(t.w, t.h, step, mask);
-                            let ebo = g.create_buffer().unwrap();
-                            g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
-                            g.buffer_data_u8_slice(
-                                glow::ELEMENT_ARRAY_BUFFER,
-                                bytemuck::cast_slice(&data),
-                                glow::STATIC_DRAW,
-                            );
-                            Topology {
-                                ebo,
-                                count: data.len() as i32,
-                                tiles: Default::default(),
+                        let step = stride(i);
+                        let mut mask = 0;
+                        for (side, other) in
+                            neighbours(i, cols, steps.len()).into_iter().enumerate()
+                        {
+                            if other.is_some_and(|j| stride(j) < step) {
+                                mask |= 1 << side
                             }
-                        })
-                        .tiles[mirror as usize]
-                        .push((i, copy));
+                        }
+                        self.topology
+                            .entry((step, t.w, t.h, mask))
+                            .or_insert_with(|| {
+                                let data = indices(t.w, t.h, step, mask);
+                                let ebo = g.create_buffer().unwrap();
+                                g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
+                                g.buffer_data_u8_slice(
+                                    glow::ELEMENT_ARRAY_BUFFER,
+                                    bytemuck::cast_slice(&data),
+                                    glow::STATIC_DRAW,
+                                );
+                                Topology {
+                                    ebo,
+                                    count: data.len() as i32,
+                                    tiles: Default::default(),
+                                }
+                            })
+                            .tiles[mirror as usize]
+                            .push((i, copy));
+                    }
                 }
             }
         }
@@ -818,6 +884,7 @@ impl Terrain {
             g.bind_texture(glow::TEXTURE_2D, Some(t))
         }
         let frustum = planes(clip);
+        let cols = (self.grid.width - 1).div_ceil(TILE);
         g.bind_vertex_array(Some(self.vao));
         let tile_loc = g.get_uniform_location(program, "fieldTile[0]");
         let active = g.get_uniform_location(program, "terrainPass");
@@ -844,7 +911,10 @@ impl Terrain {
                 };
                 for &(i, copy) in &topology.tiles[(pass == Pass::Reflection) as usize] {
                     let t = &self.patches[i];
-                    if copy == IVec2::ZERO && !t.visible(&frustum) {
+                    // The camera and sun see different subsets of the repeated terrain.
+                    if pass != Pass::Reflection
+                        && !copy_bounds(&self.patches, i, cols, copy).visible(&frustum)
+                    {
                         continue;
                     }
                     batch[n] = [
@@ -954,7 +1024,7 @@ impl Terrain {
         g.delete_vertex_array(self.vao);
     }
     pub unsafe fn update_layer(&mut self, g: &Context, i: usize, m: &Material) {
-        let data = m.parameters(self.spacing);
+        let data = m.parameters();
         g.bind_texture(glow::TEXTURE_2D, Some(self.textures[2]));
         g.tex_sub_image_2d(
             glow::TEXTURE_2D,
@@ -971,6 +1041,7 @@ impl Terrain {
     // Neighbour normals are reconstructed by the vertex shader on every draw.
     pub unsafe fn refresh(&mut self, g: &Context, lo: [usize; 2], hi: [usize; 2], geometry: bool) {
         if geometry {
+            self.spans.clear();
             self.flow.dirty = Some(std::time::Instant::now());
         }
         for p in &mut self.patches {
@@ -1064,15 +1135,16 @@ mod tests {
         .unwrap();
         let saved = serde_json::to_value(&m).unwrap();
         assert!(saved.get("roughness").is_none() && saved.get("tint").is_none());
-        assert_eq!(m.parameters(2.), [5., 0., 0., 2.]);
+        assert_eq!(m.parameters(), [5., 0., 0., 0.]);
         m.orm = Some("orm.png".into());
-        assert_eq!(m.parameters(2.), [5., 0., 0., 2.]);
+        assert_eq!(m.parameters(), [5., 0., 0., 0.]);
         m.normal = Some("normal.png".into());
-        assert_eq!(m.parameters(2.), [5., 0., 1., 2.]);
+        assert_eq!(m.parameters(), [5., 0., 1., 0.]);
+        m.fine_normal = 0.35;
         m.height = Some("height.png".into());
-        assert_eq!(m.parameters(2.), [5., 0.75, 3., 2.]);
+        assert_eq!(m.parameters(), [5., 0.75, 3., 0.35]);
         m.normal = None;
-        assert_eq!(m.parameters(2.), [5., 0.75, 2., 2.]);
+        assert_eq!(m.parameters(), [5., 0.75, 2., 0.]);
     }
     #[test]
     fn non_emissive_terrain_orm_stays_below_glow_threshold() {
@@ -1108,6 +1180,38 @@ mod tests {
         }
     }
     #[test]
+    fn span_culling_encloses_bent_repeated_tiles() {
+        let grid = Grid {
+            width: 137,
+            height: 117,
+            points: (0..137 * 117)
+                .map(|i| {
+                    let x = (i % 137) as f32;
+                    let y = (i / 137) as f32;
+                    vec4(
+                        x + 12. * y.sin(),
+                        (x - y).sin() * 17.,
+                        -y + x.cos() * 15.,
+                        0.,
+                    )
+                })
+                .collect(),
+        };
+        let tiles = Patch::bounds(&grid);
+        let cols = (grid.width - 1).div_ceil(TILE);
+        for x in -2..=2 {
+            for y in -2..=2 {
+                let copy = ivec2(x, y);
+                let spans = span_bounds(&tiles, cols, copy);
+                for i in 0..tiles.len() {
+                    let p = copy_bounds(&tiles, i, cols, copy);
+                    let outer = spans[i / SPAN];
+                    assert!(outer.min.cmple(p.min).all() && outer.max.cmpge(p.max).all());
+                }
+            }
+        }
+    }
+    #[test]
     fn mirrored_copies_share_the_edge_stride() {
         for cols in [1, 2, 3, 6] {
             for y in -2..=2 {
@@ -1136,8 +1240,8 @@ mod tests {
         tile.min.z = -10.;
         assert!(tile.visible(&planes(clip)));
         assert_eq!(
-            [127., 128., 255., 256., 511., 512.].map(lod_step),
-            [1, 2, 2, 4, 4, 8]
+            [127., 128., 255., 256., 511., 512., 1535., 1536.].map(lod_step),
+            [1, 2, 2, 4, 4, 8, 8, 16]
         );
     }
     #[test]
@@ -1201,9 +1305,9 @@ mod tests {
     }
     #[test]
     fn balance_and_triangle_budget() {
-        let mut steps = vec![8, 8, 8, 8, 8, 1];
+        let mut steps = vec![16, 16, 16, 16, 16, 1];
         balance(&mut steps, 6);
-        assert_eq!(steps, [8, 8, 8, 4, 2, 1]);
+        assert_eq!(steps, [16, 16, 8, 4, 2, 1]);
         assert_eq!(indices(32, 32, 8, 0).len() / 3, 32);
         assert_eq!(indices(32, 32, 8, 1).len() / 3, 36);
         assert_eq!(indices(32, 32, 8, 15).len() / 3, 48);

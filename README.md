@@ -98,10 +98,12 @@ all racers (including solo AI) to cross and all human pilots to climb out.
    instance record per placement per view. The material gallery uses one
    instanced draw with a dedicated shader and no world passes. A depth map
    handles sun shadows. A lower-resolution mirrored pass provides water
-   reflections where enabled. Terrain materials reference the Albedo, Height,
+   reflections where enabled. Each viewport renders in linear HDR (R11G11B10F).
+   Four progressively smaller images spread bright highlights before tone mapping.
+   The HUD and menus draw after that pass. Terrain materials reference the Albedo, Height,
    NormalGL and ORM files in `assets/textures/`. Each fighter carries
    its own PBR maps in its GLB. First-pass limitations include simple
-   AI and no controller remapping. Menus use keyboard or gamepad.
+   AI and no controller remapping. Menus support mouse, keyboard and gamepad.
 3. Each model in art/ has its own editable Blender master. Keep geometry in
    mesh objects with material slots, X right, Y forward and Z up. Save the
    .blend, then regenerate the corresponding asset, for example
@@ -159,7 +161,11 @@ cargo run --locked -- --capture
    The volume field is a 64³ single-channel byte texture in `density.r8`.
    The same directory contains the plume and burst materials. Rust still
    handles animation, placement, simulation and camera-facing geometry.
-5. Check `captures/cages.png`, `start.png`, `launch.png`, `finish.png`,
+5. The four `art/shore_*.blend` files contain the sandstone, basalt,
+   ice and lichen meshes with packed textures. Export them with
+   `art/export.py`. Each bank cluster is an ordinary placement that
+   you can move or remove in Objects mode.
+6. Check `captures/cages.png`, `start.png`, `launch.png`, `finish.png`,
    `hangar.png`, `combat.png` and `split.png` after edits.
 
 ## Physics cages
@@ -180,11 +186,16 @@ and edges into one indexed glTF LINES primitive with POSITION only.
 
 ## Shaders
 
-All GLSL lives in `src/shaders/`. The shadow pass pairs `world.vert` with
-`shadow.frag`. The UI, post and burst programs each have a matching
-vertex and fragment file. `world.frag` routes materials to the GLSL modules. Edit sky,
-terrain, water, vehicles and effects separately. They share common declarations,
-lighting and fog. src/render.rs assembles one world program to preserve batching.
+The shaders live in `src/shaders/`. The world, terrain, liquid and shadow
+programs share `world.vert`. See `src/render.rs` for the world program and
+`src/lighting.rs` for the terrain, liquid and shadow programs. The first
+three share lighting and fog. Terrain and liquid use `field.glsl` for the
+material palette and parallax search.
+
+In `src/post.rs`, `down.frag` extracts and downsamples highlights.
+`post.frag` combines the four glow levels with the frame, smooths edges
+and shades contact areas before calling the tone mapper in `display.glsl`.
+The material gallery uses the same tone mapper.
 
 ## Arrow workshop
 
@@ -315,12 +326,20 @@ Run these checks from the checkout on a graphical display.
    and presentation disabled. It excludes five warm-up frames. Use
    `--smoke` for normal combat, add `--solo` for a single viewport with
    three CPU opponents, or add `--1080p` for a 1920×1080 window.
-3. The following records a silent 7.5-second Redrock flight. Set
+3. `cargo run --release --locked -- --benchmark --all-layouts >frames.csv`
+   runs each course in all four player layouts at 1920×1080. Omit
+   `--all-layouts` for one and four views, or use `--solo` for one.
+   Set `CANYON_COURSE` to test a single course. The AI drives all pilots.
+   Each row times a fixed 1/60 s game update, drawing all views and the HUD,
+   and a GPU finish. The summary goes to stderr. Loading, eight warmup draws,
+   audio, presentation and writing the CSV are outside the timer.
+4. The following records a silent 7.5-second Redrock flight. Set
    `CANYON_SPLIT=1` alongside the course to record all four players with
    the HUD. The default is the trailing player's camera. The
    `CANYON_BOOKENDS=1` option instead shows the solo countdown and cuts
    to a staged finish approach. The recorder writes bottom-up RGBA to standard output at 1280×720.
-   It advances the game by two 120 Hz ticks per frame, independently
+   Add `--1080p` to the game command and change the encoder input to 1920×1080
+   to record at full HD. It advances the game by two 120 Hz ticks per frame, independently
    of the time taken to encode the video.
 
 ```sh
@@ -410,6 +429,8 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    models or parallax details, and narrow channels can fall below the map
    resolution.
    Foam, roughness and ripples supply procedural material channels.
+   Low-flying racers disturb the flooded surface along their recent path.
+   Ripples controls the strength of this visual effect.
    The shader blends the two materials before lighting. Both use the
    same normal-based reflection distortion and roughness attenuation.
    For textured materials ORM green controls
@@ -432,12 +453,14 @@ when editing. Hiding tools leaves the active tool available in the viewport.
    full ambient light and zero emission. To import ordinary ORM textures,
    remap the red byte to `round(red * 128 / 255)` before use. Leave green
    and blue unchanged. This applies only to terrain. Normal maps perturb lighting.
+   **Fine normal** adds a second copy of the normal map at one eighth of
+   the tile size. Drag it to zero for the original normal map alone.
    Assign a height map to enable parallax occlusion mapping. Relief sets
    the full black-to-white depth range in metres, centred on the mesh.
    A raised ridge can hide a crack within the texture. The liquid pass
    uses the apparent height. The outer silhouette stays fixed. Height also affects
-   layer blending. Geometry, shadows and collision use the
-   base vector terrain. Height never generates a normal map. Drag a value
+   layer blending. Direct sunlight checks for relief blocking the light
+   within the material. Cast shadows and collision use the base vector terrain. Height never generates a normal map. Drag a value
    or scroll over it to change the tile size or relief.
 5. **Objects → Place** previews assets and pickups. Click terrain to place an item
    at the selected offset. This switches to **Select**.
@@ -489,6 +512,7 @@ normally covered by water.
    A material uses a PNG or JPEG `color`, optional greyscale `height`
    map, tile period `metres`, parallax
    depth `relief` in metres and optional `normal` and `orm` maps.
+   Optional `fine_normal` ranges from 0 to 1 and defaults to zero.
    Old tint and roughness multipliers are ignored and dropped on save.
    Textures are resampled to a common square resolution
    up to 1024. Colour, height, normal and ORM use the same UVs, computed
@@ -505,10 +529,11 @@ normally covered by water.
    The pixel shader mixes decoded corners, so adjacent IDs 0 and 3 do
    not introduce 1 and 2. One scalar cannot paint arbitrary independent
    weights across all layers at a single vertex.
-5. Geometry uses 32 × 32 cell tiles. Each camera chooses steps 1, 2, 4
-   or 8 in both axes from distance to the displaced tile bounds. The
-   transitions are at 128, 256 and 512 grid intervals (256, 512 and
-   1024 m on a default map). Main, shadow and reflection views cull
+5. Geometry uses 32 × 32 cell tiles. Each camera chooses steps 1, 2, 4,
+   8 or 16 in both axes from distance to the displaced tile bounds. At
+   1080 pixels high, transitions are at 128, 256, 512 and 1536 grid intervals.
+   Smaller views bring the transitions closer, down to 58% of these distances.
+   Reflections use a separate, coarser selection from the mirrored camera. Main, shadow and reflection views cull
    tiles against their own viewing volumes. Adjacent
    tiles differ by at most one level. The coarser tile splits boundary
    triangles only where the finer neighbour needs an extra sample. The editor and race

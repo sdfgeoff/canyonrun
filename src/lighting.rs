@@ -214,6 +214,7 @@ impl Air {
 }
 
 pub struct Lighting {
+    pub wakes: Vec<[f32; 8]>,
     pub environment: Environment,
     foliage: Texture,
     noise: Texture,
@@ -303,7 +304,7 @@ impl Lighting {
         );
         let reflection_fb = g.create_framebuffer().unwrap();
         g.bind_framebuffer(FRAMEBUFFER, Some(reflection_fb));
-        let water = texture(g, RGBA8, RW, RH, None);
+        let water = texture(g, R11F_G11F_B10F, RW, RH, None);
         g.framebuffer_texture_2d(FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, Some(water), 0);
         let z = g.create_renderbuffer().unwrap();
         g.bind_renderbuffer(RENDERBUFFER, Some(z));
@@ -320,6 +321,7 @@ impl Lighting {
             include_str!("shaders/shadow.frag"),
         );
         Self {
+            wakes: Vec::with_capacity(4),
             air: Air::new(g),
             environment: Environment::default(),
             foliage,
@@ -490,6 +492,20 @@ impl Lighting {
             );
             g.uniform_2_f32_slice(u("flowDirection").as_ref(), &w.direction().to_array());
             g.uniform_2_f32(u("waterSize").as_ref(), size[0] as f32, size[1] as f32);
+        }
+        g.use_program(Some(self.liquid_program));
+        let count = self.wakes.len().min(4);
+        g.uniform_1_i32(
+            g.get_uniform_location(self.liquid_program, "wakeCount")
+                .as_ref(),
+            count as i32,
+        );
+        if count > 0 {
+            g.uniform_4_f32_slice(
+                g.get_uniform_location(self.liquid_program, "wake[0]")
+                    .as_ref(),
+                bytemuck::cast_slice(&self.wakes[..count]),
+            );
         }
         if !env.reflections {
             g.bind_framebuffer(FRAMEBUFFER, None);

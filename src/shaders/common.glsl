@@ -29,11 +29,6 @@ float noise(vec2 p) {
   u = u * u * (3. - 2. * u);
   return textureLod(randomField, (i + u + .5) / 256., 0.).r;
 }
-vec3 tonemap(vec3 c) {
-  return pow(
-      clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.),
-      vec3(.4545));
-}
 // Per-fragment state shared by material evaluation and illumination.
 vec3 v, n, base;
 vec3 fieldEmission;

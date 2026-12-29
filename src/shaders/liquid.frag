@@ -2,6 +2,28 @@ uniform sampler2D bankHeightMap;
 uniform ivec2 liquidLayers;
 uniform float edgeDepth, waterY;
 
+uniform int wakeCount;
+uniform vec4 wake[8];
+// Two vectors per trail carry its origin, axis, inverse length and
+// endpoint strengths. The wave fronts widen behind the aircraft.
+vec2 wash(vec2 point) {
+  vec2 ripple=vec2(0.);
+  for(int i=0;i<wakeCount;i++){
+    vec4 line=wake[2*i], power=wake[2*i+1];
+    vec2 delta=point-line.xy;
+    float aft=dot(delta,line.zw);
+    float t=aft*power.x;
+    vec2 side=vec2(-line.w,line.z);
+    float x=dot(delta,side);
+    float front=abs(x)-(.14*aft+2.);
+    if(t<=0. || t>=1. || abs(front)>5.) continue;
+    float force=mix(power.y,power.z,t)*power.w;
+    float shape=smoothstep(0.,.09,t)*(1.-smoothstep(.34,1.,t));
+    float phase=front*3.+2.*noise(point*.9);
+    ripple+=side*sign(x)*sin(phase)*exp(-.19*front*front)*shape*force;
+  }
+  return ripple;
+}
 void main(){
   bool mapped=flowRect.z>0.;
   vec3 flow=mapped ? currentAt(P.xz) : vec3(flowDirection,1.);
@@ -69,6 +91,7 @@ void main(){
   base*=k; fieldEmission*=k; surfaceAO*=k;
   rough=max(.04,rough*k); metal*=k;
   vec2 bump=fieldBump*k;
+  if(wakeCount>0) bump+=wash(P.xz)*vec2(.31,-.31)*waterParams.y*(1.-edge);
   n=normalize(vec3(bump.x,sqrt(max(.0001,1.-dot(bump,bump))),-bump.y));
-  color=vec4(tonemap(applyFog(illuminate())),1.);
+  color=vec4(applyFog(illuminate()),1.);
 }

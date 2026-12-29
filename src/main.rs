@@ -1,5 +1,6 @@
 mod asset;
 mod audio;
+mod benchmark;
 mod cage;
 
 mod editor;
@@ -464,11 +465,13 @@ fn capture(g: &mut Gfx, w: i32, h: i32, camera: Option<field::Camera>) {
 #[allow(deprecated)]
 fn main() {
     let stress = std::env::args().any(|a| a == "--blast-test");
-    let smoke = stress || std::env::args().any(|a| a == "--smoke");
+    let benchmark = std::env::args().any(|a| a == "--benchmark");
+    let smoke = benchmark || stress || std::env::args().any(|a| a == "--smoke");
     let flight = std::env::args().any(|a| a == "--flyby");
     let test = std::env::args().any(|s| s == "--capture");
     let solo = smoke && std::env::args().any(|a| a == "--solo");
-    let size = if (smoke || test) && std::env::args().any(|a| a == "--1080p") {
+    let size = if benchmark || (smoke || test || flight) && std::env::args().any(|a| a == "--1080p")
+    {
         (1920, 1080)
     } else {
         (1280, 720)
@@ -526,6 +529,9 @@ fn main() {
             });
         camera = Some(field.camera);
         g.field = Some(field);
+    }
+    if benchmark {
+        return benchmark::run(&mut g, sz.width as i32, sz.height as i32, solo);
     }
     if flight {
         return flyby::record(&mut g, sz.width as i32, sz.height as i32);

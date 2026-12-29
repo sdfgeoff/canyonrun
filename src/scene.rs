@@ -240,6 +240,16 @@ impl Gfx {
                     frame.use_low();
                 }
             }
+            // Downwash follows the recent path, including opponents. Only
+            // the visual surface responds. Flight and collision stay unchanged.
+            let water = r.track.environment.water;
+            if water.flood && water.ripples > 0. {
+                if let Some(&(tail, ..)) = b.trail.back() {
+                    if let Some(wake) = downwash(b.p, tail, water.level) {
+                        self.light.wakes.push(wake);
+                    }
+                }
+            }
             self.mounted_missiles(b.ship, b.p, q, i, b.rockets);
             let tint = |on: bool| art::FX.trail[on as usize];
             self.lamps
@@ -372,4 +382,34 @@ fn chase_lens_follows_airspeed() {
         }
         assert_eq!(prev, 1.25);
     }
+}
+
+fn downwash(nose: Vec3, tail: Vec3, level: f32) -> Option<[f32; 8]> {
+    let delta = tail.xz() - nose.xz();
+    let len = delta.length();
+    let clearance = |p: Vec3| ((p.y - level) / 21.).clamp(0., 1.);
+    let (a, b) = (clearance(nose), clearance(tail));
+    if len < 1. || (a >= 1. && b >= 1.) {
+        return None;
+    }
+    let dir = delta / len;
+    Some([
+        nose.x,
+        nose.z,
+        dir.x,
+        dir.y,
+        len.recip(),
+        1. - a,
+        1. - b,
+        (len / 32.).min(1.),
+    ])
+}
+#[test]
+fn wake_follows_low_segments() {
+    let p = vec3(3., 8., 4.);
+    assert!(downwash(p, p, 1.).is_none());
+    assert!(downwash(p, p + Vec3::Z * 36., -15.).is_none());
+    let w = downwash(p, p + vec3(0., 20., 36.), 1.).unwrap();
+    assert_eq!(&w[..4], &[3., 4., 0., 1.]);
+    assert!((w[5] - 2. / 3.).abs() < 1e-5 && w[6] == 0.);
 }

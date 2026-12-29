@@ -198,6 +198,7 @@ impl Gfx {
         self.hardware.clear();
         self.rect = rect;
         self.light.environment = Default::default();
+        self.light.wakes.clear();
 
         self.show_field = false;
         for frame in &mut self.frames {
@@ -306,7 +307,7 @@ impl Gfx {
                     self.light.depth_program,
                     self.light.environment.direction(),
                 );
-                t.prepare(g, eye, p * v, self.light.environment);
+                t.prepare(g, eye, p * v, self.light.environment, h);
                 &*t
             });
             // One VAO belongs to exactly one GLB primitive and material.
@@ -349,7 +350,7 @@ impl Gfx {
                 self.plume.clear();
             }
             self.draw_clouds(eye, look, p * v);
-            self.post.finish(&self.gl, view, self.rect);
+            self.post.finish(&self.gl, view, self.rect, p.y_axis.y);
         }
         self.scenery.clear();
         self.mesh.clear();

@@ -22,16 +22,20 @@ void main() {
     if(hasBackdrop){
       vec2 uv=vec2(.5+atan(-v.x,v.z)/6.2831853,.5+asin(clamp(v.y,-1.,1.))/3.1415926);
       vec4 layer=texture(backdrop,uv);
-      vec3 sky=layer.rgb;
+      // Backdrops are authored in display space. Invert the shoulder
+      // after the sRGB texture decode, before compositing in linear light.
+      vec3 y=layer.rgb;
+      vec3 a=2.51-2.43*y, b=.59*y-.03;
+      vec3 sky=(b+sqrt(b*b+.56*a*y))/(2.*a);
       if(layer.a<1.) {
         vec3 air=atmosphere(-v);
-        sky=mix(reflection ? air : pow(tonemap(air),vec3(2.2)),sky,layer.a);
+        sky=mix(air,sky,layer.a);
       }
-      color=vec4(reflection?sky:pow(sky,vec3(1./2.2)),1.);
+      color=vec4(sky,1.);
       return;
     }
     vec3 sky = atmosphere(-v);
-    color = vec4(reflection ? sky : tonemap(sky), 1.);
+    color = vec4(sky, 1.);
     return;
   }
   if (reflection && (P.y < waterY + .05 || kind==K_Liquid))
@@ -58,5 +62,5 @@ void main() {
     return;
   }
   rgb = applyFog(rgb);
-  color = vec4(tonemap(rgb), glass ? .42+.54*pow(1.-abs(dot(n,v)),3.) : 1.);
+  color = vec4(rgb, glass ? .42+.54*pow(1.-abs(dot(n,v)),3.) : 1.);
 }

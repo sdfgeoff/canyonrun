@@ -12,11 +12,20 @@ float lightVisibility(vec3 p) {
   float fade = smoothstep(.42, .493, max(abs(uv.x - .5), abs(uv.y - .5)));
   if (fade >= 1.) return farVisibility(p);
   uv.xy *= shadowScale;
-  float lit = 0.;
-  for (int x = -1; x <= 1; x++)
-    for (int y = -1; y <= 1; y++)
-      lit += texture(depthMap, uv + vec3(vec2(x, y) / 1536., -.00012));
-  return mix(lit / 9., fade > 0. ? farVisibility(p) : 1., fade);
+  // Pair the four coefficients of a bilinearly shifted [1 2 1]
+  // tent on each axis into two hardware comparison taps.
+  vec2 size = vec2(textureSize(depthMap,0));
+  vec2 pixel = uv.xy*size-.5;
+  vec2 f = fract(pixel);
+  vec2 a = 3.-2.*f, b = 1.+2.*f;
+  vec2 lo = (floor(pixel)+.5-(1.-f)/a)/size;
+  vec2 hi = (floor(pixel)+1.5+f/b)/size;
+  float z=uv.z-.00012;
+  float lit = a.y*(a.x*texture(depthMap,vec3(lo,z))+
+                   b.x*texture(depthMap,vec3(hi.x,lo.y,z)))+
+              b.y*(a.x*texture(depthMap,vec3(lo.x,hi.y,z))+
+                   b.x*texture(depthMap,vec3(hi,z)));
+  return mix(lit / 16., fade > 0. ? farVisibility(p) : 1., fade);
 }
 #ifdef LIQUID_PASS
 uniform vec2 waterSize;
@@ -30,9 +39,16 @@ vec3 environmentLight() {
   if (reflectWater) {
     vec2 uv = (gl_FragCoord.xy-rect.xy)/rect.zw;
     // Project the perturbation in camera axes, including banked views.
-    vec2 offset = (vp*vec4(n.x,0.,n.z,0.)).xy*.035;
-    vec2 px = clamp((uv+offset)*waterSize,vec2(.5),waterSize-.5);
-    radiance = texture(river,px/vec2(textureSize(river,0))).rgb;
+    vec3 shift=ray-reflect(-v,vec3(0.,1.,0.));
+    vec2 offset=(vp*vec4(shift,0.)).xy*.061;
+    vec2 texel=1./vec2(textureSize(river,0));
+    // Broaden rough reflections without sampling another split-screen view.
+    vec2 px=clamp((uv+offset)*waterSize,vec2(.5),waterSize-.5);
+    vec2 r=vec2(min(5.,rough*rough*7.));
+    vec2 low=max(px-r,.5)*texel, high=min(px+r,waterSize-.5)*texel;
+    radiance=.25*(texture(river,low).rgb+texture(river,high).rgb+
+                  texture(river,vec2(low.x,high.y)).rgb+
+                  texture(river,vec2(high.x,low.y)).rgb);
   }
 #endif
   vec3 f0 = mix(vec3(.04),base,metal);

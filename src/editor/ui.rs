@@ -1189,6 +1189,7 @@ impl Editor {
                     height: None,
                     metres: 10.,
                     relief: 0.15,
+                    fine_normal: 0.,
                 });
                 reload = true;
             }
@@ -1252,18 +1253,21 @@ impl Editor {
             },
             GOLD,
         );
-        let mut changed = u.adjust(396., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
+        let mut changed = u.adjust(387., "Tile size m", &mut m.metres, 0.25, 0.1..=1000.);
         if m.height.is_some() {
-            changed |= u.adjust(430., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
+            changed |= u.adjust(418., "Relief m", &mut m.relief, 0.02, 0.0..=8.);
         } else {
-            u.text(16., 438., "Relief", DIM);
-            u.text(125., 438., "No height map", DIM);
+            u.text(16., 425., "Relief", DIM);
+            u.text(125., 425., "No height map", DIM);
+        }
+        if m.normal.is_some() {
+            changed |= u.adjust(449., "Fine normal", &mut m.fine_normal, 0.02, 0.0..=1.);
         }
         if slot.is_some() {
             u.text(16., 535., "Shared palette. Edits affect", DIM);
             u.text(16., 558., "all uses of this material.", DIM);
         } else {
-            u.text(16., 478., "PAINT BRUSH", GOLD);
+            u.text(16., 482., "PAINT BRUSH", GOLD);
             u.adjust(506., "Radius m", &mut self.radius, 1., 0.5..=500.);
             let mask = self
                 .mask
