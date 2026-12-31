@@ -214,17 +214,34 @@ pub(crate) fn planes(clip: Mat4) -> [Vec4; 6] {
         },
     ]
 }
-fn lod_step(distance: f32) -> usize {
-    if distance < 128. {
-        1
-    } else if distance < 256. {
-        2
-    } else if distance < 512. {
-        4
-    } else if distance < 1536. {
-        8
+// Each octave has a stationary half followed by a morphing half.
+// Limit neighbours to half an octave apart. When a tile reaches the next
+// stride, its coarser neighbour therefore cannot have started another morph.
+const HALF: usize = 128;
+const OCTAVE: usize = 2 * HALF;
+const SWITCH: [f32; 4] = [128., 256., 512., 1536.];
+fn lod(distance: f32) -> usize {
+    let mut start = 0.;
+    for (level, end) in SWITCH.into_iter().enumerate() {
+        if distance < end {
+            let x = (distance - start) / (end - start);
+            return level * OCTAVE + (x * OCTAVE as f32) as usize;
+        }
+        start = end;
+    }
+    SWITCH.len() * OCTAVE
+}
+fn stride(level: usize) -> usize {
+    1 << (level / OCTAVE)
+}
+fn phase(level: usize, other: usize) -> u8 {
+    let start = level / OCTAVE * OCTAVE + HALF;
+    // Reach the exact parent before replacing the index buffer.
+    let t = level.max(other).saturating_sub(start);
+    if t >= HALF - 1 {
+        HALF as u8
     } else {
-        16
+        t as u8
     }
 }
 impl Patch {
@@ -335,48 +352,15 @@ fn span_bounds(patches: &[Patch], cols: usize, copy: IVec2) -> Vec<Patch> {
         .collect()
 }
 
-// Side bits run clockwise from the top. Only the coarser of two adjacent
-// patches adds edge vertices. Split a boundary triangle at the fine sample,
-// even when the last cell of a rectangular grid is shorter than the stride.
-fn indices(w: usize, h: usize, step: usize, mask: u8) -> Vec<u16> {
+// The same diagonal at every step lets a 2x2 group collapse to the
+// parent triangle pair, including truncated cells at the map edges.
+fn indices(w: usize, h: usize, step: usize) -> Vec<u16> {
     let id = |x, y| (y * (w + 1) + x) as u16;
     let mut out = vec![];
     for y in (0..h).step_by(step) {
         for x in (0..w).step_by(step) {
             let (r, b) = ((x + step).min(w), (y + step).min(h));
-            let corners = [id(x, y), id(r, y), id(r, b), id(x, b)];
-            let [a, right, c, d] = corners;
-            if mask == 0 || (x > 0 && y > 0 && r < w && b < h) {
-                out.extend([a, right, c, a, c, d]);
-                continue;
-            }
-            let mut tris = vec![[a, right, c], [a, c, d]];
-            let half = step / 2;
-            let mx = x + half;
-            let my = y + half;
-            for (side, (boundary, mid)) in [
-                (y == 0 && mx < r, id(mx, y)),
-                (r == w && my < b, id(r, my)),
-                (b == h && mx < r, id(mx, b)),
-                (x == 0 && my < b, id(x, my)),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if !boundary || half == 0 || mask & (1 << side) == 0 {
-                    continue;
-                }
-                let a = corners[side];
-                let b = corners[(side + 1) % 4];
-                let tri = tris
-                    .iter_mut()
-                    .find(|t| t.contains(&a) && t.contains(&b))
-                    .unwrap();
-                let other = *tri.iter().find(|&&i| i != a && i != b).unwrap();
-                *tri = [a, mid, other];
-                tris.push([mid, b, other]);
-            }
-            out.extend(tris.into_iter().flatten())
+            out.extend([id(x, y), id(r, y), id(r, b), id(x, y), id(r, b), id(x, b)]);
         }
     }
     out
@@ -389,15 +373,15 @@ fn neighbours(i: usize, cols: usize, n: usize) -> [Option<usize>; 4] {
         (!i.is_multiple_of(cols)).then(|| i - 1),
     ]
 }
-fn balance(steps: &mut [usize], cols: usize) {
-    // Four passes suffice for strides 1, 2, 4, 8 and 16, including folded maps.
-    for _ in 0..4 {
+fn balance(levels: &mut [usize], cols: usize) {
+    // A constraint travels at least one tile per pass, even on folded maps.
+    for _ in 0..2 * SWITCH.len() {
         let mut changed = false;
-        for i in 0..steps.len() {
-            for j in neighbours(i, cols, steps.len()).into_iter().flatten() {
-                if steps[i] > 2 * steps[j] {
-                    steps[i] = 2 * steps[j];
-                    changed = true
+        for i in 0..levels.len() {
+            for j in neighbours(i, cols, levels.len()).into_iter().flatten() {
+                if levels[i] > levels[j] + HALF {
+                    levels[i] = levels[j] + HALF;
+                    changed = true;
                 }
             }
         }
@@ -406,6 +390,12 @@ fn balance(steps: &mut [usize], cols: usize) {
         }
     }
 }
+struct Instance {
+    index: usize,
+    copy: IVec2,
+    morph: u8,
+    edges: [u8; 4],
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
     Main,
@@ -413,11 +403,11 @@ pub enum Pass {
     Sun,
 }
 
-// One index list for every combination of tile dimensions, LOD and edge stitches.
+// One index list for every combination of tile dimensions and LOD.
 struct Topology {
     ebo: glow::Buffer,
     count: i32,
-    tiles: [Vec<(usize, IVec2)>; 2],
+    tiles: [Vec<Instance>; 2],
 }
 pub struct Terrain {
     sun: Option<sun::Sun>,
@@ -431,7 +421,7 @@ pub struct Terrain {
     environment: crate::lighting::Environment,
     origin: Vec3,
     vao: glow::VertexArray,
-    topology: BTreeMap<(usize, usize, usize, u8), Topology>,
+    topology: BTreeMap<(usize, usize, usize), Topology>,
     pub camera: Camera,
     pub wire: bool,
     pub repeat: bool,
@@ -764,18 +754,18 @@ impl Terrain {
             topology.tiles[mirror as usize].clear()
         }
         let cols = (self.grid.width - 1).div_ceil(TILE);
-        let mut steps: Vec<_> = self
+        let mut levels: Vec<_> = self
             .patches
             .iter()
             .map(|t| {
                 if camera.is_none() {
-                    1
+                    0
                 } else {
-                    lod_step(t.distance(eye) / (self.spacing * density))
+                    lod(t.distance(eye) / (self.spacing * density))
                 }
             })
             .collect();
-        balance(&mut steps, cols);
+        balance(&mut levels, cols);
         let view = planes(clip);
 
         // Keep the editor canvas and the cached full-resolution sun map finite.
@@ -792,8 +782,10 @@ impl Terrain {
         for y in -ny..=ny {
             for x in -nx..=nx {
                 let copy = ivec2(x, y);
-                let stride =
-                    |i: usize| steps[i].max(1 << copy_depth(i, cols, steps.len(), copy).min(4));
+                let level = |i: usize| {
+                    levels[i]
+                        .max(HALF * copy_depth(i, cols, levels.len(), copy).min(2 * SWITCH.len()))
+                };
                 // Test whole spans before visiting individual tiles, including
                 // the reflected camera. A span encloses its displaced copies.
                 let spans = self
@@ -819,19 +811,15 @@ impl Terrain {
                         if !visible(&t) {
                             continue;
                         }
-                        let step = stride(i);
-                        let mut mask = 0;
-                        for (side, other) in
-                            neighbours(i, cols, steps.len()).into_iter().enumerate()
-                        {
-                            if other.is_some_and(|j| stride(j) < step) {
-                                mask |= 1 << side
-                            }
-                        }
+                        let l = level(i);
+                        let step = stride(l);
+                        let morph = phase(l, l);
+                        let edges =
+                            neighbours(i, cols, levels.len()).map(|j| phase(l, j.map_or(l, level)));
                         self.topology
-                            .entry((step, t.w, t.h, mask))
+                            .entry((step, t.w, t.h))
                             .or_insert_with(|| {
-                                let data = indices(t.w, t.h, step, mask);
+                                let data = indices(t.w, t.h, step);
                                 let ebo = g.create_buffer().unwrap();
                                 g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ebo));
                                 g.buffer_data_u8_slice(
@@ -846,7 +834,12 @@ impl Terrain {
                                 }
                             })
                             .tiles[mirror as usize]
-                            .push((i, copy));
+                            .push(Instance {
+                                index: i,
+                                copy,
+                                morph,
+                                edges,
+                            });
                     }
                 }
             }
@@ -896,7 +889,7 @@ impl Terrain {
         let draw = || {
             let mut batch = [[0i32; 4]; 128];
             // Fine patches first so nearby terrain can occlude distant fragments.
-            for topology in self.topology.values() {
+            for (&(step, _, _), topology) in &self.topology {
                 let mut n = 0;
                 let submit = |tiles: &[[i32; 4]]| {
                     g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(topology.ebo));
@@ -909,7 +902,13 @@ impl Terrain {
                         tiles.len() as i32,
                     );
                 };
-                for &(i, copy) in &topology.tiles[(pass == Pass::Reflection) as usize] {
+                for &Instance {
+                    index: i,
+                    copy,
+                    morph,
+                    edges,
+                } in &topology.tiles[(pass == Pass::Reflection) as usize]
+                {
                     let t = &self.patches[i];
                     // The camera and sun see different subsets of the repeated terrain.
                     if pass != Pass::Reflection
@@ -920,8 +919,13 @@ impl Terrain {
                     batch[n] = [
                         t.x as i32,
                         t.y as i32,
-                        t.w as i32 + 1,
-                        copy.x + 2 + 5 * (copy.y + 2),
+                        // Vertex shader decodes width, height, copy, stride and phase.
+                        (t.w as i32 + 1)
+                            | (t.h as i32) << 6
+                            | (copy.x + 2 + 5 * (copy.y + 2)) << 12
+                            | (step as i32) << 17
+                            | (morph as i32) << 22,
+                        i32::from_le_bytes(edges),
                     ];
                     n += 1;
                     if n == batch.len() {
@@ -1240,29 +1244,19 @@ mod tests {
         tile.min.z = -10.;
         assert!(tile.visible(&planes(clip)));
         assert_eq!(
-            [127., 128., 255., 256., 511., 512., 1535., 1536.].map(lod_step),
+            [127., 128., 255., 256., 511., 512., 1535., 1536.].map(|d| stride(lod(d))),
             [1, 2, 2, 4, 4, 8, 8, 16]
         );
     }
     #[test]
     fn all_steps_cover_partial_tiles_without_cracks() {
         for (w, h) in [(32, 32), (31, 29), (17, 32), (32, 3), (1, 2), (13, 7)] {
-            for (step, mask) in [1usize, 2, 4, 8, 16]
-                .into_iter()
-                .flat_map(|s| (0u8..16).map(move |m| (s, m)))
-            {
-                let stride = |side: usize| {
-                    if mask & (1u8 << side) != 0 {
-                        (step / 2).max(1)
-                    } else {
-                        step
-                    }
-                };
+            for step in [1usize, 2, 4, 8, 16] {
                 let mut edges = std::collections::HashMap::new();
                 let mut area = 0;
                 let p =
                     |i: u16| ivec2((i as usize % (w + 1)) as i32, (i as usize / (w + 1)) as i32);
-                for tri in indices(w, h, step, mask).chunks_exact(3) {
+                for tri in indices(w, h, step).chunks_exact(3) {
                     let (a, b, c) = (p(tri[0]), p(tri[1]), p(tri[2]));
                     let cross = (b - a).perp_dot(c - a);
                     assert!(cross > 0);
@@ -1278,13 +1272,13 @@ mod tests {
                     if n == 1 {
                         let a = p(a);
                         let b = p(b);
-                        let (side, start, end, limit) = if a.x == b.x {
-                            (if a.x == 0 { 3 } else { 1 }, a.y.min(b.y), a.y.max(b.y), h)
+                        let (start, end, limit) = if a.x == b.x {
+                            (a.y.min(b.y), a.y.max(b.y), h)
                         } else {
-                            (if a.y == 0 { 0 } else { 2 }, a.x.min(b.x), a.x.max(b.x), w)
+                            (a.x.min(b.x), a.x.max(b.x), w)
                         };
-                        assert_eq!(start as usize % stride(side), 0);
-                        assert_eq!(end as usize, (start as usize + stride(side)).min(limit));
+                        assert_eq!(start as usize % step, 0);
+                        assert_eq!(end as usize, (start as usize + step).min(limit));
                         assert!(
                             (a.x == b.x && (a.x == 0 || a.x == w as i32))
                                 || (a.y == b.y && (a.y == 0 || a.y == h as i32))
@@ -1297,20 +1291,58 @@ mod tests {
                 assert_eq!(
                     perimeter,
                     (0..4)
-                        .map(|i| if i % 2 == 0 { w } else { h }.div_ceil(stride(i)))
+                        .map(|i| if i % 2 == 0 { w } else { h }.div_ceil(step))
                         .sum::<usize>()
                 );
             }
         }
     }
     #[test]
+    fn morph_matches_next_mesh_even_at_partial_edges() {
+        for step in [1, 2, 4, 8] {
+            for (w, h) in [(32, 32), (29, 31), (1, 7), (32, 3), (17, 32)] {
+                let parent = |i: u16| {
+                    let snap = |x: usize, end| if x == end { x } else { x & !step };
+                    let x = snap(i as usize % (w + 1), w);
+                    let y = snap(i as usize / (w + 1), h);
+                    (y * (w + 1) + x) as u16
+                };
+                let mut folded = Vec::new();
+                for tri in indices(w, h, step).chunks_exact(3) {
+                    let [a, b, c] = [parent(tri[0]), parent(tri[1]), parent(tri[2])];
+                    if a != b && b != c && a != c {
+                        folded.extend([a, b, c]);
+                    }
+                }
+                assert_eq!(folded, indices(w, h, 2 * step));
+            }
+        }
+    }
+
+    #[test]
+    fn shared_edges_agree_through_every_transition() {
+        for a in 0..=SWITCH.len() * OCTAVE {
+            for b in a..=(a + HALF).min(SWITCH.len() * OCTAVE) {
+                if stride(a) == stride(b) {
+                    assert_eq!(phase(a, b), phase(b, a));
+                } else {
+                    assert_eq!(stride(a) * 2, stride(b));
+                    assert_eq!(phase(a, b), HALF as u8);
+                    assert_eq!(phase(b, a), 0);
+                }
+            }
+            if a % OCTAVE == OCTAVE - 1 {
+                assert_eq!(phase(a, a), HALF as u8);
+            }
+        }
+    }
+    #[test]
     fn balance_and_triangle_budget() {
-        let mut steps = vec![16, 16, 16, 16, 16, 1];
-        balance(&mut steps, 6);
-        assert_eq!(steps, [16, 16, 8, 4, 2, 1]);
-        assert_eq!(indices(32, 32, 8, 0).len() / 3, 32);
-        assert_eq!(indices(32, 32, 8, 1).len() / 3, 36);
-        assert_eq!(indices(32, 32, 8, 15).len() / 3, 48);
+        let mut levels = [4 * OCTAVE; 10];
+        levels[9] = 0;
+        balance(&mut levels, 10);
+        assert_eq!(levels.map(stride), [16, 16, 8, 8, 4, 4, 2, 2, 1, 1]);
+        assert_eq!(indices(32, 32, 8).len() / 3, 32);
     }
     #[test]
     fn displaced_bounds_use_all_three_world_axes() {

@@ -33,10 +33,7 @@ vec3 neighbour(ivec2 pixel) {
   pixel=clamp(pixel,ivec2(0),textureSize(fieldMap,0)-1);
   return gridPoint(pixel,texelFetch(fieldMap,pixel,0).xyz);
 }
-void main() {
-  if(terrainPass){
-    ivec4 tile=fieldTile[gl_InstanceID];
-    ivec2 pixel=tile.xy+ivec2(gl_VertexID%tile.z,gl_VertexID/tile.z);
+void terrainSample(ivec2 pixel,int repeatId) {
     vec4 sampleData=texelFetch(fieldMap,pixel,0);
     C=gridPoint(pixel,sampleData.xyz);
     // Always take adjacent full-resolution samples, even at coarse LODs.
@@ -45,8 +42,8 @@ void main() {
     // Mirror around the actual displaced edge at this row or column.
     // Keep the source UVs. Reflect the tangent frame with the surface.
     vec3 flip=vec3(1.);
-    if(tile.w!=12){
-      ivec2 copy=ivec2(tile.w%5,tile.w/5)-2;
+    if(repeatId!=12){
+      ivec2 copy=ivec2(repeatId%5,repeatId/5)-2;
       ivec2 last=textureSize(fieldMap,0)-1;
       if(abs(copy.x)==2){
         C.x+=float(copy.x)*(neighbour(ivec2(last.x,pixel.y)).x-neighbour(ivec2(0,pixel.y)).x);
@@ -73,6 +70,40 @@ void main() {
     restV=cross(N,dx)*(width.y*scale);
     N*=flip; restU*=flip; restV*=flip;
     Q=vec3(pixel,sampleData.a);
+}
+void main() {
+  if(terrainPass){
+    ivec4 tile=fieldTile[gl_InstanceID];
+    int width=tile.z&63, height=(tile.z>>6)&63;
+    int repeatId=(tile.z>>12)&31, stepSize=(tile.z>>17)&31;
+    ivec2 localId=ivec2(gl_VertexID%width,gl_VertexID/width);
+    ivec2 pixel=tile.xy+localId;
+    // Sides run clockwise from the top. Adjacent tiles share the
+    // coarser phase. The final row/column stays on the sheet boundary.
+    bvec2 last=equal(localId,ivec2(width-1,height));
+    int phase=tile.z>>22;
+    if(localId.y==0) phase=tile.w&255;
+    else if(last.x) phase=(tile.w>>8)&255;
+    else if(last.y) phase=(tile.w>>16)&255;
+    else if(localId.x==0) phase=(tile.w>>24)&255;
+    ivec2 parent=pixel-(localId&ivec2(stepSize));
+    if(last.x) parent.x=pixel.x;
+    if(last.y) parent.y=pixel.y;
+    if(phase==0 || all(equal(parent,pixel))) {
+      terrainSample(pixel,repeatId);
+    } else {
+      terrainSample(parent,repeatId);
+      if(phase<128){
+        vec3 coarse=C, coarseN=N, u=restU, v=restV, uv=Q;
+        terrainSample(pixel,repeatId);
+        float t=smoothstep(0.,128.,float(phase));
+        C=mix(C,coarse,t);
+        N=mix(N,coarseN,t);
+        restU=mix(restU,u,t);
+        restV=mix(restV,v,t);
+        Q=mix(Q,uv,t);
+      }
+    }
     kind=K_Solid; M=vec2(0.);
     P=C;
     gl_ClipDistance[0] = P.y - waterY - .05; // Enabled only in the reflection pass.

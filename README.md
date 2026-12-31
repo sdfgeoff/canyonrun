@@ -534,16 +534,17 @@ normally covered by water.
    1080 pixels high, transitions are at 128, 256, 512 and 1536 grid intervals.
    Smaller views bring the transitions closer, down to 58% of these distances.
    Reflections use a separate, coarser selection from the mirrored camera. Main, shadow and reflection views cull
-   tiles against their own viewing volumes. Adjacent
-   tiles differ by at most one level. The coarser tile splits boundary
-   triangles only where the finer neighbour needs an extra sample. The editor and race
-   use the same terrain renderer.
+   tiles against their own viewing volumes. Before a switch the GPU slides
+   vertices onto the next coarser grid, blending positions, surface normals,
+   texture coordinates and tangent frames. Neighbours agree on the shared
+   edge and keep the last row and column even on partial tiles. The morph
+   reverses as the camera approaches. The editor and race use the same renderer.
 6. The vertex shader reads an RGBA16F texture containing XYZ offsets and
    the material coordinate. It reconstructs the surface and samples
    adjacent texels at full resolution for the normal. The CPU keeps the
    editable world-space grid for picking and physics. A brush update
-   uploads the changed rectangle. Tiles with the same dimensions, LOD and
-   edge stitching share an index list and draw in groups of up to 128.
+   uploads the changed rectangle. Tiles with the same dimensions and LOD
+   share an index list and draw in groups of up to 128.
 
 ## Firing and audio
 
