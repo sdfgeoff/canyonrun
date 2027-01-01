@@ -9,7 +9,7 @@ fn swatch_uv(n: Vec3) -> Vec2 {
 }
 pub(crate) struct Gallery {
     sphere: crate::hardware::Indexed,
-    program: glow::Program,
+    program: crate::render::Shader,
     tiles: Option<glow::UniformLocation>,
     phase: Option<glow::UniformLocation>,
     screen: Option<glow::UniformLocation>,
@@ -44,8 +44,8 @@ impl Gallery {
                 include_str!("../shaders/swatch.frag")
             ),
         );
-        gl.use_program(Some(program));
-        let loc = |name| gl.get_uniform_location(program, name);
+        gl.use_program(Some(program.id));
+        let loc = |name| program.loc(name);
         let eye = vec3(0., 3., 8.);
         let vp = Mat4::perspective_rh_gl(0.91, 1., 0.2, 40.)
             * Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
@@ -53,10 +53,10 @@ impl Gallery {
         gl.uniform_3_f32_slice(loc("eye").as_ref(), &eye.to_array());
         Self {
             sphere,
-            program,
             tiles: loc("tiles[0]"),
             phase: loc("phase"),
             screen: loc("screen"),
+            program,
         }
     }
     unsafe fn draw(&self, g: &Gfx, terrain: &Terrain, tiles: &[[f32; 4]], phase: f32) {
@@ -68,8 +68,8 @@ impl Gallery {
         gl.enable(glow::DEPTH_TEST);
         gl.depth_mask(true);
         gl.clear(glow::DEPTH_BUFFER_BIT);
-        gl.use_program(Some(self.program));
-        terrain.bind_maps(gl, self.program);
+        gl.use_program(Some(self.program.id));
+        terrain.bind_maps(gl, &self.program);
         gl.uniform_2_f32(self.screen.as_ref(), w as f32, h as f32);
         gl.uniform_1_f32(self.phase.as_ref(), phase);
         gl.uniform_4_f32_slice(self.tiles.as_ref(), bytemuck::cast_slice(tiles));

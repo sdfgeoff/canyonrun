@@ -30,10 +30,18 @@ struct Pixels {
     height: i32,
     rgba: Vec<u8>,
 }
+struct Buffers {
+    vao: glow::VertexArray,
+    vertices: glow::Buffer,
+    indices: glow::Buffer,
+    index_type: u32,
+    radius: f32,
+}
 struct Part {
     pending: [Option<Pixels>; 3],
     vertices: Vec<Vertex>,
-    gpu: Option<(glow::VertexArray, glow::Buffer, f32)>,
+    indices: Vec<u32>,
+    gpu: Option<Buffers>,
     textures: [Option<glow::Texture>; 3],
     properties: Properties,
     metal: f32,
@@ -81,7 +89,11 @@ impl Model {
                     .read_indices()
                     .map(|i| i.into_u32().collect())
                     .unwrap_or_else(|| (0..pos.len() as u32).collect());
-                let mut vertices = Vec::with_capacity(ids.len());
+                let mut vertices = Vec::new();
+                let mut indices = Vec::with_capacity(ids.len());
+                // Without authored normals a shared position can have a
+                // different face normal on each triangle.
+                let mut lookup = HashMap::new();
                 for tri in ids.chunks_exact(3) {
                     let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| i as usize);
                     if a.max(b).max(c) >= pos.len() {
@@ -104,7 +116,12 @@ impl Model {
                             .and_then(|v| v.get(i))
                             .copied()
                             .unwrap_or_default();
-                        vertices.push((pos[i], n, Vec3::from(col) * color, st.into()));
+                        let key = (i, n.to_array().map(f32::to_bits));
+                        indices.push(*lookup.entry(key).or_insert_with(|| {
+                            let index = vertices.len() as u32;
+                            vertices.push((pos[i], n, Vec3::from(col) * color, st.into()));
+                            index
+                        }));
                     }
                 }
                 // The packed ORM map shares UVs with albedo. Keep data maps linear.
@@ -151,6 +168,7 @@ impl Model {
                 }
                 parts.push(Part {
                     gpu: None,
+                    indices,
                     vertices,
                     textures: [None; 3],
                     pending,
@@ -200,17 +218,20 @@ impl Model {
             let Some(pos) = part.placement(item, water) else {
                 continue;
             };
-            for tri in part.vertices.chunks_exact(3) {
-                faces.push(std::array::from_fn(|i| pos + q * tri[i].0 * item.scale))
+            for tri in part.indices.chunks_exact(3) {
+                faces.push(std::array::from_fn(|i| {
+                    pos + q * part.vertices[tri[i] as usize].0 * item.scale
+                }))
             }
         }
     }
     pub fn dispose(self, g: &glow::Context) {
         for p in self.0 {
-            if let Some((vao, buf, _)) = p.gpu {
+            if let Some(buf) = p.gpu {
                 unsafe {
-                    g.delete_vertex_array(vao);
-                    g.delete_buffer(buf)
+                    g.delete_vertex_array(buf.vao);
+                    g.delete_buffer(buf.vertices);
+                    g.delete_buffer(buf.indices)
                 }
             }
             for t in p.textures.into_iter().flatten() {
@@ -219,31 +240,37 @@ impl Model {
         }
     }
     pub(super) fn draw(&self, g: &mut Gfx, item: &Prop) {
-        self.draw_with_water(g, item, Default::default());
+        self.place(&mut g.scenery, item, Default::default());
     }
-    pub(super) fn draw_with_water(&self, g: &mut Gfx, item: &Prop, water: crate::lighting::Water) {
+    pub(super) fn place(
+        &self,
+        scenery: &mut Vec<crate::lighting::Scenery>,
+        item: &Prop,
+        water: crate::lighting::Water,
+    ) {
         let [x, y, z] = item.rotation.map(f32::to_radians);
         let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
         for p in &self.0 {
             let Some(pos) = p.placement(item, water) else {
                 continue;
             };
-            if let Some((vao, _, radius)) = p.gpu {
-                g.scenery.push(crate::lighting::Scenery {
+            if let Some(buf) = &p.gpu {
+                scenery.push(crate::lighting::Scenery {
                     water: p.is_water(),
-                    vao,
-                    count: p.vertices.len() as i32,
+                    vao: buf.vao,
+                    index_type: buf.index_type,
+                    count: p.indices.len() as i32,
                     transform: Mat4::from_scale_rotation_translation(
                         Vec3::splat(item.scale),
                         q,
                         pos,
                     ),
-                    radius: radius * item.scale.abs(),
+                    radius: buf.radius * item.scale.abs(),
                     textures: p.textures,
                 });
                 continue;
             }
-            p.append(&mut g.mesh, pos, q, item.scale);
+            debug_assert!(p.vertices.is_empty(), "model drawn before upload");
         }
     }
 }
@@ -285,18 +312,20 @@ impl Part {
     fn is_water(&self) -> bool {
         self.properties.surface == Surface::Liquid
     }
-    fn append(&self, mesh: &mut Vec<f32>, pos: Vec3, q: Quat, scale: f32) {
+    fn vertex_data(&self) -> Vec<f32> {
+        let mut mesh = Vec::with_capacity(self.vertices.len() * WORLD_STRIDE);
         let m = match self.properties.surface {
             Surface::Liquid => Kind::Liquid,
             Surface::Foliage => Kind::Foliage,
             _ => Kind::Prop,
         };
         for &(v, n, c, uv) in &self.vertices {
-            mesh.extend((pos + q * v * scale).to_array());
-            mesh.extend((q * n).to_array());
+            mesh.extend(v.to_array());
+            mesh.extend(n.to_array());
             mesh.extend(c.to_array());
             mesh.extend([self.metal, 0., uv.x, uv.y, self.rough, m.tag()]);
         }
+        mesh
     }
     unsafe fn prepare(&mut self, g: &glow::Context) -> Result<(), String> {
         for (slot, image) in self.pending.iter_mut().enumerate() {
@@ -321,15 +350,7 @@ impl Part {
             );
             g.generate_mipmap(glow::TEXTURE_2D);
         }
-        // Small untextured cards share the dynamic batch.
-        if self.vertices.len() < 100
-            && !self.is_water()
-            && self.textures.iter().all(Option::is_none)
-        {
-            return Ok(());
-        }
-        let mut data = Vec::with_capacity(self.vertices.len() * WORLD_STRIDE);
-        self.append(&mut data, Vec3::ZERO, Quat::IDENTITY, 1.);
+        let data = self.vertex_data();
         let radius = self
             .vertices
             .iter()
@@ -360,7 +381,19 @@ impl Part {
             );
             offset += n * 4;
         }
-        self.gpu = Some((vao, buf, radius));
+        let indices = g.create_buffer().inspect_err(|_| {
+            g.delete_buffer(buf);
+            g.delete_vertex_array(vao)
+        })?;
+        g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(indices));
+        let (index_type, _) = crate::hardware::upload_indices(g, &self.indices);
+        self.gpu = Some(Buffers {
+            vao,
+            vertices: buf,
+            indices,
+            index_type,
+            radius,
+        });
         Ok(())
     }
 }
@@ -413,4 +446,35 @@ fn collision_is_independent_of_surface() {
                 .collision
         );
     }
+}
+
+#[test]
+fn arch_reuses_vertices_without_changing_the_triangle_stream() {
+    let path = files::library(true).join("arch.glb");
+    let model = Model::decode(&path).unwrap();
+    let doc = gltf::Gltf::open(&path).unwrap();
+    let mut shared = false;
+    for (part, primitive) in model
+        .0
+        .iter()
+        .zip(doc.meshes().flat_map(|m| m.primitives()))
+    {
+        let reader = primitive.reader(|_| doc.blob.as_deref());
+        let ids = reader
+            .read_indices()
+            .unwrap()
+            .into_u32()
+            .collect::<Vec<_>>();
+        let uv = reader
+            .read_tex_coords(0)
+            .unwrap()
+            .into_f32()
+            .collect::<Vec<_>>();
+        assert_eq!(part.indices.len(), ids.len());
+        shared |= part.vertices.len() < ids.len();
+        for (&index, id) in part.indices.iter().zip(ids) {
+            assert_eq!(part.vertices[index as usize].3.to_array(), uv[id as usize]);
+        }
+    }
+    assert!(shared);
 }

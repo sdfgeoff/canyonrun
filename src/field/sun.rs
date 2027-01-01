@@ -131,7 +131,12 @@ impl Terrain {
         self.sun.as_ref().map(|s| (s.depth, s.clip))
     }
 
-    pub(crate) unsafe fn update_sun(&mut self, g: &Context, program: Program, dir: Vec3) {
+    pub(crate) unsafe fn update_sun(
+        &mut self,
+        g: &Context,
+        program: &crate::render::Shader,
+        dir: Vec3,
+    ) {
         if self.sun.as_ref().is_some_and(|s| s.dir != dir || s.refit) {
             self.sun.take().unwrap().dispose(g);
         }
@@ -149,13 +154,9 @@ impl Terrain {
         g.enable(SCISSOR_TEST);
         g.scissor(a.x, a.y, b.x - a.x, b.y - a.y);
         g.clear(DEPTH_BUFFER_BIT);
-        g.use_program(Some(program));
-        g.uniform_matrix_4_f32_slice(
-            g.get_uniform_location(program, "vp").as_ref(),
-            false,
-            &clip.to_cols_array(),
-        );
-        g.uniform_1_i32(g.get_uniform_location(program, "leaves").as_ref(), 6);
+        g.use_program(Some(program.id));
+        g.uniform_matrix_4_f32_slice(program.loc("vp").as_ref(), false, &clip.to_cols_array());
+        g.uniform_1_i32(program.loc("leaves").as_ref(), 6);
         // On a brush edit, include every caster projecting into the old
         // and new footprints, including surfaces newly exposed behind them.
         let center = (a + b).as_vec2() / size.as_vec2() - 1.;

@@ -236,11 +236,11 @@ impl Terrain {
     }
 }
 impl Flow {
-    pub(super) unsafe fn bind(&self, g: &Context, program: Program) {
-        if let Some(loc) = g.get_uniform_location(program, "flowMap") {
+    pub(super) unsafe fn bind(&self, g: &Context, program: &crate::render::Shader) {
+        if let Some(loc) = program.loc("flowMap") {
             g.uniform_1_i32(Some(&loc), 8);
             g.uniform_4_f32_slice(
-                g.get_uniform_location(program, "flowRect").as_ref(),
+                program.loc("flowRect").as_ref(),
                 &if self.texture.is_some() {
                     self.bounds
                 } else {

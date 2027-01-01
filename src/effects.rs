@@ -15,10 +15,12 @@ pub(crate) struct Panel {
 }
 pub struct Effects {
     pub(crate) panels: Vec<Vec<Panel>>,
-    shader: Program,
+    shader: crate::render::Shader,
     noise: Texture,
     clouds: Vec<Cloud>,
-    vertices: Vec<f32>,
+    vao: VertexArray,
+    buffer: Buffer,
+    instances: Vec<[f32; 12]>,
 }
 struct Cloud {
     p: Vec3,
@@ -70,20 +72,40 @@ impl Effects {
         );
         g.generate_mipmap(TEXTURE_3D);
         g.tex_parameter_i32(TEXTURE_3D, TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32);
+        let vao = g.create_vertex_array().unwrap();
+        g.bind_vertex_array(Some(vao));
+        // Repeat the authored slice once at setup, preserving triangle order.
+        let mut corners = Vec::new();
+        for i in 0..14 {
+            for v in art::SLICE.iter() {
+                corners.push([v[0], v[1], i as f32]);
+            }
+        }
+        g.bind_buffer(ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
+        g.buffer_data_u8_slice(ARRAY_BUFFER, bytemuck::cast_slice(&corners), STATIC_DRAW);
+        g.enable_vertex_attrib_array(0);
+        g.vertex_attrib_pointer_f32(0, 3, FLOAT, false, 12, 0);
+        let buffer = g.create_buffer().unwrap();
+        g.bind_buffer(ARRAY_BUFFER, Some(buffer));
+        for i in 1..=3 {
+            g.enable_vertex_attrib_array(i);
+            g.vertex_attrib_pointer_f32(i, 4, FLOAT, false, 48, 16 * (i as i32 - 1));
+            g.vertex_attrib_divisor(i, 1);
+        }
         Self {
             panels: Vec::with_capacity(crate::sim::FIGHTERS),
             shader,
             noise,
             clouds: vec![],
-            vertices: vec![],
+            vao,
+            buffer,
+            instances: vec![],
         }
     }
     fn slices(&mut self, eye: Vec3, view: Vec3) {
         self.clouds
             .sort_by(|a, b| b.p.dot(view).total_cmp(&a.p.dot(view)));
-        let x = view.cross(Vec3::Y).normalize_or(Vec3::X);
-        let y = x.cross(view);
-        self.vertices.clear();
+        self.instances.clear();
         for c in self.clouds.drain(..) {
             let distance = c.p.distance(eye);
             let depth = (c.p - eye).dot(view);
@@ -102,19 +124,20 @@ impl Effects {
             } else {
                 14
             };
-            let weight = fade / n as f32;
-            for i in 0..n {
-                let z = 1. - (2. * i as f32 + 1.) / n as f32;
-                let w = (1. - z * z).sqrt();
-                for vertex in art::SLICE.iter() {
-                    let (u, v) = (vertex[0] * w, vertex[1] * w);
-                    let q = x * u + y * v + view * z;
-                    self.vertices.extend((c.p + q * c.radius).to_array());
-                    self.vertices.extend(q.to_array());
-                    self.vertices
-                        .extend([c.seed, c.age, c.fire, c.flash, c.smoke, weight]);
-                }
-            }
+            self.instances.push([
+                c.p.x,
+                c.p.y,
+                c.p.z,
+                c.radius,
+                c.seed,
+                c.age,
+                c.fire,
+                c.flash,
+                c.smoke,
+                fade / n as f32,
+                n as f32,
+                0.,
+            ]);
         }
     }
 }
@@ -124,22 +147,36 @@ impl Gfx {
         if self.effects.clouds.is_empty() {
             return;
         }
-        self.effects.slices(eye, (look - eye).normalize());
+        let view = (look - eye).normalize();
+        self.effects.slices(eye, view);
+        if self.effects.instances.is_empty() {
+            return;
+        }
+        let x = view.cross(Vec3::Y).normalize_or(Vec3::X);
+        let basis = Mat3::from_cols(x, x.cross(view), view);
         let g = &self.gl;
-        let shader = self.effects.shader;
-        g.use_program(Some(shader));
-        g.uniform_matrix_4_f32_slice(
-            g.get_uniform_location(shader, "vp").as_ref(),
-            false,
-            &vp.to_cols_array(),
-        );
+        let shader = &self.effects.shader;
+        g.use_program(Some(shader.id));
+        g.uniform_matrix_4_f32_slice(shader.loc("vp").as_ref(), false, &vp.to_cols_array());
         g.bind_texture(TEXTURE_3D, Some(self.effects.noise));
-        g.uniform_1_i32(g.get_uniform_location(shader, "field").as_ref(), 0);
-        let n = self.upload(&self.effects.vertices, &[3, 3, 4, 2]);
+        g.uniform_1_i32(shader.loc("field").as_ref(), 0);
+        g.uniform_matrix_3_f32_slice(shader.loc("basis").as_ref(), false, &basis.to_cols_array());
+        g.bind_vertex_array(Some(self.effects.vao));
+        g.bind_buffer(ARRAY_BUFFER, Some(self.effects.buffer));
+        g.buffer_data_u8_slice(
+            ARRAY_BUFFER,
+            bytemuck::cast_slice(&self.effects.instances),
+            STREAM_DRAW,
+        );
         g.enable(BLEND);
         g.blend_func(ONE, ONE_MINUS_SRC_ALPHA);
         g.depth_mask(false);
-        g.draw_arrays(TRIANGLES, 0, n);
+        g.draw_arrays_instanced(
+            TRIANGLES,
+            0,
+            14 * art::SLICE.len() as i32,
+            self.effects.instances.len() as i32,
+        );
         g.depth_mask(true);
     }
     pub fn damaged(&mut self, a: &Pilot, w: &crate::wreck::Wreck) {

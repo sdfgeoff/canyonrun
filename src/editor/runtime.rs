@@ -351,7 +351,7 @@ impl Track {
     }
 }
 impl Track {
-    pub fn draw(&self, g: &mut Gfx, eye: Vec3, look: Vec3, time: f32) {
+    pub fn draw(self: &Arc<Self>, g: &mut Gfx, eye: Vec3, look: Vec3, time: f32) {
         if self.load_error.get().is_some() {
             return;
         }
@@ -378,6 +378,7 @@ impl Track {
             if let Some(old) = g.field.replace(t) {
                 unsafe { old.dispose(&g.gl) }
             }
+            g.placement_cache = Default::default();
             for m in g.scene_models.drain().map(|(_, m)| m) {
                 if let Ok(m) = Rc::try_unwrap(m) {
                     m.dispose(&g.gl)
@@ -407,7 +408,22 @@ impl Track {
         }
         g.field.as_mut().unwrap().repeat = true;
         let models = std::mem::take(&mut g.scene_models);
-        self.doc.d.course.scene(
+        let course = &self.doc.d.course;
+        if !g.placement_cache.0.ptr_eq(&Arc::downgrade(self)) {
+            let mut parts = Vec::new();
+            for item in &course.props {
+                if let Some(model) = models.get(&item.path) {
+                    model.place(&mut parts, item, course.environment.water);
+                }
+            }
+            parts.sort_by_key(|part| part.vao);
+            g.placement_cache = (Arc::downgrade(self), parts);
+        }
+        g.scenery.extend(g.placement_cache.1.iter().filter(|p| {
+            eye.distance_squared(p.transform.w_axis.truncate())
+                <= crate::render::VIEW_DISTANCE.powi(2)
+        }));
+        course.scene(
             g,
             &models,
             Camera {
@@ -432,19 +448,22 @@ impl Course {
         camera: Camera,
         launched: bool,
         time: f32,
-        pickups: bool,
+        editing: bool,
     ) {
         use crate::hardware::Kind::*;
         let eye = Vec3::from(camera.eye);
         camera.sky(g);
         g.light.environment = self.environment;
-        for item in &self.props {
-            if eye.distance_squared(item.pos.into()) > crate::render::VIEW_DISTANCE.powi(2) {
-                continue;
+        if editing {
+            for item in &self.props {
+                if eye.distance_squared(item.pos.into()) > crate::render::VIEW_DISTANCE.powi(2) {
+                    continue;
+                }
+                if let Some(m) = models.get(&item.path) {
+                    m.place(&mut g.scenery, item, self.environment.water)
+                }
             }
-            if let Some(m) = models.get(&item.path) {
-                m.draw_with_water(g, item, self.environment.water)
-            }
+            g.scenery.sort_by_key(|part| part.vao);
         }
         if self.environment.water.flood {
             let path = water_model();
@@ -460,7 +479,7 @@ impl Course {
                 );
             }
         }
-        if pickups {
+        if editing {
             for d in &self.pickups {
                 if eye.distance(d.pos.into()) < 450. {
                     g.pickup(d.pos.into(), d.ammo, time)

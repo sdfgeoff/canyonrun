@@ -38,7 +38,7 @@ vec4 reliefHit(inout vec3 uv, float lod, vec2 span, float pixels) {
   int steps = int(clamp(ceil(pixels * .5), 5., 20.));
   float stride = 1. / float(steps);
   float above = .5;
-  float gap = 1. - textureLod(fieldTiles, uv + vec3(span * above,0.), lod).a;
+  float gap = 0.;
   float below = above;
   float depth = 0.;
   for (int i=1; i<=steps; ++i) {
@@ -54,6 +54,8 @@ vec4 reliefHit(inout vec3 uv, float lod, vec2 span, float pixels) {
     if (d >= 0.) { below = mid; depth = d; }
     else { above = mid; gap = -d; }
   }
+  // Only a surviving top endpoint needs its original height.
+  if (above == .5) gap = 1. - textureLod(fieldTiles, uv + vec3(span * above,0.), lod).a;
   uv.xy += span * mix(above,below,gap / max(gap+depth,1.e-6));
   return textureLod(fieldTiles,uv,lod);
 }

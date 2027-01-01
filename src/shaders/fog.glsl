@@ -10,8 +10,9 @@ float airLight(float dist) {
   float t = clamp(dist * (12. / 208.), .001, 12.);
   float lit = 0.;
   for (int row = 0; row < 3; ++row) {
+    if (t <= 4. * float(row)) break;
     vec4 weight = clamp(t - 4. * float(row) - vec4(0, 1, 2, 3), 0., 1.);
-    lit += dot(texture(airMap, uv), weight);
+    lit += dot(textureLod(airMap, uv, 0.), weight);
     uv.y += size.y;
   }
   return lit / t;

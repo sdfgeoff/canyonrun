@@ -15,14 +15,18 @@ pub struct Gfx {
         std::collections::HashMap<std::path::PathBuf, std::rc::Rc<crate::editor::props::Model>>,
     pub effects: crate::effects::Effects,
     pub gl: Context,
-    world: glow::Program,
+    world: Shader,
     pub(crate) light: crate::lighting::Lighting,
-    ui: glow::Program,
+    ui: Shader,
     vao: glow::VertexArray,
     buf: glow::Buffer,
     font: glow::Texture,
     widths: [f32; 128],
     pub mesh: Vec<f32>,
+    pub(crate) placement_cache: (
+        std::sync::Weak<crate::editor::runtime::Track>,
+        Vec<crate::lighting::Scenery>,
+    ),
     pub scenery: Vec<crate::lighting::Scenery>,
     pub(crate) hud: Vec<f32>,
     pub plume: Vec<f32>,
@@ -60,7 +64,7 @@ surfaces!(
 );
 pub(crate) const WORLD_LAYOUT: [i32; 5] = [3, 3, 3, 2, 4];
 pub(crate) const WORLD_STRIDE: usize = 15;
-pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
+pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> Shader {
     let p = gl.create_program().unwrap();
     for (kind, src) in [(glow::VERTEX_SHADER, v), (glow::FRAGMENT_SHADER, f)] {
         let s = gl.create_shader(kind).unwrap();
@@ -80,7 +84,27 @@ pub(crate) unsafe fn program(gl: &Context, v: &str, f: &str) -> glow::Program {
         "{}",
         gl.get_program_info_log(p)
     );
-    p
+    let mut locations = std::collections::HashMap::new();
+    for i in 0..gl.get_active_uniforms(p) {
+        if let Some(u) = gl.get_active_uniform(p, i) {
+            if let Some(loc) = gl.get_uniform_location(p, &u.name) {
+                locations.insert(u.name.trim_end_matches("[0]").to_owned(), loc);
+            }
+        }
+    }
+    Shader { id: p, locations }
+}
+
+// Each linked program owns its locations. The renderer uploads arrays
+// from element zero, which drivers may report with or without the suffix.
+pub(crate) struct Shader {
+    pub id: glow::Program,
+    locations: std::collections::HashMap<String, glow::UniformLocation>,
+}
+impl Shader {
+    pub fn loc(&self, name: &str) -> Option<glow::UniformLocation> {
+        self.locations.get(name.trim_end_matches("[0]")).copied()
+    }
 }
 impl Gfx {
     pub unsafe fn new(gl: Context) -> Self {
@@ -176,6 +200,7 @@ impl Gfx {
             gallery: crate::editor::preview::Gallery::new(&gl),
             effects,
             light: crate::lighting::Lighting::new(&gl, maps.try_into().unwrap()),
+            placement_cache: Default::default(),
             scenery: vec![],
             hardware: crate::hardware::Hardware::new(&gl),
             gl,
@@ -203,6 +228,7 @@ impl Gfx {
         self.show_field = false;
         for frame in &mut self.frames {
             frame.instances.clear();
+            frame.controls.clear();
         }
         let [x, y, w, h] = rect;
         let scale = (w as f32 / 950.).min(h as f32 / 540.);
@@ -275,18 +301,18 @@ impl Gfx {
             let g = &self.gl;
             g.enable(glow::DEPTH_TEST);
             g.disable(glow::BLEND);
-            // Keep both linked programs on the same camera and cluster data.
+            // Keep the linked programs on the same camera and cluster data.
             // Keep centimetre offsets visible even 14 km from world zero.
             let mut relative = v;
             relative.w_axis = (-(Mat3::from_mat4(v) * eye.with_z(0.))).extend(1.);
             let vp = p * relative;
             for program in [
-                self.light.terrain_program,
-                self.light.liquid_program,
-                self.world,
+                &self.light.terrain_program,
+                &self.light.liquid_program,
+                &self.world,
             ] {
-                g.use_program(Some(program));
-                let u = |s| g.get_uniform_location(program, s);
+                g.use_program(Some(program.id));
+                let u = |s| program.loc(s);
                 g.uniform_1_f32(u("originZ").as_ref(), eye.z);
                 g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
                 g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
@@ -301,11 +327,16 @@ impl Gfx {
             self.mesh.append(&mut self.translucent);
             let total = self.upload(&self.mesh, &WORLD_LAYOUT);
             let compact = w * h < 520_000;
+            // Race placements are already grouped. The moving flood plane
+            // forms a final batch. Editor placements are sorted on submission.
+            let mut environment = self.light.environment;
+            environment.reflections &= self.scenery.iter().any(|p| p.water);
+            self.light.environment = environment;
             let terrain = self.field.as_mut().filter(|_| self.show_field);
             let terrain = terrain.map(|t| {
                 t.update_sun(
                     g,
-                    self.light.depth_program,
+                    &self.light.depth_program,
                     self.light.environment.direction(),
                 );
                 let camera = crate::field::TerrainView::new(eye, v, p, h);
@@ -317,9 +348,6 @@ impl Gfx {
                 );
                 &*t
             });
-            // One VAO belongs to exactly one GLB primitive and material.
-            // Group it once for the shadow, reflection and colour passes.
-            self.scenery.sort_by_key(|part| part.vao);
             self.hardware.upload(g);
             let batch = crate::lighting::Batch {
                 hardware: &self.hardware,
@@ -333,11 +361,11 @@ impl Gfx {
                 compact,
                 time,
             };
-            self.light.passes(g, self.world, eye, look, vp, &batch);
+            self.light.passes(g, &self.world, eye, look, vp, &batch);
             let view = self.post.begin(g, w, h);
             batch.draw(
                 g,
-                self.world,
+                &self.world,
                 Some(&self.light),
                 false,
                 p * v,
@@ -352,7 +380,7 @@ impl Gfx {
                     let n = self.upload(&self.plume, &WORLD_LAYOUT);
                     g.draw_arrays(glow::TRIANGLES, 0, n);
                 }
-                self.hardware.draw(g, self.world, true);
+                self.hardware.draw(g, &self.world, true);
                 g.depth_mask(true);
                 self.plume.clear();
             }
@@ -425,18 +453,11 @@ impl Gfx {
             g.disable(glow::DEPTH_TEST);
             g.enable(glow::BLEND);
             g.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-            g.use_program(Some(self.ui));
+            g.use_program(Some(self.ui.id));
             g.active_texture(glow::TEXTURE0);
             g.bind_texture(glow::TEXTURE_2D, Some(tex));
-            g.uniform_1_i32(
-                g.get_uniform_location(self.ui, "maskTile").as_ref(),
-                mask as i32,
-            );
-            g.uniform_2_f32(
-                g.get_uniform_location(self.ui, "size").as_ref(),
-                self.size.x,
-                self.size.y,
-            );
+            g.uniform_1_i32(self.ui.loc("maskTile").as_ref(), mask as i32);
+            g.uniform_2_f32(self.ui.loc("size").as_ref(), self.size.x, self.size.y);
             let count = self.upload(&self.hud, &[2, 2, 4]);
             g.draw_arrays(glow::TRIANGLES, 0, count);
         }
@@ -485,12 +506,26 @@ impl Gfx {
         self.powered_model(id, pos, q, scale, Vec3::ZERO);
     }
     pub fn powered_model(&mut self, id: usize, pos: Vec3, q: Quat, scale: f32, pose: Vec3) {
-        self.frames[id].instances.push((
-            Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
-            pose,
-            None,
-            false,
-        ));
+        let frame = &mut self.frames[id];
+        let controls = frame.controls.len();
+        for (i, &(origin, axis)) in frame.hinges.iter().enumerate() {
+            let angle = match i {
+                0 | 1 => -pose[i],
+                2 | 3 => (pose.x - pose.y) * 0.35,
+                _ => -(pose.x + pose.y) * 0.5,
+            };
+            let q = Quat::from_axis_angle(axis, angle);
+            frame
+                .controls
+                .push(Mat4::from_rotation_translation(q, origin - q * origin).to_cols_array());
+        }
+        frame.instances.push(Pose {
+            model: Mat4::from_scale_rotation_translation(Vec3::splat(scale), q, pos),
+            settings: pose,
+            panel: None,
+            low: false,
+            controls,
+        });
     }
     pub fn pickup_model(&mut self, ammo: bool, pos: Vec3, q: Quat, scale: f32) {
         use crate::hardware::Kind::*;
@@ -530,7 +565,26 @@ impl Gfx {
 
 // The intact fighter shares one indexed mesh across players, mirrors and shadows.
 // A second index range per detachable panel references the same vertices.
+// GL_INT_2_10_10_10_REV. Keep position, UV, radiance and tags as floats.
+fn pack_normal(n: Vec3) -> u32 {
+    let [x, y, z] = n
+        .normalize_or_zero()
+        .to_array()
+        .map(|v| ((v * 511.).round() as i32 as u32) & 1023);
+    x | (y << 10) | (z << 20)
+}
+
+struct Pose {
+    model: Mat4,
+    settings: Vec3,
+    panel: Option<usize>,
+    low: bool,
+    controls: usize,
+}
 pub struct Airframe {
+    index_type: u32,
+    stride: i32,
+    controls: Vec<[f32; 16]>,
     vao: glow::VertexArray,
     opaque: i32,
     glass: i32,
@@ -538,16 +592,21 @@ pub struct Airframe {
     hinges: Vec<(Vec3, Vec3)>,
     pub(crate) span: f32,
     far: Option<Box<Airframe>>,
-    instances: Vec<(Mat4, Vec3, Option<usize>, bool)>,
+    instances: Vec<Pose>,
 }
 impl Airframe {
     pub(crate) fn use_low(&mut self) {
-        self.instances.last_mut().unwrap().3 = true;
+        self.instances.last_mut().unwrap().low = true;
     }
 
     pub(crate) fn piece(&mut self, index: usize, transform: Mat4, heat: f32) {
-        self.instances
-            .push((transform, vec3(0., 0., -1. - heat), Some(index), false));
+        self.instances.push(Pose {
+            model: transform,
+            settings: vec3(0., 0., -1. - heat),
+            panel: Some(index),
+            low: false,
+            controls: 0,
+        });
     }
     unsafe fn new(
         g: &Context,
@@ -579,27 +638,43 @@ impl Airframe {
                     let i = start;
                     indices.extend_from_slice(&original[i..i + 3]);
                 }
-                ((indices.len() - offset) as i32, offset as i32 * 4)
+                ((indices.len() - offset) as i32, offset as i32)
             })
             .collect();
         debug_assert_eq!(
             indices.len(),
             original.len() * if parts.is_empty() { 1 } else { 2 }
         );
-        for (target, bytes) in [
-            (glow::ARRAY_BUFFER, bytemuck::cast_slice(vertices)),
-            (glow::ELEMENT_ARRAY_BUFFER, bytemuck::cast_slice(&indices)),
-        ] {
-            g.bind_buffer(target, Some(g.create_buffer().unwrap()));
-            g.buffer_data_u8_slice(target, bytes, glow::STATIC_DRAW);
-        }
-        for (i, count, offset) in [(0, 3, 0), (1, 3, 12), (2, 3, 24), (3, 2, 36), (4, 3, 0)] {
+        let packed: Vec<[u32; 9]> = vertices
+            .iter()
+            .map(|v| {
+                let mut out = [0; 9];
+                out[..3].copy_from_slice(bytemuck::cast_slice(&v[..3]));
+                out[3] = pack_normal(Vec3::from_slice(&v[3..6]));
+                out[4..].copy_from_slice(bytemuck::cast_slice(&v[6..]));
+                out
+            })
+            .collect();
+        g.bind_buffer(glow::ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
+        g.buffer_data_u8_slice(
+            glow::ARRAY_BUFFER,
+            bytemuck::cast_slice(&packed),
+            glow::STATIC_DRAW,
+        );
+        g.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(g.create_buffer().unwrap()));
+        let (index_type, stride) = crate::hardware::upload_indices(g, &indices);
+        for (i, count, offset) in [(0, 3, 0), (2, 3, 16), (3, 2, 28), (4, 3, 0)] {
             g.enable_vertex_attrib_array(i);
-            g.vertex_attrib_pointer_f32(i, count, glow::FLOAT, false, 44, offset);
+            g.vertex_attrib_pointer_f32(i, count, glow::FLOAT, false, 36, offset);
         }
+        g.enable_vertex_attrib_array(1);
+        g.vertex_attrib_pointer_f32(1, 4, glow::INT_2_10_10_10_REV, true, 36, 12);
         g.bind_vertex_array(None);
         Self {
             vao,
+            index_type,
+            stride,
+            controls: Vec::new(),
             opaque,
             glass: glass.len() as i32,
             panels,
@@ -612,7 +687,7 @@ impl Airframe {
     pub unsafe fn draw(
         &self,
         g: &Context,
-        program: glow::Program,
+        program: &Shader,
         glass: bool,
         maps: Option<[glow::Texture; 3]>,
         auxiliary: bool,
@@ -620,7 +695,7 @@ impl Airframe {
         if self.instances.is_empty() {
             return;
         }
-        let u = |s| g.get_uniform_location(program, s);
+        let u = |s| program.loc(s);
         if let Some(textures) = maps {
             for (i, t) in textures.into_iter().enumerate() {
                 g.active_texture(glow::TEXTURE8 + i as u32);
@@ -632,7 +707,14 @@ impl Airframe {
         let matrix = u("airframe");
         let settings = u("flight");
         g.uniform_1_i32(active.as_ref(), 1);
-        for (m, pose, part, low) in &self.instances {
+        for Pose {
+            model: m,
+            settings: pose,
+            panel: part,
+            low,
+            controls: start,
+        } in &self.instances
+        {
             // Broken panels index the close mesh even in auxiliary passes.
             let geo = if (auxiliary || *low) && part.is_none() {
                 self.far.as_deref().unwrap_or(self)
@@ -644,21 +726,10 @@ impl Airframe {
                 continue;
             }
             if !self.hinges.is_empty() && part.is_none() {
-                let mut matrices = [[0.; 16]; 6];
-                for (i, &(origin, axis)) in self.hinges.iter().enumerate() {
-                    let angle = match i {
-                        0 | 1 => -pose[i],
-                        2 | 3 => (pose.x - pose.y) * 0.35,
-                        _ => -(pose.x + pose.y) * 0.5,
-                    };
-                    let q = Quat::from_axis_angle(axis, angle);
-                    matrices[i] =
-                        Mat4::from_rotation_translation(q, origin - q * origin).to_cols_array();
-                }
                 g.uniform_matrix_4_f32_slice(
                     controls.as_ref(),
                     false,
-                    bytemuck::cast_slice(&matrices[..self.hinges.len()]),
+                    bytemuck::cast_slice(&self.controls[*start..*start + self.hinges.len()]),
                 );
             }
             g.uniform_matrix_4_f32_slice(matrix.as_ref(), false, &m.to_cols_array());
@@ -666,11 +737,11 @@ impl Airframe {
             let (n, off) = if let Some(i) = part {
                 self.panels[*i]
             } else if glass {
-                (geo.glass, geo.opaque * 4)
+                (geo.glass, geo.opaque)
             } else {
                 (geo.opaque, 0)
             };
-            g.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, off);
+            g.draw_elements(glow::TRIANGLES, n, geo.index_type, off * geo.stride);
         }
         g.uniform_1_i32(active.as_ref(), 0);
     }
@@ -769,5 +840,21 @@ fn lod_pairs_preserve_extent_and_valid_normals() {
             near.0.abs_diff_eq(far.0, 0.05) && near.1.abs_diff_eq(far.1, 0.05),
             "{name} LOD bounds differ: {near:?} {far:?}"
         );
+    }
+}
+
+#[test]
+fn packed_fleet_normals_preserve_direction() {
+    for i in 0..crate::sim::FIGHTERS {
+        let model = crate::asset::Model::plane(i);
+        for lod in 0..2 {
+            for v in model.geometry(lod).vertices {
+                let n = Vec3::from_slice(&v[3..6]).normalize_or_zero();
+                let bits = pack_normal(n);
+                let signed = |shift: u32| (((bits >> shift) << 22) as i32 >> 22) as f32;
+                let decoded = vec3(signed(0), signed(10), signed(20)).normalize_or_zero();
+                assert!(n.distance(decoded) < 0.00175, "{n} -> {decoded}");
+            }
+        }
     }
 }

@@ -36,8 +36,8 @@ impl Level {
     }
 }
 pub struct Post {
-    down: Program,
-    shader: Program,
+    down: crate::render::Shader,
+    shader: crate::render::Shader,
     targets: Vec<Target>,
 }
 impl Target {
@@ -138,10 +138,10 @@ impl Post {
         g.disable(DEPTH_TEST);
         g.disable(BLEND);
         // Filter the HDR world within this viewport only. HUD follows resolve.
-        g.use_program(Some(self.down));
+        g.use_program(Some(self.down.id));
         g.active_texture(TEXTURE0);
         let mut source = view.color;
-        let first = g.get_uniform_location(self.down, "extract");
+        let first = self.down.loc("extract");
         for level in &view.bloom {
             let [w, h] = level.size;
             g.bind_framebuffer(FRAMEBUFFER, Some(level.fb));
@@ -155,13 +155,13 @@ impl Post {
         g.bind_framebuffer(FRAMEBUFFER, None);
         g.viewport(x, y, w, h);
         g.scissor(x, y, w, h);
-        g.use_program(Some(self.shader));
+        g.use_program(Some(self.shader.id));
         g.uniform_1_f32(
-            g.get_uniform_location(self.shader, "focal").as_ref(),
+            self.shader.loc("focal").as_ref(),
             0.5 * h as f32 * projection,
         );
         g.uniform_1_f32(
-            g.get_uniform_location(self.shader, "viewDistance").as_ref(),
+            self.shader.loc("viewDistance").as_ref(),
             crate::render::VIEW_DISTANCE,
         );
         for (i, name, t) in [
@@ -174,7 +174,7 @@ impl Post {
         ] {
             g.active_texture(TEXTURE0 + i);
             g.bind_texture(TEXTURE_2D, Some(t));
-            g.uniform_1_i32(g.get_uniform_location(self.shader, name).as_ref(), i as i32);
+            g.uniform_1_i32(self.shader.loc(name).as_ref(), i as i32);
         }
         g.active_texture(TEXTURE0);
         g.draw_arrays(TRIANGLES, 0, 3);

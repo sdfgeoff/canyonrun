@@ -160,7 +160,7 @@ impl Environment {
 // Current-frame light integrals for aerial perspective. Reuse the target
 // only after each view has finished rendering into the postprocess buffer.
 struct Air {
-    program: Program,
+    program: crate::render::Shader,
     vao: VertexArray,
     fb: Framebuffer,
     map: Texture,
@@ -203,8 +203,8 @@ impl Air {
         let div = if batch.compact { 2 } else { 1 };
         g.bind_framebuffer(FRAMEBUFFER, Some(self.fb));
         g.viewport(0, 0, Self::W / div, Self::H / div);
-        g.use_program(Some(self.program));
-        let u = |s| g.get_uniform_location(self.program, s);
+        g.use_program(Some(self.program.id));
+        let u = |s| self.program.loc(s);
         g.uniform_matrix_4_f32_slice(
             u("rayFromClip").as_ref(),
             false,
@@ -232,10 +232,10 @@ pub struct Lighting {
     water: Texture,
     depth_fb: Framebuffer,
     reflection_fb: Framebuffer,
-    pub(crate) depth_program: Program,
+    pub(crate) depth_program: crate::render::Shader,
     air: Air,
-    pub(crate) terrain_program: Program,
-    pub(crate) liquid_program: Program,
+    pub(crate) terrain_program: crate::render::Shader,
+    pub(crate) liquid_program: crate::render::Shader,
 }
 unsafe fn texture(g: &Context, fmt: u32, w: i32, h: i32, bytes: Option<&[u8]>) -> Texture {
     let t = g.create_texture().unwrap();
@@ -373,7 +373,7 @@ impl Lighting {
     pub unsafe fn passes(
         &self,
         g: &Context,
-        world: Program,
+        world: &crate::render::Shader,
         eye: Vec3,
         look: Vec3,
         vp: Mat4,
@@ -392,16 +392,12 @@ impl Lighting {
             * Mat4::from_translation(-c - Vec3::Z * 360.)
             * light;
         g.disable(SCISSOR_TEST);
-        g.use_program(Some(self.depth_program));
+        g.use_program(Some(self.depth_program.id));
         g.active_texture(TEXTURE0 + 6);
         g.bind_texture(TEXTURE_2D, Some(self.foliage));
-        g.uniform_1_i32(
-            g.get_uniform_location(self.depth_program, "leaves")
-                .as_ref(),
-            6,
-        );
+        g.uniform_1_i32(self.depth_program.loc("leaves").as_ref(), 6);
         g.uniform_matrix_4_f32_slice(
-            g.get_uniform_location(self.depth_program, "vp").as_ref(),
+            self.depth_program.loc("vp").as_ref(),
             false,
             &shadow.to_cols_array(),
         );
@@ -410,12 +406,9 @@ impl Lighting {
         g.clear(DEPTH_BUFFER_BIT);
         g.enable(POLYGON_OFFSET_FILL);
         g.polygon_offset(1.6, 2.);
-        g.uniform_1_f32(
-            g.get_uniform_location(self.depth_program, "time").as_ref(),
-            batch.time,
-        );
+        g.uniform_1_f32(self.depth_program.loc("time").as_ref(), batch.time);
 
-        batch.draw(g, self.depth_program, None, true, shadow, None);
+        batch.draw(g, &self.depth_program, None, true, shadow, None);
         g.disable(POLYGON_OFFSET_FILL);
         if env.density > 0. {
             self.air
@@ -424,9 +417,9 @@ impl Lighting {
         let far = batch.terrain.and_then(crate::field::Terrain::sun_map);
         g.active_texture(TEXTURE4);
         g.bind_texture(TEXTURE_2D, Some(far.map_or(self.depth, |(tex, _)| tex)));
-        for program in [self.terrain_program, self.liquid_program, world] {
-            g.use_program(Some(program));
-            let u = |s| g.get_uniform_location(program, s);
+        for program in [&self.terrain_program, &self.liquid_program, world] {
+            g.use_program(Some(program.id));
+            let u = |s| program.loc(s);
 
             g.uniform_1_i32(u("depthMap").as_ref(), 2);
             g.uniform_1_i32(u("farMap").as_ref(), 4);
@@ -459,7 +452,7 @@ impl Lighting {
         }
         g.active_texture(TEXTURE15);
         g.bind_texture(TEXTURE_2D, Some(self.air.map));
-        let u = |s| g.get_uniform_location(world, s);
+        let u = |s| world.loc(s);
         for (i, name, t) in [
             (8, "aircraftBase", None),
             (9, "aircraftOrm", None),
@@ -475,9 +468,9 @@ impl Lighting {
         }
 
         let size = reflection_size(batch.compact);
-        for program in [self.liquid_program, world] {
-            g.use_program(Some(program));
-            let u = |s| g.get_uniform_location(program, s);
+        for program in [&self.liquid_program, world] {
+            g.use_program(Some(program.id));
+            let u = |s| program.loc(s);
             let w = env.water;
             g.uniform_1_i32(u("river").as_ref(), 3);
             g.uniform_1_i32(u("randomField").as_ref(), 7);
@@ -496,21 +489,17 @@ impl Lighting {
             g.uniform_2_f32_slice(u("flowDirection").as_ref(), &w.direction().to_array());
             g.uniform_2_f32(u("waterSize").as_ref(), size[0] as f32, size[1] as f32);
         }
-        g.use_program(Some(self.liquid_program));
+        g.use_program(Some(self.liquid_program.id));
         let count = self.wakes.len().min(4);
-        g.uniform_1_i32(
-            g.get_uniform_location(self.liquid_program, "wakeCount")
-                .as_ref(),
-            count as i32,
-        );
+        g.uniform_1_i32(self.liquid_program.loc("wakeCount").as_ref(), count as i32);
         if count > 0 {
             g.uniform_4_f32_slice(
-                g.get_uniform_location(self.liquid_program, "wake[0]")
-                    .as_ref(),
+                self.liquid_program.loc("wake[0]").as_ref(),
                 bytemuck::cast_slice(&self.wakes[..count]),
             );
         }
         if !env.reflections {
+            g.use_program(Some(world.id));
             g.bind_framebuffer(FRAMEBUFFER, None);
             g.active_texture(TEXTURE0);
             g.enable(SCISSOR_TEST);
@@ -520,9 +509,9 @@ impl Lighting {
         g.viewport(0, 0, size[0], size[1]);
         g.clear(COLOR_BUFFER_BIT | DEPTH_BUFFER_BIT);
         let mirror = env.water.mirror();
-        for program in [self.terrain_program, world] {
-            g.use_program(Some(program));
-            let u = |s| g.get_uniform_location(program, s);
+        for program in [&self.terrain_program, world] {
+            g.use_program(Some(program.id));
+            let u = |s| program.loc(s);
             g.uniform_1_i32(u("reflection").as_ref(), 1);
             g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &(vp * mirror).to_cols_array());
             g.uniform_3_f32_slice(u("eye").as_ref(), &mirror.transform_point3(eye).to_array());
@@ -539,9 +528,9 @@ impl Lighting {
         g.bind_texture(TEXTURE_2D, Some(self.water));
         g.active_texture(TEXTURE0);
         g.enable(SCISSOR_TEST);
-        for program in [self.terrain_program, world] {
-            g.use_program(Some(program));
-            let u = |s| g.get_uniform_location(program, s);
+        for program in [&self.terrain_program, world] {
+            g.use_program(Some(program.id));
+            let u = |s| program.loc(s);
             g.uniform_1_i32(u("reflection").as_ref(), 0);
             g.uniform_matrix_4_f32_slice(u("vp").as_ref(), false, &vp.to_cols_array());
             g.uniform_3_f32_slice(u("eye").as_ref(), &eye.to_array());
@@ -549,7 +538,9 @@ impl Lighting {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Scenery {
+    pub index_type: u32,
     pub water: bool,
     pub vao: VertexArray,
     pub count: i32,
@@ -575,7 +566,7 @@ impl Batch<'_> {
     pub unsafe fn draw(
         &self,
         g: &Context,
-        program: Program,
+        program: &crate::render::Shader,
         lighting: Option<&Lighting>,
         auxiliary: bool,
         clip: Mat4,
@@ -597,18 +588,18 @@ impl Batch<'_> {
         };
         // The array sampler must never alias a 2D sampler, even on a
         // frame with no terrain draws.
-        g.uniform_1_i32(g.get_uniform_location(program, "fieldTiles").as_ref(), 12);
+        g.uniform_1_i32(program.loc("fieldTiles").as_ref(), 12);
         if !shadow {
             g.uniform_1_i32(
-                g.get_uniform_location(program, "hasBackdrop").as_ref(),
+                program.loc("hasBackdrop").as_ref(),
                 self.terrain.is_some_and(|t| t.has_background()) as i32,
             );
         }
-        let draw_scenery = |program: Program, liquid: bool| {
+        let draw_scenery = |program: &crate::render::Shader, liquid: bool| {
             let planes = crate::field::planes(clip).map(|p| p / p.truncate().length().max(1e-8));
-            let model = g.get_uniform_location(program, "propModel[0]");
-            let flag = g.get_uniform_location(program, "propTexture");
-            let active = g.get_uniform_location(program, "placed");
+            let model = program.loc("propModel[0]");
+            let flag = program.loc("propTexture");
+            let active = program.loc("placed");
             g.uniform_1_i32(active.as_ref(), 1);
             g.active_texture(TEXTURE8);
             // Match propModel in world.vert. A small batch leaves room for
@@ -624,7 +615,13 @@ impl Batch<'_> {
                 let mut n = 0;
                 let submit = |data: &[[f32; 16]]| {
                     g.uniform_matrix_4_f32_slice(model.as_ref(), false, bytemuck::cast_slice(data));
-                    g.draw_arrays_instanced(TRIANGLES, 0, part.count, data.len() as i32);
+                    g.draw_elements_instanced(
+                        TRIANGLES,
+                        part.count,
+                        part.index_type,
+                        0,
+                        data.len() as i32,
+                    );
                 };
                 g.bind_vertex_array(Some(part.vao));
                 if !shadow && !liquid {
@@ -661,16 +658,13 @@ impl Batch<'_> {
         };
         if let Some(t) = self.terrain {
             if let Some(l) = lighting {
-                let field = l.terrain_program;
-                g.use_program(Some(field));
+                let field = &l.terrain_program;
+                g.use_program(Some(field.id));
                 let bank = view.filter(|_| self.scenery.iter().any(|p| p.water));
                 if let Some(target) = bank {
                     target.record_bank(g);
                 }
-                g.uniform_1_f32(
-                    g.get_uniform_location(field, "editCeiling").as_ref(),
-                    t.ceiling.unwrap_or(1e8),
-                );
+                g.uniform_1_f32(field.loc("editCeiling").as_ref(), t.ceiling.unwrap_or(1e8));
                 // Clip the mirrored terrain at the waterline before fragment shading.
                 if auxiliary {
                     g.enable(CLIP_DISTANCE0);
@@ -693,8 +687,8 @@ impl Batch<'_> {
                     // The parallax surface can lie behind the plane even when the mesh
                     // is in front. The shader tests that surface before writing liquid depth.
                     g.depth_func(ALWAYS);
-                    let liquid = l.liquid_program;
-                    g.use_program(Some(liquid));
+                    let liquid = &l.liquid_program;
+                    g.use_program(Some(liquid.id));
                     t.bind_maps(g, liquid);
                     draw_scenery(liquid, true);
                     g.depth_func(LESS);
@@ -702,7 +696,7 @@ impl Batch<'_> {
                     g.bind_texture(TEXTURE_2D, Some(l.missile));
                     g.active_texture(TEXTURE0);
                 }
-                g.use_program(Some(program));
+                g.use_program(Some(program.id));
             } else {
                 t.draw(g, program, crate::field::Pass::Sun, clip);
             }

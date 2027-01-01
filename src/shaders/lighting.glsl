@@ -70,7 +70,9 @@ vec3 illuminate() {
       if ((mask & 1u) == 0u)
         continue;
       vec3 delta = lights[j].xyz - P;
-      float att = max(0., 1. - length(delta) / lights[j].w);
+      float r2 = dot(delta,delta);
+      if (r2 >= lights[j].w * lights[j].w || r2 == 0.) continue;
+      float att = 1. - sqrt(r2) / lights[j].w;
       rgb += shade(n, v, normalize(delta), base, metal, rough) * power[j] *
              att * att;
     }

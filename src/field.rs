@@ -174,6 +174,34 @@ impl Grid {
         (point.truncate() - rest).extend(point.w)
     }
 
+    // The grid stays in world coordinates for collision and editing. Cap
+    // temporary offset conversion at roughly one MiB, including full uploads.
+    unsafe fn upload_region(
+        &self,
+        g: &Context,
+        lo: [usize; 2],
+        hi: [usize; 2],
+        origin: Vec3,
+        spacing: f32,
+    ) {
+        let width = hi[0] + 1 - lo[0];
+        let rows = (65536 / width).max(1);
+        for y in (lo[1]..=hi[1]).step_by(rows) {
+            let end = hi[1].min(y + rows - 1);
+            let data = self.region([lo[0], y], [hi[0], end], origin, spacing);
+            g.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                lo[0] as i32,
+                y as i32,
+                width as i32,
+                (end + 1 - y) as i32,
+                glow::RGBA,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
+            );
+        }
+    }
     fn region(&self, lo: [usize; 2], hi: [usize; 2], origin: Vec3, spacing: f32) -> Vec<f32> {
         let mut data = Vec::with_capacity((hi[0] + 1 - lo[0]) * (hi[1] + 1 - lo[1]) * 4);
         for y in lo[1]..=hi[1] {
@@ -460,6 +488,7 @@ pub struct Terrain {
     environment: crate::lighting::Environment,
     origin: Vec3,
     vao: glow::VertexArray,
+    levels: Vec<usize>,
     topology: BTreeMap<(usize, usize, usize), Topology>,
     pub camera: Camera,
     pub wire: bool,
@@ -577,7 +606,7 @@ impl Terrain {
             };
             let normal = sample(&mat.normal)?;
             let orm = sample(&mat.orm)?;
-            details.push(image::RgbaImage::from_fn(
+            details.push(image::GrayAlphaImage::from_fn(
                 tex.width(),
                 tex.height(),
                 |x, y| {
@@ -585,7 +614,7 @@ impl Terrain {
                         .as_ref()
                         .map(|im| im.get_pixel(x, y).0)
                         .unwrap_or([128, 128, 255]);
-                    image::Rgba([n[0], n[1], n[2], 255])
+                    image::LumaA([n[0], n[1]])
                 },
             ));
             orm_maps.push(image::RgbaImage::from_fn(
@@ -623,7 +652,18 @@ impl Terrain {
         {
             return Err("Background exceeds GPU limits".into());
         }
-        let make_array = |layers: Vec<image::RgbaImage>, format: u32| -> Result<_, String> {
+        unsafe fn make_array<P: image::Pixel<Subpixel = u8> + 'static>(
+            g: &Context,
+            res: u32,
+            layers: Vec<image::ImageBuffer<P, Vec<u8>>>,
+            format: u32,
+        ) -> Result<glow::Texture, String> {
+            let channels = match P::CHANNEL_COUNT {
+                2 => glow::RG,
+                4 => glow::RGBA,
+                _ => unreachable!(),
+            };
+            let count = layers.len();
             let array = g.create_texture()?;
             g.bind_texture(glow::TEXTURE_2D_ARRAY, Some(array));
             g.tex_image_3d(
@@ -634,13 +674,18 @@ impl Terrain {
                 res as i32,
                 count as i32,
                 0,
-                glow::RGBA,
+                channels,
                 glow::UNSIGNED_BYTE,
                 glow::PixelUnpackData::Slice(None),
             );
+            let alignment = g.get_parameter_i32(glow::UNPACK_ALIGNMENT);
+            g.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
             for (i, t) in layers.into_iter().enumerate() {
-                let data =
-                    image::imageops::resize(&t, res, res, image::imageops::FilterType::Triangle);
+                let data = if t.dimensions() == (res, res) {
+                    t
+                } else {
+                    image::imageops::resize(&t, res, res, image::imageops::FilterType::Triangle)
+                };
                 g.tex_sub_image_3d(
                     glow::TEXTURE_2D_ARRAY,
                     0,
@@ -650,11 +695,12 @@ impl Terrain {
                     res as i32,
                     res as i32,
                     1,
-                    glow::RGBA,
+                    channels,
                     glow::UNSIGNED_BYTE,
                     glow::PixelUnpackData::Slice(Some(data.as_raw())),
                 );
             }
+            g.pixel_store_i32(glow::UNPACK_ALIGNMENT, alignment);
             g.generate_mipmap(glow::TEXTURE_2D_ARRAY);
             g.tex_parameter_i32(
                 glow::TEXTURE_2D_ARRAY,
@@ -662,47 +708,48 @@ impl Terrain {
                 glow::LINEAR_MIPMAP_LINEAR as i32,
             );
             Ok(array)
+        }
+        let array = make_array(g, res, layers, glow::SRGB8_ALPHA8)?;
+        let detail = make_array(g, res, details, glow::RG8)?;
+        let upload = |w: usize,
+                      h: usize,
+                      fmt: u32,
+                      channels: u32,
+                      data: Option<&[f32]>|
+         -> Result<_, String> {
+            let t = g.create_texture()?;
+            g.bind_texture(glow::TEXTURE_2D, Some(t));
+            g.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                fmt as i32,
+                w as i32,
+                h as i32,
+                0,
+                channels,
+                glow::FLOAT,
+                glow::PixelUnpackData::Slice(data.map(bytemuck::cast_slice)),
+            );
+            for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                g.tex_parameter_i32(glow::TEXTURE_2D, param, glow::NEAREST as i32);
+            }
+            Ok(t)
         };
-        let array = make_array(layers, glow::SRGB8_ALPHA8)?;
-        let detail = make_array(details, glow::RGBA8)?;
-        let upload =
-            |w: usize, h: usize, fmt: u32, channels: u32, data: &[f32]| -> Result<_, String> {
-                let t = g.create_texture()?;
-                g.bind_texture(glow::TEXTURE_2D, Some(t));
-                g.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    fmt as i32,
-                    w as i32,
-                    h as i32,
-                    0,
-                    channels,
-                    glow::FLOAT,
-                    glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(data))),
-                );
-                for param in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
-                    g.tex_parameter_i32(glow::TEXTURE_2D, param, glow::NEAREST as i32);
-                }
-                Ok(t)
-            };
         let origin = Vec3::from(desc.origin);
+        let map = upload(grid.width, grid.height, glow::RGBA16F, glow::RGBA, None)?;
+        grid.upload_region(
+            g,
+            [0, 0],
+            [grid.width - 1, grid.height - 1],
+            origin,
+            desc.spacing,
+        );
         let textures = [
             array,
-            upload(
-                grid.width,
-                grid.height,
-                glow::RGBA16F,
-                glow::RGBA,
-                &grid.region(
-                    [0, 0],
-                    [grid.width - 1, grid.height - 1],
-                    origin,
-                    desc.spacing,
-                ),
-            )?,
-            upload(1, count, glow::RGBA32F, glow::RGBA, &params)?,
+            map,
+            upload(1, count, glow::RGBA32F, glow::RGBA, Some(&params))?,
             detail,
-            make_array(orm_maps, glow::RGBA8)?,
+            make_array(g, res, orm_maps, glow::RGBA8)?,
         ];
         let patches = Patch::bounds(&grid);
         let p = grid.at(grid.width / 2, grid.height / 2);
@@ -749,6 +796,7 @@ impl Terrain {
             vao: g.create_vertex_array()?,
             sun: None,
             flow: Default::default(),
+            levels: Vec::new(),
             topology: Default::default(),
         })
     }
@@ -782,12 +830,14 @@ impl Terrain {
             topology.tiles[mirror as usize].clear()
         }
         let cols = (self.grid.width - 1).div_ceil(TILE);
-        let mut levels: Vec<_> = self
-            .patches
-            .iter()
-            .map(|t| camera.as_ref().map_or(0, |c| c.level(t, self.spacing)))
-            .collect();
-        balance(&mut levels, cols);
+        let levels = &mut self.levels;
+        levels.clear();
+        levels.extend(
+            self.patches
+                .iter()
+                .map(|t| camera.as_ref().map_or(0, |c| c.level(t, self.spacing))),
+        );
+        balance(levels, cols);
         let view = planes(clip);
 
         // Keep the editor canvas and the cached full-resolution sun map finite.
@@ -866,7 +916,7 @@ impl Terrain {
             }
         }
     }
-    pub(crate) unsafe fn bind_maps(&self, g: &Context, program: glow::Program) {
+    pub(crate) unsafe fn bind_maps(&self, g: &Context, program: &crate::render::Shader) {
         self.flow.bind(g, program);
         for (i, name) in [
             "fieldTiles",
@@ -888,11 +938,17 @@ impl Terrain {
                 },
                 Some(self.textures[i]),
             );
-            g.uniform_1_i32(g.get_uniform_location(program, name).as_ref(), unit as i32);
+            g.uniform_1_i32(program.loc(name).as_ref(), unit as i32);
         }
         g.active_texture(glow::TEXTURE0);
     }
-    pub unsafe fn draw(&self, g: &Context, program: glow::Program, pass: Pass, clip: Mat4) {
+    pub unsafe fn draw(
+        &self,
+        g: &Context,
+        program: &crate::render::Shader,
+        pass: Pass,
+        clip: Mat4,
+    ) {
         self.bind_maps(g, program);
         if let Some(t) = self.backdrop {
             g.bind_texture(glow::TEXTURE_2D, Some(t))
@@ -900,11 +956,11 @@ impl Terrain {
         let frustum = planes(clip);
         let cols = (self.grid.width - 1).div_ceil(TILE);
         g.bind_vertex_array(Some(self.vao));
-        let tile_loc = g.get_uniform_location(program, "fieldTile[0]");
-        let active = g.get_uniform_location(program, "terrainPass");
+        let tile_loc = program.loc("fieldTile[0]");
+        let active = program.loc("terrainPass");
         g.uniform_1_i32(active.as_ref(), 1);
         g.uniform_4_f32_slice(
-            g.get_uniform_location(program, "gridRest").as_ref(),
+            program.loc("gridRest").as_ref(),
             &self.origin.extend(self.spacing).to_array(),
         );
         let draw = || {
@@ -961,7 +1017,7 @@ impl Terrain {
         };
         draw();
         if self.wire && pass == Pass::Main {
-            let loc = g.get_uniform_location(program, "wireOverlay");
+            let loc = program.loc("wireOverlay");
             g.uniform_1_i32(loc.as_ref(), 1);
             g.enable(glow::POLYGON_OFFSET_LINE);
             g.polygon_offset(-1., -1.);
@@ -1093,19 +1149,9 @@ impl Terrain {
                 }
             }
         }
-        let data = self.grid.region(lo, hi, self.origin, self.spacing);
         g.bind_texture(glow::TEXTURE_2D, Some(self.textures[1]));
-        g.tex_sub_image_2d(
-            glow::TEXTURE_2D,
-            0,
-            lo[0] as i32,
-            lo[1] as i32,
-            (hi[0] + 1 - lo[0]) as i32,
-            (hi[1] + 1 - lo[1]) as i32,
-            glow::RGBA,
-            glow::FLOAT,
-            glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(&data))),
-        );
+        self.grid
+            .upload_region(g, lo, hi, self.origin, self.spacing);
     }
     // Each vertex has one owner, even where patch bounds overlap.
     pub(crate) fn brush_tiles(&self, center: Vec3, radius: f32) -> Vec<[usize; 2]> {

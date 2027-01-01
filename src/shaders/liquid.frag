@@ -26,7 +26,6 @@ vec2 wash(vec2 point) {
 }
 void main(){
   bool mapped=flowRect.z>0.;
-  vec3 flow=mapped ? currentAt(P.xz) : vec3(flowDirection,1.);
   vec2 rest=vec2(P.x,-P.z);
   gridUV=rest;
   gridDx=dFdx(gridUV);
@@ -37,6 +36,7 @@ void main(){
   float rock=texelFetch(bankHeightMap,ivec2(gl_FragCoord.xy),0).r;
   float gap=rock>=65504. ? 1.e5 : (P.y-waterY-rock)*sign(v.y);
   if(gap<0.) discard;
+  vec3 flow=mapped ? currentAt(P.xz) : vec3(flowDirection,1.);
   float edge=edgeDepth>0. ? 1.-smoothstep(0.,edgeDepth,gap) : 0.;
   // Offset each region in time to avoid pulsing across the whole river.
   float phase=fract(time*waterParams.x*.20+noise(P.xz*.065));
@@ -70,7 +70,7 @@ void main(){
     int id=liquidLayers[i];
     if(id>=0){
       gridUV=a*vec2(1.,-1.);
-      if(mapped && i==0){
+      if(i==0 && any(notEqual(a,b))){
         fieldLayer(id,w*(1.-blend));
         gridUV=b*vec2(1.,-1.);
         fieldLayer(id,w*blend);
