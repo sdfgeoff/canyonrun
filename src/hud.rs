@@ -122,8 +122,8 @@ impl Gfx {
         }
         self.gun_sight(a, camera);
 
-        // Group the ship and weapon state at the edges. Only expand for damage or cooldown.
-        for (x, side, expanded) in [(21., 1., a.hull < 100.), (w - 21., -1., a.flare > 0.)] {
+        // Group the ship and weapon state at the edges. Keep remaining chaff visible with the other stores.
+        for (x, side, expanded) in [(21., 1., a.hull < 100.), (w - 21., -1., true)] {
             self.icon(
                 if expanded { &art::OPEN } else { &art::BRACKET },
                 vec2(x, h - 16.),
@@ -141,14 +141,12 @@ impl Gfx {
                 if a.hull < 30. { WARN } else { GREEN },
             );
         }
-        if a.flare > 0. {
-            self.label(
-                vec2(w - 146., h - 64.),
-                19.,
-                &format!("CHAFF  {:.1}s", a.flare),
-                WARN,
-            );
-        }
+        self.label(
+            vec2(w - 146., h - 64.),
+            19.,
+            &format!("CHAFF  {}", a.chaff_left),
+            if a.chaff_left == 0 { WARN } else { GREEN },
+        );
         if r.shots.iter().any(|b| b.target == Some(i)) {
             let y = h * 0.22;
             let half = self.text_width(22., "MISSILE") * 0.5 + 14.;

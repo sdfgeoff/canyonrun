@@ -99,7 +99,9 @@ pub struct Pilot {
     pub fuel: f32,
     pub ammo: i32,
     pub rockets: i32,
-    pub flare: f32,
+    pub chaff_left: u8,
+    chaff_held: bool,
+    chaff_time: f32,
     chaff_failed: bool,
     tracking: Option<(usize, u64)>,
     pub releases: Vec<(u64, Vec3, Vec3)>,
@@ -119,11 +121,11 @@ pub(crate) fn rand(i: i32) -> f32 {
     x = (x ^ (x >> 15)).wrapping_mul(0x846ca68b);
     (x ^ (x >> 16)) as f32 / u32::MAX as f32
 }
-pub const CHAFF_COOLDOWN: f32 = 5.;
+const CHAFF_CAPACITY: u8 = 4;
 pub const CHAFF_DURATION: f32 = 1.2;
 impl Pilot {
     pub fn chaff_active(&self) -> bool {
-        self.flare > CHAFF_COOLDOWN - CHAFF_DURATION
+        self.chaff_time > 0.
     }
     pub fn jamming(&self) -> bool {
         self.chaff_active() && !self.chaff_failed
@@ -142,7 +144,9 @@ impl Pilot {
             fuel: 100.,
             ammo: 80,
             rockets: 4,
-            flare: 0.,
+            chaff_left: CHAFF_CAPACITY,
+            chaff_held: false,
+            chaff_time: 0.,
             chaff_failed: false,
             tracking: None,
             releases: Vec::new(),
@@ -168,7 +172,7 @@ impl Pilot {
         self.roll *= (-4. * DT).exp();
         self.surfaces *= (-5. * DT).exp();
         self.flash = 0.;
-        self.flare = 0.;
+        self.chaff_time = 0.;
         let cruise = FLEET[self.ship].stats.cruise;
         let d = track.length + age * cruise;
         let right = track.at(d).1.cross(Vec3::Y).normalize_or(Vec3::X);
@@ -210,7 +214,7 @@ impl Pilot {
         self.tracking = None;
         self.wreck = Some(w);
         self.burn = false;
-        self.flare = 0.;
+        self.chaff_time = 0.;
         self.flash = 0.24;
         self.condensation = 0.;
         self.trail.clear();
@@ -647,14 +651,17 @@ impl Race {
                     launches.push((i, born, false, a.rot(), 0));
                 }
             }
-            for b in [&mut a.flash, &mut a.lock, &mut a.flare] {
+            for b in [&mut a.flash, &mut a.lock, &mut a.chaff_time] {
                 *b = (*b - DT).max(0.)
             }
-            if u.chaff && a.flare <= 0. {
+            let deploy = u.chaff && !a.chaff_held;
+            a.chaff_held = u.chaff;
+            if deploy && a.chaff_left > 0 && !a.chaff_active() {
+                a.chaff_left -= 1;
                 a.releases.clear();
                 // One deterministic roll per burst, shared by all seekers for its lifetime.
                 a.chaff_failed = rand((now / STEP * 4 + i as u64) as i32) >= 0.70;
-                a.flare = CHAFF_COOLDOWN
+                a.chaff_time = CHAFF_DURATION
             }
             // Emit a short train so the plume is visible from the chase camera.
             if a.chaff_active()
@@ -749,7 +756,8 @@ impl Race {
                     d.delay = 6.;
                     if d.ammo {
                         a.ammo = 80;
-                        a.rockets = 4
+                        a.rockets = 4;
+                        a.chaff_left = CHAFF_CAPACITY;
                     } else {
                         a.hull = 100.
                     }
@@ -1009,10 +1017,10 @@ mod tests {
         r.time = 0.;
         r.pilots[1].p = r.pilots[0].p + Vec3::Z * 60.;
         let a = &r.pilots[0];
-        let before = (a.ammo, a.rockets, a.flare);
+        let before = (a.ammo, a.rockets, a.chaff_left);
         r.step(Default::default());
         let a = &r.pilots[0];
-        assert_eq!(before, (a.ammo, a.rockets, a.flare));
+        assert_eq!(before, (a.ammo, a.rockets, a.chaff_left));
     }
     #[test]
     fn ai_needs_a_moving_gun_solution_even_with_lock() {
@@ -1091,9 +1099,9 @@ mod tests {
         let expected = before_coast * (1. - 0.25 * DT) - Vec3::Y * (9.81 * DT);
         assert!(r.shots[0].v.distance(expected) < 0.0001);
         r.pilots[0].lock = 0.;
-        r.pilots[1].flare = 4.;
+        r.pilots[1].chaff_time = CHAFF_DURATION;
         assert_eq!(r.missile_lock(0), None);
-        r.pilots[1].flare = 0.;
+        r.pilots[1].chaff_time = 0.;
         r.pilots[0].rockets = 0;
         assert_eq!(r.missile_lock(0), None);
     }
@@ -1379,15 +1387,42 @@ mod tests {
         assert!(r.pilots[0].p.x > x + 0.4);
     }
     #[test]
+    fn chaff_spends_one_burst_per_press_and_stays_empty() {
+        let mut r = Race::new(0, 2, [0; 4]);
+        r.approach(0.);
+        r.pilots.truncate(1);
+        r.drops.clear();
+        let mut u = [Input::default(); 4];
+        u[0].chaff = true;
+        for _ in 0..160 {
+            r.step(u);
+        }
+        assert!(!r.pilots[0].chaff_active());
+        assert_eq!(r.pilots[0].chaff_left, CHAFF_CAPACITY - 1);
+        for left in (0..CHAFF_CAPACITY - 1).rev() {
+            r.step([Input::default(); 4]);
+            r.step(u);
+            assert!(r.pilots[0].chaff_active());
+            assert_eq!(r.pilots[0].chaff_left, left);
+            r.pilots[0].chaff_time = 0.;
+        }
+        r.step([Input::default(); 4]);
+        r.step(u);
+        assert!(!r.pilots[0].chaff_active());
+        assert_eq!(r.pilots[0].chaff_left, 0);
+    }
+    #[test]
     fn pickups_restock() {
         let mut r = Race::new(0, 2, [0; 4]);
         r.time = 1.;
         r.pilots[0].rockets = 0;
+        r.pilots[0].chaff_left = 0;
         r.pilots[1].hull = 30.;
         r.drops[0].p = r.pilots[0].p;
         r.drops[1].p = r.pilots[1].p;
         r.step([Input::default(); 4]);
         assert_eq!(r.pilots[0].rockets, 4);
+        assert_eq!(r.pilots[0].chaff_left, CHAFF_CAPACITY);
         assert_eq!(r.pilots[1].hull, 100.);
     }
     #[test]
@@ -1592,7 +1627,7 @@ mod tests {
             r.step(u);
             let a = &r.pilots[1];
             assert!(a.wreck.is_none() && a.hull == 100. && a.speed == CRUISE);
-            assert!(a.ammo == 80 && a.rockets == 4 && a.flare == 0. && !a.burn);
+            assert!(a.ammo == 80 && a.rockets == 4 && a.chaff_time == 0. && !a.burn);
             assert!(a.trail.is_empty() && r.track.sweep(a.p, a.p, 4.).is_none());
             assert_eq!(a.progress(), lost);
         }

@@ -46,7 +46,7 @@ Width and opacity follow the load at emission and fade along the wake.
 Use W/S or left stick up/down to climb or dive. The small winged circle
 marks the cannon bore at 100 m. Race position and speed sit above the
 action, with boost and ammunition below. Hull appears after damage and
-chaff shows its cooldown while recharging. Watch for PULL UP within 8 m of the terrain,
+CHAFF shows the number of bursts left. Watch for PULL UP within 8 m of the terrain,
 solid scenery or liquid below you and CANYON RIM near the ceiling.
 
 Climb authority tapers off near the level ceiling. The river is a crash hazard.
@@ -64,7 +64,8 @@ steer towards a predicted intercept. After four seconds the motor cuts out
 and missiles coast for up to two more seconds under gravity and drag.
 MISSILE appears only while a guided missile is tracking you. Each chaff
 burst has a 70% chance of breaking all incoming locks and preventing new
-ones for 1.2 seconds. The cooldown is five seconds either way.
+ones for 1.2 seconds. Each pilot starts with four bursts. Press once per burst.
+Ammo pickups replenish chaff along with missiles and gun rounds.
 AI pilots need 0.2 seconds of continuous lock to fire a missile. They
 can deploy chaff within 90 m after a 0.2 second reaction time.
 One missile or ten cannon hits deplete full hull. A wall, pillar
