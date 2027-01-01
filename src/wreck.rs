@@ -23,6 +23,9 @@ pub struct Wreck {
     ship: usize,
     pub damage: Arc<Damage>,
     pub origin: Vec3,
+    pub ignition: u64,
+    pub vent: Vec3,
+    missile: bool,
     pub impact: Option<u64>,
     pub rebound: Vec3,
     pub rot: Quat,
@@ -72,7 +75,7 @@ impl Wreck {
         *v += j;
         self.momentum += r.cross(j);
     }
-    pub fn strike(a: &mut Pilot, cause: Cause) -> (Self, Vec3) {
+    pub fn strike(a: &mut Pilot, cause: Cause, tick: u64) -> (Self, Vec3) {
         let p = match cause {
             Cause::Wall(p, _) | Cause::Gun(p) | Cause::Missile(p) => p,
         };
@@ -90,6 +93,9 @@ impl Wreck {
         };
         let mut wreck = Self {
             origin: a.p,
+            ignition: tick,
+            vent: Vec3::ZERO,
+            missile: matches!(cause, Cause::Missile(_)),
             ship: a.ship,
             impact: None,
             rebound: Vec3::ZERO,
@@ -104,6 +110,21 @@ impl Wreck {
                 None,
             )),
         };
+        // Anchor the leak on the surviving side of the tear, even if
+        // the impact node itself flew off with a wing or engine.
+        let wound = cage(a.ship)
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| wreck.damage.attached(*i))
+            .min_by(|(_, a), (_, b)| {
+                a.distance_squared(local)
+                    .total_cmp(&b.distance_squared(local))
+            })
+            .unwrap()
+            .1;
+        let vent = *wound + (local - *wound).clamp_length_max(0.45);
+        wreck.vent = wreck.damage.fragments[0].shape.transform_point3(vent);
         match cause {
             Cause::Wall(_, n) => {
                 let normal =
@@ -140,9 +161,15 @@ impl Wreck {
             let slide = incoming - normal * incoming.dot(normal);
             let load = (normal * (speed * 0.012) - slide * 0.004).clamp_length_max(2.4);
             let crushed = cage.crush(-normal * 0.85, load, false, Some(&self.damage));
-            // The final explosion loads the remaining links from the impact side.
             let shock = (incoming.length() * 0.006).min(1.28);
-            Arc::new(cage.crush(-normal * 0.85, normal * shock, true, Some(&crushed)))
+            // A burning missile wreck also ruptures from within. The
+            // impulse is visual only, after flight physics has ended.
+            let (center, force) = if self.missile {
+                (Vec3::ZERO, 1.55 + shock * 0.7)
+            } else {
+                (-normal * 0.85, shock)
+            };
+            Arc::new(cage.crush(center, normal * force, true, Some(&crushed)))
         } else {
             self.damage.clone()
         };

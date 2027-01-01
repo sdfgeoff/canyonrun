@@ -74,7 +74,6 @@ pub const MISSILE_SPEED: f32 = 2.5 * MACH;
 const MISSILE_DAMAGE: f32 = 100.;
 const GUN_DAMAGE: f32 = 10.;
 const RESPAWN_TICKS: u64 = CLOCK / STEP;
-pub const ENGINE_FIRE: f32 = 1.65;
 const BULLET_SPEED: f32 = 1000.;
 const ROUND_RADIUS: f32 = 0.04;
 
@@ -107,7 +106,6 @@ pub struct Pilot {
     pub burn: bool,
     pub wreck: Option<Wreck>,
     pub flash: f32,
-    pub fire_time: f32,
     pub end: f32,
     pub ship: usize,
     fire: u64,
@@ -151,7 +149,6 @@ impl Pilot {
             burn: false,
             wreck: None,
             flash: 0.,
-            fire_time: 0.,
             end: 0.,
             ship,
             fire: 0,
@@ -172,7 +169,6 @@ impl Pilot {
         self.surfaces *= (-5. * DT).exp();
         self.flash = 0.;
         self.flare = 0.;
-        self.fire_time = 0.;
         let cruise = FLEET[self.ship].stats.cruise;
         let d = track.length + age * cruise;
         let right = track.at(d).1.cross(Vec3::Y).normalize_or(Vec3::X);
@@ -209,16 +205,16 @@ impl Pilot {
         if self.hull > 0. {
             return;
         }
-        let (w, contact) = Wreck::strike(self, cause);
+        let (w, contact) = Wreck::strike(self, cause, tick);
         let ground = track.near_floor(self.p, 1.2) || track.near_floor(contact, 0.33);
         self.tracking = None;
         self.wreck = Some(w);
         self.burn = false;
         self.flare = 0.;
         self.flash = 0.24;
-        self.fire_time = ENGINE_FIRE;
         self.condensation = 0.;
         self.trail.clear();
+        self.trail_sample();
         if ground {
             self.break_up(tick, bursts, true, Vec3::Y);
             return;
@@ -286,7 +282,6 @@ impl Pilot {
         let w = self.wreck.as_mut().unwrap();
         w.impact = Some(tick);
         w.rebound = crate::wreck::rebound(self.velocity, normal);
-        self.fire_time = 0.;
         self.speed = 0.;
         self.condensation = 0.;
         self.trail.clear();
@@ -652,7 +647,7 @@ impl Race {
                     launches.push((i, born, false, a.rot(), 0));
                 }
             }
-            for b in [&mut a.fire_time, &mut a.flash, &mut a.lock, &mut a.flare] {
+            for b in [&mut a.flash, &mut a.lock, &mut a.flare] {
                 *b = (*b - DT).max(0.)
             }
             if u.chaff && a.flare <= 0. {
@@ -756,7 +751,6 @@ impl Race {
                         a.ammo = 80;
                         a.rockets = 4
                     } else {
-                        a.fire_time = 0.;
                         a.hull = 100.
                     }
                 }
@@ -1137,7 +1131,10 @@ mod tests {
         }
         assert_eq!(r.bursts.len(), 1);
         assert_eq!(r.bursts[0].kind, Blast::Aircraft);
-        assert!(r.pilots[1].fire_time > 0.);
+        let victim = &r.pilots[1];
+        let wreck = victim.wreck.as_ref().unwrap();
+        assert_eq!(wreck.ignition, r.bursts[0].tick);
+        assert_eq!(victim.trail.len() as u64, r.tick - wreck.ignition + 1);
         assert!(r.bursts[0].velocity.z < 0.);
         r.begin_frame();
         assert_eq!(r.bursts.len(), 1);
@@ -1507,6 +1504,47 @@ mod tests {
         assert_eq!(hits, 9);
         assert!(r.pilots[1].wreck.is_some());
         assert_eq!(r.pilots[1].hull, 0.);
+    }
+    #[test]
+    fn missile_wreck_releases_each_panel_once() {
+        for ship in 0..FIGHTERS {
+            let mut r = Race::new(0, 2, [0, ship, 0, 0]);
+            r.approach(0.);
+            r.time = 1.;
+            r.pilots[1].p = r.pilots[0].p + Vec3::NEG_Z * 95.;
+            let mut u = [Input::default(); 4];
+            u[0].missile = true;
+            for _ in 0..200 {
+                r.step(u);
+                u[0].missile = false;
+                if r.pilots[1].grounded() {
+                    break;
+                }
+            }
+            let a = &r.pilots[1];
+            assert!(a.grounded() && a.trail.is_empty());
+            let mut events = r
+                .bursts
+                .iter()
+                .filter_map(|b| b.parts.as_ref())
+                .filter(|p| p.ship == ship);
+            let strike = events.next().unwrap();
+            let crash = events.next().unwrap();
+            assert!(strike.surface.is_none() && crash.surface.is_some());
+            assert!(strike
+                .released
+                .iter()
+                .zip(&crash.released)
+                .all(|(a, b)| a != b));
+            let groups: std::collections::HashSet<_> = crash
+                .damage
+                .owner
+                .iter()
+                .zip(&crash.released)
+                .filter_map(|(&group, &released)| released.then_some(group))
+                .collect();
+            assert!(groups.len() >= 6, "ship {ship} stayed mostly intact");
+        }
     }
     #[test]
     fn missile_kill_spin_impact_and_return() {

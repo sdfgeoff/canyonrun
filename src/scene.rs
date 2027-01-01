@@ -210,16 +210,7 @@ impl Gfx {
             let q = b.rot();
             if let Some(w) = &b.wreck {
                 self.damaged(b, w);
-                let socket = if !w
-                    .damage
-                    .attached(crate::asset::cage(b.ship).nearest(SOCKETS[b.ship][5]))
-                {
-                    vec3(0., 0., 1.8)
-                } else {
-                    SOCKETS[b.ship][5]
-                };
-                let socket = w.damage.fragments[0].shape.transform_point3(socket);
-                self.engine_fire(b, socket, r.time, i == id);
+                self.wreck_fire(b, w, r.tick, eye, i == id);
                 continue;
             }
             self.powered_model(
@@ -257,9 +248,6 @@ impl Gfx {
             for side in [-1., 1.] {
                 let mirror = vec3(side, 1., 1.);
                 let engine = SOCKETS[b.ship][5] * mirror;
-                if b.fire_time > 0. && side > 0. {
-                    self.engine_fire(b, engine, r.time, i == id);
-                }
                 let mut last = b.p + q * engine;
                 self.exhaust_light(last, q, b.burn, r.time);
                 let mut prev_side = q * Vec3::X;

@@ -404,33 +404,63 @@ impl Gfx {
             }
         }
     }
-    pub fn engine_fire(&mut self, a: &Pilot, socket: Vec3, time: f32, local: bool) {
-        let strength = (a.fire_time * 3.).min(1.);
-        let p = a.p + a.rot() * socket;
-        self.lamps.push((p, vec3(15., 3., 0.3) * strength, 6.));
-        self.effects.clouds.push(Cloud {
-            p,
-            radius: 1.15,
-            seed: 3.,
-            age: time,
-            fire: strength,
-            flash: 0.,
-            smoke: 0.,
-        });
-        for (i, (point, rot, _, _)) in a.trail.iter().enumerate().step_by(5) {
-            let t = i as f32 / 36.;
-            if t * 0.6 > ENGINE_FIRE - a.fire_time {
+    pub fn wreck_fire(
+        &mut self,
+        a: &Pilot,
+        w: &crate::wreck::Wreck,
+        tick: u64,
+        eye: Vec3,
+        local: bool,
+    ) {
+        let root = a.p + w.rot * w.vent;
+        let age = (tick - w.ignition) as f32 * DT;
+        let pulse = 0.85 + 0.18 * (age * 43.).sin() + 0.13 * (age * 81.).sin();
+        self.lamps
+            .push((root + Vec3::Y * 0.5, vec3(38., 8., 0.9) * pulse, 8.));
+        let near = eye.distance_squared(root) < 105. * 105.;
+        // Each history sample is one physics tick. Tie emission to its
+        // birth tick so a rolling fighter leaves the same trail in every view.
+        for (i, &(point, rot, _, _)) in a.trail.iter().enumerate() {
+            let born = tick - i as u64;
+            let t = i as f32 * DT;
+            if t >= 0.28 {
                 break;
             }
-            self.effects.clouds.push(Cloud {
-                p: *point + *rot * socket + Vec3::Y * t * 1.9,
-                radius: 1. + t * 1.7,
-                age: time,
-                seed: 3. + t,
-                fire: strength * (1. - t * 4.).max(0.),
-                flash: 0.,
-                smoke: if local { 0.038 } else { 0.28 } * strength * (1. - t),
-            });
+            let k = (born % 65536) as i32 * 13 + a.ship as i32 * 131;
+            let offset = rot * w.vent;
+            let source = point + offset;
+            // Hot gas inherits the motion of the vent, then loses speed
+            // rapidly to drag. Use the pose history to include rotation.
+            let velocity = if let Some(&(prev, q, ..)) = a.trail.get(i + 1) {
+                (source - (prev + q * w.vent)) / DT
+            } else {
+                a.velocity
+            };
+            let scatter = vec3(rand(k) - 0.5, rand(k + 1), rand(k + 2) - 0.5);
+            if i == 0 || born.is_multiple_of(if near { 2 } else { 4 }) {
+                let drift = (1. - (-14. * t).exp()) / 14.;
+                let p = source + velocity * drift + scatter * (0.3 + t * 10.) + Vec3::Y * (t * 6.);
+                let life = (1. - t / 0.28).max(0.);
+                let heat = (1. - t / 0.088).max(0.);
+                self.effects.clouds.push(Cloud {
+                    p,
+                    radius: (0.68 + 0.39 * rand(k + 3) + t * 5.) * life.min(0.5) * 2.,
+                    seed: rand(k + 4) * 60.,
+                    age: t * 6.,
+                    fire: heat * (0.38 + 0.48 * rand(k + 5)) * pulse,
+                    flash: 0.,
+                    smoke: life * (1. - heat) * if local { 0.22 } else { 0.58 },
+                });
+            }
+            if near && i > 0 && t < 0.18 {
+                let launch = velocity + scatter * 42.;
+                let path =
+                    |u: f32| source + launch * ((1. - (-7. * u).exp()) / 7.) - Vec3::Y * 9. * u * u;
+                let end = path(t);
+                let start = path((t - 0.008).max(0.));
+                let side = (end - start).cross(eye - end).normalize_or_zero() * 0.055;
+                self.streak(end, start, side, 0.9 * (1. - t / 0.18));
+            }
         }
     }
 }
