@@ -529,12 +529,19 @@ normally covered by water.
    The pixel shader mixes decoded corners, so adjacent IDs 0 and 3 do
    not introduce 1 and 2. One scalar cannot paint arbitrary independent
    weights across all layers at a single vertex.
-5. Geometry uses 32 × 32 cell tiles. Each camera chooses steps 1, 2, 4,
-   8 or 16 in both axes from distance to the displaced tile bounds. At
-   1080 pixels high, transitions are at 128, 256, 512 and 1536 grid intervals.
-   Smaller views bring the transitions closer, down to 58% of these distances.
-   Reflections use a separate, coarser selection from the mirrored camera. Main, shadow and reflection views cull
-   tiles against their own viewing volumes. Before a switch the GPU slides
+5. Geometry uses 32 × 32 cell tiles and grid steps of 1, 2, 4, 8 or 16.
+   Each view estimates pixel spacing between terrain vertices using
+   `focal length in pixels × nominal grid spacing × step / depth`.
+   The viewport height and vertical field of view determine focal length.
+   Depth comes from the nearest displaced bounds, limited by the viewing
+   angle for offscreen tiles. The calculation uses the regular cell width
+   even on steep or stretched surfaces. A 960 × 540 solo view and a
+   960 × 540 quadrant at the same pose and FOV select identical detail.
+   Reflections use their own render height and mirrored camera.
+   Main, shadow and reflection views cull tiles independently.
+   The transition starts when the coarser spacing drops to 12 pixels
+   and completes at 8 pixels, subject to neighbour balancing.
+   Before a switch the GPU slides
    vertices onto the next coarser grid, blending positions, surface normals,
    texture coordinates and tangent frames. Neighbours agree on the shared
    edge and keep the last row and column even on partial tiles. The morph

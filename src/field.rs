@@ -219,17 +219,56 @@ pub(crate) fn planes(clip: Mat4) -> [Vec4; 6] {
 // stride, its coarser neighbour therefore cannot have started another morph.
 const HALF: usize = 128;
 const OCTAVE: usize = 2 * HALF;
-const SWITCH: [f32; 4] = [128., 256., 512., 1536.];
-fn lod(distance: f32) -> usize {
-    let mut start = 0.;
-    for (level, end) in SWITCH.into_iter().enumerate() {
-        if distance < end {
-            let x = (distance - start) / (end - start);
-            return level * OCTAVE + (x * OCTAVE as f32) as usize;
+const MAX_LEVEL: usize = 4;
+const TARGET_PX: f32 = 12.;
+// A candidate parent spans 16..8 pixels over one octave. Morph over
+// the second half (12..8), keeping the first half for edge balancing.
+fn lod(pixels_per_cell: f32) -> usize {
+    let mut parent = pixels_per_cell * 2.;
+    let end = TARGET_PX * (2. / 3.);
+    for level in 0..MAX_LEVEL {
+        if parent > end {
+            let progress = (2. - parent / end).clamp(0., 1.);
+            return level * OCTAVE + (progress * OCTAVE as f32) as usize;
         }
-        start = end;
+        parent *= 2.;
     }
-    SWITCH.len() * OCTAVE
+    MAX_LEVEL * OCTAVE
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct TerrainView {
+    eye: Vec3,
+    clip: Mat4,
+    height: i32,
+    projection_scale: f32,
+    corner_cos: f32,
+}
+impl TerrainView {
+    pub(crate) fn new(eye: Vec3, view: Mat4, projection: Mat4, height: i32) -> Self {
+        let corner = vec3(projection.x_axis.x.recip(), projection.y_axis.y.recip(), 1.);
+        Self {
+            eye,
+            clip: projection * view,
+            height,
+            projection_scale: 0.5 * projection.y_axis.y.abs(),
+            corner_cos: corner.length_recip(),
+        }
+    }
+    fn level(&self, t: &Patch, spacing: f32) -> usize {
+        // Clip W is positive camera depth. Use nominal cell size even on
+        // folded ground, but measure depth at the nearest displaced corner.
+        let forward = self.clip.row(3).truncate();
+        let nearest = Vec3::select(forward.cmpge(Vec3::ZERO), t.min, t.max);
+        // The most oblique visible ray gives a lower bound on depth.
+        // This keeps off-screen shadow casters behind the eye from all
+        // selecting full detail, without jumping at the frustum edge.
+        let depth = forward
+            .dot(nearest - self.eye)
+            .max(t.distance(self.eye) * self.corner_cos);
+        let focal = self.projection_scale * self.height as f32;
+        lod(focal * spacing / depth.max(0.2))
+    }
 }
 fn stride(level: usize) -> usize {
     1 << (level / OCTAVE)
@@ -375,7 +414,7 @@ fn neighbours(i: usize, cols: usize, n: usize) -> [Option<usize>; 4] {
 }
 fn balance(levels: &mut [usize], cols: usize) {
     // A constraint travels at least one tile per pass, even on folded maps.
-    for _ in 0..2 * SWITCH.len() {
+    for _ in 0..2 * MAX_LEVEL {
         let mut changed = false;
         for i in 0..levels.len() {
             for j in neighbours(i, cols, levels.len()).into_iter().flatten() {
@@ -716,39 +755,28 @@ impl Terrain {
     pub unsafe fn prepare(
         &mut self,
         g: &Context,
-        eye: Vec3,
-        clip: Mat4,
+        camera: TerrainView,
         env: crate::lighting::Environment,
-        height: i32,
+        reflection_height: i32,
     ) {
         self.prepare_flow(g, env.water);
-        // Scale the switch distance with projected pixel size. Keep more
-        // than half detail at half resolution for ridges and sun shadows.
-        let density = (height as f32 / 1080.).clamp(0.58, 1.);
-        self.prepare_grid(g, Some((eye, clip, density)), false);
+        self.prepare_grid(g, Some(camera), false);
         if env.reflections {
             self.environment.water.level = env.water.level;
             let reflected = env.water.mirror();
-            self.prepare_grid(
-                g,
-                Some((
-                    reflected.transform_point3(eye),
-                    clip * reflected,
-                    0.26 * density.sqrt(),
-                )),
-                true,
-            );
+            let mirror = TerrainView {
+                eye: reflected.transform_point3(camera.eye),
+                clip: camera.clip * reflected,
+                height: reflection_height,
+                ..camera
+            };
+            self.prepare_grid(g, Some(mirror), true);
         }
     }
-    // A camera can omit distant patches. The shared sun map needs the
-    // whole terrain at a consistent tessellation across camera positions.
-    unsafe fn prepare_grid(
-        &mut self,
-        g: &Context,
-        camera: Option<(Vec3, Mat4, f32)>,
-        mirror: bool,
-    ) {
-        let (eye, clip, density) = camera.unwrap_or((Vec3::ZERO, Mat4::IDENTITY, 1.));
+    // The cached sun depth map always uses the native grid.
+    unsafe fn prepare_grid(&mut self, g: &Context, camera: Option<TerrainView>, mirror: bool) {
+        let eye = camera.map_or(Vec3::ZERO, |c| c.eye);
+        let clip = camera.map_or(Mat4::IDENTITY, |c| c.clip);
         g.bind_vertex_array(Some(self.vao));
         for topology in self.topology.values_mut() {
             topology.tiles[mirror as usize].clear()
@@ -757,13 +785,7 @@ impl Terrain {
         let mut levels: Vec<_> = self
             .patches
             .iter()
-            .map(|t| {
-                if camera.is_none() {
-                    0
-                } else {
-                    lod(t.distance(eye) / (self.spacing * density))
-                }
-            })
+            .map(|t| camera.as_ref().map_or(0, |c| c.level(t, self.spacing)))
             .collect();
         balance(&mut levels, cols);
         let view = planes(clip);
@@ -783,8 +805,7 @@ impl Terrain {
             for x in -nx..=nx {
                 let copy = ivec2(x, y);
                 let level = |i: usize| {
-                    levels[i]
-                        .max(HALF * copy_depth(i, cols, levels.len(), copy).min(2 * SWITCH.len()))
+                    levels[i].max(HALF * copy_depth(i, cols, levels.len(), copy).min(2 * MAX_LEVEL))
                 };
                 // Test whole spans before visiting individual tiles, including
                 // the reflected camera. A span encloses its displaced copies.
@@ -1244,9 +1265,54 @@ mod tests {
         tile.min.z = -10.;
         assert!(tile.visible(&planes(clip)));
         assert_eq!(
-            [127., 128., 255., 256., 511., 512., 1535., 1536.].map(|d| stride(lod(d))),
+            [4.01, 4., 2.01, 2., 1.01, 1., 0.51, 0.5].map(|d| stride(lod(d))),
             [1, 2, 2, 4, 4, 8, 8, 16]
         );
+    }
+    #[test]
+    fn terrain_detail_follows_projected_cell_size() {
+        let view = |w: i32, h: i32, fov| {
+            TerrainView::new(
+                Vec3::ZERO,
+                Mat4::IDENTITY,
+                Mat4::perspective_rh_gl(fov, w as f32 / h as f32, 0.2, VIEW_DISTANCE),
+                h,
+            )
+        };
+        let fov = crate::scene::FOV;
+        let mut patch = Patch {
+            x: 0,
+            y: 0,
+            w: TILE,
+            h: TILE,
+            min: vec3(-24., -4., -248.),
+            max: vec3(24., 4., -200.),
+        };
+        let level = |c: TerrainView| c.level(&patch, 1.5);
+        let full = level(view(1920, 1080, fov));
+        let half = level(view(960, 540, fov));
+        assert_eq!(stride(full), 1);
+        assert_eq!(half, full + OCTAVE);
+        assert_eq!(level(view(960, 1080, fov)), full);
+        assert!(level(view(960, 540, 1.25)) > half);
+        assert_eq!(level(view(480, 270, fov)), half + OCTAVE);
+        assert_eq!(view(1920, 1080, fov).level(&patch, 0.75), half);
+        patch.w = 7;
+        patch.h = 3;
+        assert_eq!(view(960, 540, fov).level(&patch, 1.5), half);
+        patch.max.z = 0.;
+        assert_eq!(view(960, 540, fov).level(&patch, 1.5), 0);
+    }
+    #[test]
+    fn pixel_morph_band() {
+        for step in [1, 2, 4, 8] {
+            let level = |px: f32| lod(px / (2 * step) as f32);
+            let amount = |px| phase(level(px), level(px));
+            assert_eq!(amount(12.), 0);
+            assert_eq!(amount(10.), 64);
+            assert_eq!(amount(8.01), 128);
+            assert_eq!(stride(level(8.)), step * 2);
+        }
     }
     #[test]
     fn all_steps_cover_partial_tiles_without_cracks() {
@@ -1321,8 +1387,8 @@ mod tests {
 
     #[test]
     fn shared_edges_agree_through_every_transition() {
-        for a in 0..=SWITCH.len() * OCTAVE {
-            for b in a..=(a + HALF).min(SWITCH.len() * OCTAVE) {
+        for a in 0..=MAX_LEVEL * OCTAVE {
+            for b in a..=(a + HALF).min(MAX_LEVEL * OCTAVE) {
                 if stride(a) == stride(b) {
                     assert_eq!(phase(a, b), phase(b, a));
                 } else {

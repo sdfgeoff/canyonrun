@@ -6,6 +6,14 @@ const RES: i32 = 1536;
 const RW: i32 = 512;
 const RH: i32 = 288;
 
+pub(crate) fn reflection_size(compact: bool) -> [i32; 2] {
+    if compact {
+        [RW * 3 / 4, RH * 3 / 4]
+    } else {
+        [RW, RH]
+    }
+}
+
 /// Linear RGB. Density is per kilometre, angles are degrees from -Z and the horizon.
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -466,12 +474,7 @@ impl Lighting {
             g.uniform_1_i32(u(name).as_ref(), i as i32);
         }
 
-        // Compact views use 384x216 of the same reflection target.
-        let size = if batch.compact {
-            [RW * 3 / 4, RH * 3 / 4]
-        } else {
-            [RW, RH]
-        };
+        let size = reflection_size(batch.compact);
         for program in [self.liquid_program, world] {
             g.use_program(Some(program));
             let u = |s| g.get_uniform_location(program, s);

@@ -300,6 +300,7 @@ impl Gfx {
             let solids = (self.mesh.len() / WORLD_STRIDE) as i32;
             self.mesh.append(&mut self.translucent);
             let total = self.upload(&self.mesh, &WORLD_LAYOUT);
+            let compact = w * h < 520_000;
             let terrain = self.field.as_mut().filter(|_| self.show_field);
             let terrain = terrain.map(|t| {
                 t.update_sun(
@@ -307,7 +308,13 @@ impl Gfx {
                     self.light.depth_program,
                     self.light.environment.direction(),
                 );
-                t.prepare(g, eye, p * v, self.light.environment, h);
+                let camera = crate::field::TerrainView::new(eye, v, p, h);
+                t.prepare(
+                    g,
+                    camera,
+                    self.light.environment,
+                    crate::lighting::reflection_size(compact)[1],
+                );
                 &*t
             });
             // One VAO belongs to exactly one GLB primitive and material.
@@ -323,7 +330,7 @@ impl Gfx {
 
                 alpha: solids..total,
                 ray_from_clip: (p * Mat4::from_mat3(Mat3::from_mat4(v))).inverse(),
-                compact: w * h < 520_000,
+                compact,
                 time,
             };
             self.light.passes(g, self.world, eye, look, vp, &batch);
