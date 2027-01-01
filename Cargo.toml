@@ -12,7 +12,6 @@ glutin="0.32"
 glutin-winit="0.5"
 winit="0.30"
 bytemuck="1"
-fontdue="0.9"
 png="0.17"
 gilrs="0.11"
 cpal = "0.18.2"
@@ -24,3 +23,6 @@ half = "2.7.1"
 [profile.dev]
 opt-level=1
 debug=1
+
+[build-dependencies]
+fontdue = "0.9"

@@ -1,6 +1,7 @@
 use crate::shapes as art;
 use glam::*;
 use glow::{Context, HasContext};
+const WIDTHS: [f32; 128] = include!(concat!(env!("OUT_DIR"), "/widths.rs"));
 pub const VIEW_DISTANCE: f32 = 6000.;
 pub type Rect = [i32; 4];
 
@@ -21,7 +22,6 @@ pub struct Gfx {
     vao: glow::VertexArray,
     buf: glow::Buffer,
     font: glow::Texture,
-    widths: [f32; 128],
     pub mesh: Vec<f32>,
     pub(crate) placement_cache: (
         std::sync::Weak<crate::editor::runtime::Track>,
@@ -131,42 +131,24 @@ impl Gfx {
         );
         let vao = gl.create_vertex_array().unwrap();
         let buf = gl.create_buffer().unwrap();
-        let face = fontdue::Font::from_bytes(
-            include_bytes!("../assets/ui.ttf") as &[u8],
-            Default::default(),
-        )
-        .unwrap();
         let font = gl.create_texture().unwrap();
         gl.bind_texture(glow::TEXTURE_2D, Some(font));
-        let mut atlas = vec![0u8; 1024 * 512];
-        let mut widths = [0.; 128];
-        for (i, width) in widths.iter_mut().enumerate().take(127).skip(32) {
-            let (m, data) = face.rasterize(i as u8 as char, 48.);
-            *width = m.advance_width;
-            for y in 0..m.height {
-                for x in 0..m.width {
-                    let px = (i % 16 * 64 + 4 + x) as isize + m.xmin as isize;
-                    let py = (i / 16 * 64 + 49 + y - m.height) as isize - m.ymin as isize;
-                    atlas[(py * 1024 + px) as usize] = data[y * m.width + x];
-                }
-            }
-        }
+        let atlas = include_bytes!(concat!(env!("OUT_DIR"), "/ui.sdf"));
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,
             glow::R8 as i32,
+            2048,
             1024,
-            512,
             0,
             glow::RED,
             glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(&atlas)),
+            glow::PixelUnpackData::Slice(Some(atlas)),
         );
-        gl.generate_mipmap(glow::TEXTURE_2D);
         gl.tex_parameter_i32(
             glow::TEXTURE_2D,
             glow::TEXTURE_MIN_FILTER,
-            glow::LINEAR_MIPMAP_LINEAR as i32,
+            glow::LINEAR as i32,
         );
         // Upload one high-res airframe at a time. Wrecks only need panel
         // transforms after the GPU has both sets of indices.
@@ -209,7 +191,6 @@ impl Gfx {
             vao,
             buf,
             font,
-            widths,
             mesh: vec![],
             hud: vec![],
             plume: vec![],
@@ -482,7 +463,7 @@ impl Gfx {
     }
     pub fn text(&mut self, mut x: f32, y: f32, h: f32, s: &str, c: Vec4) {
         let sc = h / 36.;
-        x -= 4. * sc;
+        x -= 5. * sc;
         for b in s.bytes() {
             self.quad(
                 x,
@@ -492,11 +473,11 @@ impl Gfx {
                 vec2((b % 16) as f32 / 16., (b / 16) as f32 / 8.),
                 c,
             );
-            x += self.widths[b as usize] * sc
+            x += WIDTHS[b as usize] * sc
         }
     }
     pub fn text_width(&self, h: f32, s: &str) -> f32 {
-        s.bytes().map(|b| self.widths[b as usize]).sum::<f32>() * h / 36.
+        s.bytes().map(|b| WIDTHS[b as usize]).sum::<f32>() * h / 36.
     }
     pub fn center(&mut self, y: f32, h: f32, s: &str, c: Vec4) {
         let w = self.text_width(h, s);
